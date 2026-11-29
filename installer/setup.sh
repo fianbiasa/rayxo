@@ -1407,6 +1407,69 @@ install_site_php() {
     info "PHP ${site_php_versions[*]} siap untuk website (bawaan: $PHP_VERSION)"
 }
 
+# Composer, so hosting accounts can install PHP dependencies over SSH and in
+# cron jobs. It goes in /usr/local/bin, which every account's jail mounts
+# read-only with the rest of the server's /usr: one copy for all accounts,
+# which none of them can change. It runs under the server's default PHP; an
+# account that needs another version runs it with that one, e.g.
+# `php8.1 /usr/local/bin/composer install`. The installer downloaded from
+# getcomposer.org only runs when its SHA-384 matches the signature Composer
+# publishes; every later run of setup.sh brings Composer up to the newest 2.x
+# with self-update, which checks Composer's signature on the new version with
+# the keys the installer left in root's COMPOSER_HOME. The panel itself never
+# needs Composer, so a failure here only warns, and the next run tries again.
+#
+# Nothing that may fail runs inside $(...): the ERR trap is inherited there
+# and would report a stopped installation for a failure handled here.
+#
+# install_composer [install_dir] [php]: both default to the real ones; the
+# unit test points them at a scratch folder and its own PHP.
+install_composer() {
+    local dir="${1:-/usr/local/bin}" php="${2:-$PHP_BIN}"
+    local target="$dir/composer" setup sig version
+
+    step "Memasang Composer"
+
+    if [[ -x "$target" ]]; then
+        if ! COMPOSER_ALLOW_SUPERUSER=1 "$php" "$target" self-update --2 --no-interaction --no-progress --quiet; then
+            warn "Composer tidak bisa diperbarui; versi yang terpasang tetap dipakai"
+        fi
+        version="$(COMPOSER_ALLOW_SUPERUSER=1 "$php" "$target" --version --no-interaction 2>/dev/null || true)"
+        version="${version%%$'\n'*}"
+        info "Composer sudah terpasang${version:+: $version}"
+        return 0
+    fi
+
+    setup="$(mktemp)"
+    sig="$(mktemp)"
+
+    if ! curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$setup" https://getcomposer.org/installer ||
+        ! curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$sig" https://composer.github.io/installer.sig; then
+        warn "Composer tidak bisa diunduh; dilewati, dicoba lagi saat setup.sh dijalankan berikutnya"
+        rm -f "$setup" "$sig"
+        return 0
+    fi
+
+    if ! SETUP="$setup" SIG="$sig" "$php" -r \
+        'exit(hash_file("sha384", getenv("SETUP")) === trim((string) file_get_contents(getenv("SIG"))) ? 0 : 1);'; then
+        warn "installer Composer tidak cocok dengan tanda tangan resminya; Composer tidak dipasang"
+        rm -f "$setup" "$sig"
+        return 0
+    fi
+
+    if ! "$php" "$setup" --quiet --2 --install-dir="$dir" --filename=composer; then
+        warn "pemasangan Composer gagal; dilewati, dicoba lagi saat setup.sh dijalankan berikutnya"
+        rm -f "$setup" "$sig"
+        return 0
+    fi
+
+    rm -f "$setup" "$sig"
+    chmod 0755 "$target"
+    version="$(COMPOSER_ALLOW_SUPERUSER=1 "$php" "$target" --version --no-interaction 2>/dev/null || true)"
+    version="${version%%$'\n'*}"
+    info "Composer siap untuk akun hosting${version:+: $version}"
+}
+
 # Verify a detached, armored GPG signature of a file against a given public
 # key. The key is imported into a throwaway keyring, so the machine's own
 # keyring and trust database are never touched, and when a fingerprint is given
@@ -4188,6 +4251,7 @@ main() {
     else
         install_packages
         install_site_php
+        install_composer
         fetch_release
     fi
     setup_database
