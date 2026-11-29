@@ -3,8 +3,9 @@
 // by root and holds the server's programs (/usr, read-only and without
 // setuid), an /etc of its own with only root and the account in passwd and
 // group, the few device nodes a shell needs, a /proc that shows the
-// account's own processes only, the MariaDB socket, and the account's home
-// at the same path as outside, so paths in its configuration keep working.
+// account's own processes only, the MariaDB socket, the folder of the
+// account's own Redis socket, and the account's home at the same path as
+// outside, so paths in its configuration keep working.
 // The account cannot see other homes, other accounts' names or most of the
 // server's /etc.
 //
@@ -131,6 +132,13 @@ func (m *Manager) Enable(account Account) error {
 
 	if account.Home != "/home/"+account.Name || account.UID < 1000 || account.GID < 1000 {
 		return fmt.Errorf("%s is not a hosting account with its home in /home", account.Name)
+	}
+
+	// Mounted like the MariaDB socket, the Redis folder has to be there
+	// first: also before the account's Redis ever started, or after a reboot
+	// emptied /run.
+	if err := m.ensureRedisDir(account); err != nil {
+		return err
 	}
 
 	root := m.Path(account.Name)
@@ -290,6 +298,7 @@ func (m *Manager) mounts(account Account) []Mount {
 		Mount{Source: m.server("dev", "pts"), Target: "dev/pts", NoSuid: true, NoExec: true},
 		Mount{Target: "proc", Proc: true, NoSuid: true, NoDev: true, NoExec: true},
 		Mount{Source: m.server("run", "mysqld"), Target: "run/mysqld", ReadOnly: true, NoSuid: true, NoDev: true, NoExec: true},
+		Mount{Source: m.redisDir(account.Name), Target: filepath.Join("run", "rayxo-redis", account.Name), ReadOnly: true, NoSuid: true, NoDev: true, NoExec: true},
 		Mount{Source: account.Home, Target: strings.TrimPrefix(account.Home, "/"), NoSuid: true, NoDev: true},
 	)
 }
@@ -374,6 +383,52 @@ func (m *Manager) skeleton(root string, account Account, mounts []Mount, mounted
 	}
 
 	return m.ensureFile(filepath.Join(root, "etc/group"), []byte(group), 0o644)
+}
+
+// redisDir is the folder of name's own Redis socket on the server.
+func (m *Manager) redisDir(name string) string {
+	return m.server("run", "rayxo-redis", name)
+}
+
+// ensureRedisDir makes the account's Redis folder as its Redis unit makes
+// it: /run/rayxo-redis owned by root with mode 0755, and the account's own
+// folder in it owned by the account with mode 0700, so no one else reaches
+// the socket. The jail mounts it whether or not the account uses Redis: a
+// Redis turned on later puts its socket in this same folder, which the jail
+// then shows without being mounted again. Only the account's own folder is
+// mounted, so the jail names no other account.
+func (m *Manager) ensureRedisDir(account Account) error {
+	if err := m.ensureDir(m.server("run", "rayxo-redis"), 0o755); err != nil {
+		return err
+	}
+
+	dir := m.redisDir(account.Name)
+	info, err := os.Lstat(dir)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			return fmt.Errorf("create %s: %w", dir, err)
+		}
+	case err != nil:
+		return fmt.Errorf("check %s: %w", dir, err)
+	case !info.IsDir():
+		return fmt.Errorf("%s is not a folder", dir)
+	}
+
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return fmt.Errorf("chmod %s: %w", dir, err)
+	}
+
+	if m.cfg.Chown == nil {
+		return nil
+	}
+
+	if err := m.cfg.Chown(dir, account.UID, account.GID); err != nil {
+		return fmt.Errorf("chown %s: %w", dir, err)
+	}
+
+	return nil
 }
 
 // copyEtc copies the server's harmless /etc files into the jail, so a

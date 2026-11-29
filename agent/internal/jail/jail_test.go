@@ -2,6 +2,7 @@ package jail
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -18,6 +19,8 @@ type fakeServer struct {
 	mountInfo string
 	mounts    []Mount
 	unmounts  []string
+	// chowns is who each path, relative to the server, was given to.
+	chowns map[string]string
 	// keepMounts makes unmount do nothing, like a mount that will not go.
 	keepMounts bool
 }
@@ -52,7 +55,7 @@ func newFakeServer(t *testing.T) *fakeServer {
 	must(t, os.MkdirAll(filepath.Join(server, "var/lib/rayxo"), 0o750))
 	must(t, os.Symlink("usr/bin", filepath.Join(server, "bin")))
 
-	fake := &fakeServer{t: t, server: server, mountInfo: filepath.Join(t.TempDir(), "mountinfo")}
+	fake := &fakeServer{t: t, server: server, mountInfo: filepath.Join(t.TempDir(), "mountinfo"), chowns: map[string]string{}}
 	must(t, os.WriteFile(fake.mountInfo, []byte("22 1 8:1 / / rw - ext4 /dev/sda1 rw\n"), 0o644))
 
 	return fake
@@ -74,6 +77,13 @@ func (f *fakeServer) manager() *Manager {
 			if !f.keepMounts {
 				f.setMounted(target, false)
 			}
+
+			return nil
+		},
+		Chown: func(path string, uid, gid int) error {
+			rel, err := filepath.Rel(f.server, path)
+			must(f.t, err)
+			f.chowns[rel] = fmt.Sprintf("%d:%d", uid, gid)
 
 			return nil
 		},
@@ -149,7 +159,7 @@ func TestEnableBuildsAJailThatOnlyKnowsTheAccount(t *testing.T) {
 	}
 
 	targets := mountTargets(fake.mounts)
-	for _, want := range []string{"usr", "etc/ssl", "etc/php/8.3/cli", "etc/php/8.3/mods-available", "dev/null", "dev/ptmx", "dev/pts", "proc", "run/mysqld", "home/budi"} {
+	for _, want := range []string{"usr", "etc/ssl", "etc/php/8.3/cli", "etc/php/8.3/mods-available", "dev/null", "dev/ptmx", "dev/pts", "proc", "run/mysqld", "run/rayxo-redis/budi", "home/budi"} {
 		if !slices.Contains(targets, want) {
 			t.Errorf("%s is not mounted; mounts: %v", want, targets)
 		}
@@ -221,6 +231,94 @@ func TestOnlyHostingAccountsGetAJail(t *testing.T) {
 
 	if len(fake.mounts) != 0 {
 		t.Errorf("mounted %v", mountTargets(fake.mounts))
+	}
+
+	if _, err := os.Lstat(filepath.Join(fake.server, "run/rayxo-redis")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a Redis folder was made for accounts that get no jail: %v", err)
+	}
+}
+
+func TestTheJailHasOnlyTheAccountsOwnRedisFolder(t *testing.T) {
+	fake := newFakeServer(t)
+	jails := fake.manager()
+
+	// Another account's Redis folder, which the jail must not show.
+	must(t, os.MkdirAll(filepath.Join(fake.server, "run/rayxo-redis/sari"), 0o700))
+
+	if err := jails.Enable(fake.budi()); err != nil {
+		t.Fatal(err)
+	}
+
+	targets := mountTargets(fake.mounts)
+	index := slices.Index(targets, "run/rayxo-redis/budi")
+
+	if index < 0 {
+		t.Fatalf("the account's Redis folder is not mounted; mounts: %v", targets)
+	}
+
+	redis := fake.mounts[index]
+	if redis.Source != filepath.Join(fake.server, "run/rayxo-redis/budi") || !redis.ReadOnly || !redis.NoSuid || !redis.NoDev || !redis.NoExec {
+		t.Errorf("the Redis folder is mounted as %+v, want the account's own, read-only, without setuid, devices or programs", redis)
+	}
+
+	if slices.ContainsFunc(targets, func(target string) bool { return strings.Contains(target, "sari") }) {
+		t.Errorf("another account's Redis folder is mounted: %v", targets)
+	}
+
+	if _, err := os.Lstat(filepath.Join(jails.Path("budi"), "run/rayxo-redis/sari")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the jail shows another account's Redis folder: %v", err)
+	}
+
+	// Made as the Redis unit makes it, so the jail can mount it before Redis
+	// ever ran; a Redis turned on later puts its socket in it.
+	for path, want := range map[string]struct {
+		mode  fs.FileMode
+		owner string
+	}{
+		"run/rayxo-redis":      {0o755, "0:0"},
+		"run/rayxo-redis/budi": {0o700, "1002:1002"},
+	} {
+		info, err := os.Stat(filepath.Join(fake.server, path))
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+
+			continue
+		}
+
+		if !info.IsDir() || info.Mode().Perm() != want.mode {
+			t.Errorf("%s is %v, want a %v folder", path, info.Mode(), want.mode)
+		}
+
+		if got := fake.chowns[path]; got != want.owner {
+			t.Errorf("%s is given to %q, want %q", path, got, want.owner)
+		}
+	}
+}
+
+func TestRestoreMakesTheRedisFolderAgainAfterAReboot(t *testing.T) {
+	fake := newFakeServer(t)
+	jails := fake.manager()
+
+	if err := jails.Enable(fake.budi()); err != nil {
+		t.Fatal(err)
+	}
+
+	// A reboot empties /run and leaves nothing mounted, and the account's
+	// Redis may only start after the agent mounted the jails again.
+	must(t, os.RemoveAll(filepath.Join(fake.server, "run/rayxo-redis")))
+	must(t, os.WriteFile(fake.mountInfo, []byte("22 1 8:1 / / rw - ext4 /dev/sda1 rw\n"), 0o644))
+	fake.mounts = nil
+
+	if err := jails.Restore(func(string) (Account, bool, error) { return fake.budi(), true, nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Contains(mountTargets(fake.mounts), "run/rayxo-redis/budi") {
+		t.Errorf("the Redis folder was not mounted again: %v", mountTargets(fake.mounts))
+	}
+
+	if info, err := os.Stat(filepath.Join(fake.server, "run/rayxo-redis/budi")); err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("the Redis folder was not made again: %v", err)
 	}
 }
 
