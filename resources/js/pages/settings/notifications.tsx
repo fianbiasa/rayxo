@@ -16,6 +16,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { formatRelative } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tk } from '@/lib/i18n';
 import { destroy, resend, test, update, verify } from '@/routes/notifications';
 
 type ChannelType = 'email' | 'telegram';
@@ -36,44 +38,53 @@ type Props = {
     telegram_bot: string | null;
 };
 
-const eventLabels: Record<string, { title: string; description: string }> = {
+const eventLabels: Record<
+    string,
+    { title: TranslationKey; description: TranslationKey }
+> = {
     service_failed: {
-        title: 'Layanan server mati',
-        description:
-            'Nginx, MariaDB, email, dan lainnya berhenti, termasuk saat watchdog berhasil menyalakannya lagi.',
+        title: tk('Server service down'),
+        description: tk(
+            'Nginx, MariaDB, email or another service stops, including when the watchdog manages to start it again.',
+        ),
     },
     disk_full: {
-        title: 'Disk server hampir penuh',
-        description: 'Disk server terpakai 90% atau lebih.',
+        title: tk('Server disk almost full'),
+        description: tk('90% or more of the server disk is used.'),
     },
     quota_exceeded: {
-        title: 'Kuota habis',
-        description:
-            'Disk atau bandwidth akun habis, atau website berhenti karena batasnya.',
+        title: tk('Quota used up'),
+        description: tk(
+            "An account's disk or bandwidth runs out, or a website stops because of its limits.",
+        ),
     },
     ticket: {
-        title: 'Tiket',
-        description: 'Tiket baru atau balasan untuk tiket kamu.',
+        title: tk('Tickets'),
+        description: tk('New tickets, or replies to your tickets.'),
     },
     ssl_failed: {
-        title: 'Masalah sertifikat SSL',
-        description:
-            'Sertifikat gagal dibuat, atau habis dalam 7 hari dan belum diperpanjang.',
+        title: tk('SSL certificate problems'),
+        description: tk(
+            'Issuing a certificate fails, or a certificate expires within 7 days and has not been renewed.',
+        ),
     },
     backup: {
-        title: 'Backup otomatis',
-        description:
-            'Backup otomatis dilewati karena ruang disk kurang, atau ada akun yang gagal di-backup.',
+        title: tk('Automatic backups'),
+        description: tk(
+            "Automatic backups are skipped for lack of disk space, or an account's backup fails.",
+        ),
     },
     update_available: {
-        title: 'Update tersedia',
-        description:
-            'Ada rilis RAYXO baru yang bisa dipasang dari Pengaturan Server.',
+        title: tk('Update available'),
+        description: tk(
+            'A new RAYXO release can be installed from Server Settings.',
+        ),
     },
     config_drifted: {
-        title: 'Config drift',
-        description:
-            'Konfigurasi di server berbeda dari yang seharusnya ditulis RAYXO.',
+        title: tk('Config drift'),
+        description: tk(
+            'The configuration on the server differs from what RAYXO should have written.',
+        ),
     },
 };
 
@@ -85,13 +96,15 @@ export default function Notifications({
 }: Props) {
     return (
         <>
-            <Head title="Notifikasi" />
+            <Head title={t('Notifications')} />
 
             <ChannelCard
                 type="email"
                 icon={Mail}
-                title="Email"
-                description="Notifikasi dikirim ke alamat email ini. Notifikasi yang sama dikirim paling banyak sekali sehari."
+                title={t('Email')}
+                description={t(
+                    'Alerts are sent to this email address. The same alert is sent at most once a day.',
+                )}
                 channel={channels.email}
                 events={events}
                 defaultTarget={account_email}
@@ -113,10 +126,12 @@ export default function Notifications({
                 <SettingsCard
                     icon={Send}
                     title="Telegram"
-                    description="Administrator server belum memasang bot Telegram, jadi notifikasi hanya bisa lewat email."
+                    description={t(
+                        'The server administrator has not set up a Telegram bot yet, so alerts can only go by email.',
+                    )}
                 >
                     <p className="text-sm text-muted-foreground">
-                        Belum tersedia.
+                        {t('Not available yet.')}
                     </p>
                 </SettingsCard>
             ) : (
@@ -124,7 +139,10 @@ export default function Notifications({
                     type="telegram"
                     icon={Send}
                     title="Telegram"
-                    description={`Notifikasi dikirim oleh @${telegram_bot}. Buka @${telegram_bot} di Telegram dan tekan Start dulu, supaya bot boleh mengirim pesan ke kamu. Chat ID kamu bisa dilihat dengan mengirim pesan ke @userinfobot.`}
+                    description={t(
+                        'Alerts are sent by @:bot. Open @:bot in Telegram and press Start first, so the bot may message you. You can see your chat ID by sending a message to @userinfobot.',
+                        { bot: telegram_bot },
+                    )}
                     channel={channels.telegram}
                     events={events}
                     defaultTarget=""
@@ -135,7 +153,7 @@ export default function Notifications({
                             name="target"
                             inputMode="numeric"
                             required
-                            placeholder="Chat ID, misalnya 123456789"
+                            placeholder={t('Chat ID, for example 123456789')}
                             value={target}
                             onChange={(event) => setTarget(event.target.value)}
                             aria-invalid={invalid ? true : undefined}
@@ -201,7 +219,9 @@ function ChannelCard({
                     <>
                         <div className="grid gap-1.5 sm:max-w-sm">
                             <Label htmlFor={`${type}-target`}>
-                                {type === 'email' ? 'Alamat email' : 'Chat ID'}
+                                {type === 'email'
+                                    ? t('Email address')
+                                    : t('Chat ID')}
                             </Label>
                             {children({
                                 target,
@@ -213,7 +233,7 @@ function ChannelCard({
 
                         <fieldset className="grid gap-3">
                             <legend className="mb-1 text-sm font-medium">
-                                Kirim notifikasi untuk
+                                {t('Send alerts for')}
                             </legend>
                             {events.map((event) => (
                                 <div
@@ -233,10 +253,16 @@ function ChannelCard({
                                         className="grid gap-0.5 font-normal"
                                     >
                                         <span>
-                                            {eventLabels[event]?.title ?? event}
+                                            {eventLabels[event] === undefined
+                                                ? event
+                                                : t(eventLabels[event].title)}
                                         </span>
                                         <span className="text-xs text-muted-foreground">
-                                            {eventLabels[event]?.description}
+                                            {eventLabels[event] !== undefined &&
+                                                t(
+                                                    eventLabels[event]
+                                                        .description,
+                                                )}
                                         </span>
                                     </Label>
                                 </div>
@@ -252,13 +278,15 @@ function ChannelCard({
                                     setEnabled(checked === true)
                                 }
                             />
-                            <Label htmlFor={`${type}-enabled`}>Aktif</Label>
+                            <Label htmlFor={`${type}-enabled`}>
+                                {t('Active')}
+                            </Label>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
                             <Button type="submit" disabled={processing}>
                                 {processing ? <Spinner /> : <Bell />}
-                                Simpan
+                                {t('Save')}
                             </Button>
                             {channel !== null && (
                                 <>
@@ -281,7 +309,7 @@ function ChannelCard({
                                         }
                                     >
                                         {testing ? <Spinner /> : <Send />}
-                                        Kirim tes
+                                        {t('Send test')}
                                     </Button>
                                     <Button
                                         type="button"
@@ -292,7 +320,7 @@ function ChannelCard({
                                             })
                                         }
                                     >
-                                        <Trash2 /> Hapus
+                                        <Trash2 /> {t('Delete')}
                                     </Button>
                                 </>
                             )}
@@ -309,8 +337,15 @@ function ChannelCard({
                                     }
                                 >
                                     {channel.last_error !== null
-                                        ? `Notifikasi terakhir gagal dikirim: ${channel.last_error}`
-                                        : `Notifikasi terakhir terkirim ${formatRelative(channel.last_sent_at!)}.`}
+                                        ? t(
+                                              'The last alert could not be sent: :error',
+                                              { error: channel.last_error },
+                                          )
+                                        : t('The last alert was sent :time.', {
+                                              time: formatRelative(
+                                                  channel.last_sent_at!,
+                                              ),
+                                          })}
                                 </p>
                             )}
                     </>
@@ -333,7 +368,7 @@ function Verification({
         return (
             <p className="flex items-center gap-2 text-sm text-muted-foreground">
                 <ShieldCheck className="size-4 text-emerald-600 dark:text-emerald-500" />
-                Target sudah terverifikasi.
+                {t('The target is verified.')}
             </p>
         );
     }
@@ -343,9 +378,16 @@ function Verification({
             <p className="flex items-start gap-2 text-sm">
                 <ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-500" />
                 <span>
-                    Target belum terverifikasi, jadi notifikasi belum dikirim ke
-                    sana. Masukkan kode yang kami kirim ke{' '}
-                    <span className="font-medium">{channel.target}</span>.
+                    {t(
+                        'The target is not verified yet, so no alerts are sent to it. Enter the code we sent to :target.',
+                        {
+                            target: (
+                                <span className="font-medium">
+                                    {channel.target}
+                                </span>
+                            ),
+                        },
+                    )}
                 </span>
             </p>
 
@@ -359,7 +401,7 @@ function Verification({
                     <>
                         <div className="grid gap-1.5">
                             <Label htmlFor={`${type}-code`} className="sr-only">
-                                Kode verifikasi
+                                {t('Verification code')}
                             </Label>
                             <Input
                                 id={`${type}-code`}
@@ -367,7 +409,7 @@ function Verification({
                                 inputMode="numeric"
                                 autoComplete="one-time-code"
                                 required
-                                placeholder="Kode 6 digit"
+                                placeholder={t('6-digit code')}
                                 className="w-40"
                                 aria-invalid={errors.code ? true : undefined}
                             />
@@ -376,7 +418,7 @@ function Verification({
 
                         <Button type="submit" disabled={processing}>
                             {processing ? <Spinner /> : <ShieldCheck />}
-                            Verifikasi
+                            {t('Verify')}
                         </Button>
 
                         <Button
@@ -396,7 +438,7 @@ function Verification({
                             }
                         >
                             {resending ? <Spinner /> : <Send />}
-                            Kirim ulang kode
+                            {t('Resend code')}
                         </Button>
                     </>
                 )}

@@ -3,6 +3,8 @@ import { Bell, KeyRound, Palette, ShieldCheck, UserRound } from 'lucide-react';
 import type { PropsWithChildren } from 'react';
 import { PageHeader } from '@/components/page-header';
 import { useCurrentUrl } from '@/hooks/use-current-url';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tk } from '@/lib/i18n';
 import { cn, toUrl } from '@/lib/utils';
 import { edit as editAppearance } from '@/routes/appearance';
 import { index as loginKeysIndex } from '@/routes/login-keys';
@@ -11,29 +13,29 @@ import { edit } from '@/routes/profile';
 import { edit as editSecurity } from '@/routes/security';
 import type { NavItem } from '@/types';
 
-const sidebarNavItems: NavItem[] = [
+const sidebarNavItems: (NavItem & { title: TranslationKey })[] = [
     {
-        title: 'Profil',
+        title: tk('Profile'),
         href: edit(),
         icon: UserRound,
     },
     {
-        title: 'Keamanan',
+        title: tk('Security'),
         href: editSecurity(),
         icon: ShieldCheck,
     },
     {
-        title: 'Notifikasi',
+        title: tk('Notifications'),
         href: notificationsIndex(),
         icon: Bell,
     },
     {
-        title: 'Login key',
+        title: tk('Login keys'),
         href: loginKeysIndex(),
         icon: KeyRound,
     },
     {
-        title: 'Tampilan',
+        title: tk('Appearance'),
         href: editAppearance(),
         icon: Palette,
     },
@@ -49,15 +51,15 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
     return (
         <>
             <PageHeader
-                title="Pengaturan"
-                description="Kelola profil dan keamanan akun kamu."
+                title={t('Settings')}
+                description={t('Manage your profile and account security.')}
             />
 
             <div className="flex flex-col gap-6 xl:flex-row xl:items-start xl:gap-8">
                 <aside className="w-full shrink-0 xl:w-60">
                     <nav
                         className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-2xl border bg-card p-2 shadow-card xl:w-full xl:flex-col"
-                        aria-label="Pengaturan"
+                        aria-label={t('Settings')}
                     >
                         {sidebarNavItems.map((item, index) => {
                             const isActive = isCurrentOrParentUrl(item.href);
@@ -76,7 +78,7 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
                                     {item.icon && (
                                         <item.icon className="size-[18px]" />
                                     )}
-                                    {item.title}
+                                    {t(item.title)}
                                 </Link>
                             );
                         })}

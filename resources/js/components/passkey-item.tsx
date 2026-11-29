@@ -10,6 +10,7 @@ import {
     DialogTitle,
     DialogTrigger,
 } from '@/components/ui/dialog';
+import { t } from '@/lib/i18n';
 import type { Passkey } from '@/types/auth';
 
 type Props = {
@@ -43,13 +44,15 @@ export default function PasskeyItem({ passkey, onDelete }: Props) {
                         )}
                     </div>
                     <p className="text-[13px] text-muted-foreground">
-                        Ditambahkan {passkey.created_at_diff}
+                        {t('Added :time', { time: passkey.created_at_diff })}
                         {passkey.last_used_at_diff && (
                             <>
                                 <span className="mx-1.5 text-muted-foreground/50">
                                     ·
                                 </span>
-                                Terakhir dipakai {passkey.last_used_at_diff}
+                                {t('Last used :time', {
+                                    time: passkey.last_used_at_diff,
+                                })}
                             </>
                         )}
                     </p>
@@ -64,27 +67,31 @@ export default function PasskeyItem({ passkey, onDelete }: Props) {
                         className="shrink-0 text-destructive-foreground hover:bg-destructive/10 hover:text-destructive-foreground"
                     >
                         <Trash2 className="size-4" />
-                        <span className="sr-only">Hapus</span>
+                        <span className="sr-only">{t('Delete')}</span>
                     </Button>
                 </DialogTrigger>
                 <DialogContent className="rounded-2xl bg-card p-7 shadow-card">
                     <DialogTitle className="text-lg font-bold tracking-tight">
-                        Hapus passkey
+                        {t('Delete passkey')}
                     </DialogTitle>
                     <DialogDescription>
-                        Yakin ingin menghapus passkey "{passkey.name}"? Kamu
-                        tidak bisa lagi masuk memakai passkey ini.
+                        {t(
+                            'Are you sure you want to delete the passkey ":name"? You will no longer be able to sign in with this passkey.',
+                            { name: passkey.name },
+                        )}
                     </DialogDescription>
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
-                            <Button variant="secondary">Batal</Button>
+                            <Button variant="secondary">{t('Cancel')}</Button>
                         </DialogClose>
                         <Button
                             variant="destructive"
                             onClick={handleDelete}
                             disabled={isDeleting}
                         >
-                            {isDeleting ? 'Menghapus...' : 'Hapus passkey'}
+                            {isDeleting
+                                ? t('Deleting...')
+                                : t('Delete passkey')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

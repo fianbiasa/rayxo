@@ -1,3 +1,5 @@
+import { intlLocale, t } from '@/lib/i18n';
+
 /**
  * One measure per day as thin bars, newest on the right: one series, so no
  * legend; the title names it. Hovering (or focusing) a day shows its date
@@ -22,7 +24,7 @@ export function DailyBars({
             <figcaption className="flex items-baseline justify-between gap-3 text-sm">
                 <span className="font-medium">{title}</span>
                 <span className="text-xs text-muted-foreground">
-                    Tertinggi {format(max)}
+                    {t('Highest :value', { value: format(max) })}
                 </span>
             </figcaption>
 
@@ -55,7 +57,7 @@ export function DailyBars({
                                 </span>{' '}
                                 <span className="font-semibold">
                                     {point.value === null
-                                        ? 'belum diukur'
+                                        ? t('not measured yet')
                                         : format(point.value)}
                                 </span>
                             </div>
@@ -75,8 +77,8 @@ export function DailyBars({
                 <caption>{title}</caption>
                 <thead>
                     <tr>
-                        <th>Tanggal</th>
-                        <th>Nilai</th>
+                        <th>{t('Date')}</th>
+                        <th>{t('Value')}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -85,7 +87,7 @@ export function DailyBars({
                             <td>{shortDate(point.date)}</td>
                             <td>
                                 {point.value === null
-                                    ? 'belum diukur'
+                                    ? t('not measured yet')
                                     : format(point.value)}
                             </td>
                         </tr>
@@ -96,9 +98,9 @@ export function DailyBars({
     );
 }
 
-/** "12 Nov" for a YYYY-MM-DD day. */
+/** "Nov 12" (in English) for a YYYY-MM-DD day. */
 function shortDate(date: string): string {
-    return new Date(`${date}T00:00:00`).toLocaleDateString('id-ID', {
+    return new Date(`${date}T00:00:00`).toLocaleDateString(intlLocale(), {
         day: 'numeric',
         month: 'short',
     });

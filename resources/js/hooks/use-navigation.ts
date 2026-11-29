@@ -34,6 +34,7 @@ import {
     SquareTerminal,
     Users,
 } from 'lucide-react';
+import { t } from '@/lib/i18n';
 import { dashboard } from '@/routes';
 import { index as backupsIndex } from '@/routes/backups';
 import { index as cronJobsIndex } from '@/routes/cron-jobs';
@@ -84,30 +85,6 @@ export type NavSection = {
     items: NavItem[];
 };
 
-const dashboardItem: NavItem = {
-    title: 'Dashboard',
-    href: dashboard(),
-    icon: House,
-};
-
-const ticketsItem: NavItem = {
-    title: 'Tiket',
-    href: ticketsIndex(),
-    icon: LifeBuoy,
-};
-
-const announcementsItem: NavItem = {
-    title: 'Pesan massal',
-    href: announcementsIndex(),
-    icon: Megaphone,
-};
-
-const settingsItem: NavItem = {
-    title: 'Settings',
-    href: profileEdit(),
-    icon: Settings,
-};
-
 /**
  * The menu for the signed-in account's role. The sidebar, the dock and the
  * search all read it, so they always offer the same pages, in the same
@@ -121,11 +98,35 @@ export function useNavigation(): {
     const { auth } = usePage().props;
     const role = auth.user.role;
 
+    const dashboardItem: NavItem = {
+        title: t('Dashboard'),
+        href: dashboard(),
+        icon: House,
+    };
+
+    const ticketsItem: NavItem = {
+        title: t('Tickets'),
+        href: ticketsIndex(),
+        icon: LifeBuoy,
+    };
+
+    const announcementsItem: NavItem = {
+        title: t('Mass messages'),
+        href: announcementsIndex(),
+        icon: Megaphone,
+    };
+
+    const settingsItem: NavItem = {
+        title: t('Account settings'),
+        href: profileEdit(),
+        icon: Settings,
+    };
+
     const sections: NavSection[] = [];
 
     if (role === 'admin') {
         const accounts: NavItem = {
-            title: 'Accounts',
+            title: t('Accounts'),
             href: accountsIndex(),
             icon: Users,
         };
@@ -135,94 +136,94 @@ export function useNavigation(): {
             icon: Network,
         };
         const packages: NavItem = {
-            title: 'Packages',
+            title: t('Packages'),
             href: packagesIndex(),
             icon: Package,
         };
         const resellerPackages: NavItem = {
-            title: 'Paket Reseller',
+            title: t('Reseller Packages'),
             href: resellerPackagesIndex(),
             icon: Boxes,
         };
         const statistics: NavItem = {
-            title: 'Statistik',
+            title: t('Statistics'),
             href: statisticsIndex(),
             icon: ChartColumn,
         };
         const tasks: NavItem = {
-            title: 'Tasks',
+            title: t('Tasks'),
             href: tasksIndex(),
             icon: ListChecks,
         };
         const auditLog: NavItem = {
-            title: 'Audit Log',
+            title: t('Audit Log'),
             href: auditLogsIndex(),
             icon: ScrollText,
         };
         const loginHistory: NavItem = {
-            title: 'Riwayat Login',
+            title: t('Login History'),
             href: loginHistoryIndex(),
             icon: History,
         };
         const services: NavItem = {
-            title: 'Services',
+            title: t('Services'),
             href: servicesIndex(),
             icon: Activity,
         };
         const processes: NavItem = {
-            title: 'Proses',
+            title: t('Processes'),
             href: processesIndex(),
             icon: Cpu,
         };
         const bruteForce: NavItem = {
-            title: 'Brute-force',
+            title: t('Brute-force'),
             href: bruteForceIndex(),
             icon: ShieldBan,
         };
         const firewall: NavItem = {
-            title: 'Firewall',
+            title: t('Firewall'),
             href: firewallIndex(),
             icon: BrickWall,
         };
         const antivirus: NavItem = {
-            title: 'Antivirus',
+            title: t('Antivirus'),
             href: antivirusIndex(),
             icon: Bug,
         };
         const mailQueue: NavItem = {
-            title: 'Antrean Email',
+            title: t('Mail Queue'),
             href: mailQueueIndex(),
             icon: MailWarning,
         };
         const ipAddresses: NavItem = {
-            title: 'Alamat IP',
+            title: t('IP addresses'),
             href: ipAddressesIndex(),
             icon: Network,
         };
         const systemFiles: NavItem = {
-            title: 'File Konfigurasi',
+            title: t('Config Files'),
             href: systemFilesIndex(),
             icon: FileCog,
         };
         const serverSettings: NavItem = {
-            title: 'Pengaturan Server',
+            title: t('Server Settings'),
             href: serverSettingsIndex(),
             icon: SlidersHorizontal,
         };
         const serverBackups: NavItem = {
-            title: 'Backup',
+            title: t('Backups'),
             href: serverBackupsIndex(),
             icon: Archive,
         };
         const transfers: NavItem = {
-            title: 'Transfer',
+            title: t('Transfers'),
             href: transfersIndex(),
             icon: ArrowLeftRight,
         };
 
         sections.push(
             {
-                label: 'Menu',
+                label: t('Menu'),
                 items: [
                     dashboardItem,
                     accounts,
@@ -235,7 +236,7 @@ export function useNavigation(): {
                 ],
             },
             {
-                label: 'Server',
+                label: t('Server'),
                 items: [
                     services,
                     processes,
@@ -256,7 +257,7 @@ export function useNavigation(): {
         );
     } else if (role === 'user') {
         const domains: NavItem = {
-            title: 'Domains',
+            title: t('Domain names'),
             href: domainsIndex(),
             icon: Globe,
         };
@@ -267,12 +268,12 @@ export function useNavigation(): {
             icon: Network,
         };
         const email: NavItem = {
-            title: 'Email',
+            title: t('Email'),
             href: emailIndex(),
             icon: Mail,
         };
         const databases: NavItem = {
-            title: 'Databases',
+            title: t('MariaDB databases'),
             href: databasesIndex(),
             icon: Database,
         };
@@ -287,7 +288,7 @@ export function useNavigation(): {
             icon: DatabaseBackup,
         };
         const files: NavItem = {
-            title: 'File Manager',
+            title: t('File Manager'),
             href: filesIndex(),
             icon: FolderOpen,
         };
@@ -302,23 +303,23 @@ export function useNavigation(): {
             icon: SquareTerminal,
         };
         const cronJobs: NavItem = {
-            title: 'Cron Jobs',
+            title: t('Cron Jobs'),
             href: cronJobsIndex(),
             icon: Clock,
         };
         const redirects: NavItem = {
-            title: 'Redirects',
+            title: t('Redirects'),
             href: redirectsIndex(),
             icon: Milestone,
         };
         const backups: NavItem = {
-            title: 'Backup',
+            title: t('Backups'),
             href: backupsIndex(),
             icon: Archive,
         };
 
         sections.push({
-            label: 'Menu',
+            label: t('Menu'),
             items: [
                 dashboardItem,
                 domains,
@@ -338,46 +339,46 @@ export function useNavigation(): {
         });
     } else if (role === 'reseller') {
         sections.push({
-            label: 'Menu',
+            label: t('Menu'),
             items: [
                 dashboardItem,
                 {
-                    title: 'Accounts',
+                    title: t('Accounts'),
                     href: resellerAccountsIndex(),
                     icon: Users,
                 },
                 {
-                    title: 'Packages',
+                    title: t('Packages'),
                     href: resellerOwnPackagesIndex(),
                     icon: Package,
                 },
                 {
-                    title: 'Statistik',
+                    title: t('Statistics'),
                     href: resellerStatisticsIndex(),
                     icon: ChartColumn,
                 },
                 {
-                    title: 'Backup',
+                    title: t('Backups'),
                     href: resellerBackupsIndex(),
                     icon: Archive,
                 },
                 {
-                    title: 'Alamat IP',
+                    title: t('IP addresses'),
                     href: resellerIpAddressesIndex(),
                     icon: Network,
                 },
                 {
-                    title: 'Branding',
+                    title: t('Branding'),
                     href: resellerBrandingEdit(),
                     icon: Palette,
                 },
                 {
-                    title: 'Template DNS',
+                    title: t('DNS template'),
                     href: resellerDnsTemplateIndex(),
                     icon: Network,
                 },
                 {
-                    title: 'Riwayat Login',
+                    title: t('Login History'),
                     href: resellerLoginHistoryIndex(),
                     icon: History,
                 },
@@ -386,10 +387,10 @@ export function useNavigation(): {
             ],
         });
     } else {
-        sections.push({ label: 'Menu', items: [dashboardItem] });
+        sections.push({ label: t('Menu'), items: [dashboardItem] });
     }
 
-    sections.push({ label: 'Akun', items: [settingsItem] });
+    sections.push({ label: t('Account'), items: [settingsItem] });
 
     const allItems = sections.flatMap((section) => section.items);
 

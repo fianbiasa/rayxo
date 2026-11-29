@@ -21,6 +21,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useAppearance } from '@/hooks/use-appearance';
 import { useClipboard } from '@/hooks/use-clipboard';
 import { OTP_MAX_LENGTH } from '@/hooks/use-two-factor-auth';
+import { t } from '@/lib/i18n';
 import { confirm } from '@/routes/two-factor';
 
 function GridScanIcon() {
@@ -104,7 +105,7 @@ function TwoFactorSetupStep({
                     <div className="relative flex w-full items-center justify-center">
                         <div className="absolute inset-0 top-1/2 h-px w-full bg-border" />
                         <span className="relative bg-card px-2 py-1 text-xs font-medium text-muted-foreground">
-                            atau, masukkan kode secara manual
+                            {t('or, enter the code manually')}
                         </span>
                     </div>
 
@@ -120,12 +121,12 @@ function TwoFactorSetupStep({
                                         type="text"
                                         readOnly
                                         value={manualSetupKey}
-                                        aria-label="Kunci pengaturan"
+                                        aria-label={t('Setup key')}
                                         className="h-full w-full bg-card p-3 font-mono text-sm text-foreground outline-none"
                                     />
                                     <button
                                         onClick={() => copy(manualSetupKey)}
-                                        aria-label="Salin kunci pengaturan"
+                                        aria-label={t('Copy setup key')}
                                         className="border-l px-3 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                                     >
                                         <IconComponent className="w-4" />
@@ -212,7 +213,7 @@ function TwoFactorVerificationStep({
                                 onClick={onBack}
                                 disabled={processing}
                             >
-                                Kembali
+                                {t('Back')}
                             </Button>
                             <Button
                                 type="submit"
@@ -222,7 +223,7 @@ function TwoFactorVerificationStep({
                                 }
                             >
                                 {processing && <Spinner />}
-                                Konfirmasi
+                                {t('Confirm')}
                             </Button>
                         </div>
                     </div>
@@ -265,27 +266,30 @@ export default function TwoFactorSetupModal({
     }>(() => {
         if (twoFactorEnabled) {
             return {
-                title: 'Autentikasi dua faktor aktif',
-                description:
-                    'Autentikasi dua faktor sudah aktif. Pindai kode QR atau masukkan kunci pengaturan di aplikasi autentikator kamu.',
-                buttonText: 'Tutup',
+                title: t('Two-factor authentication is on'),
+                description: t(
+                    'Two-factor authentication is already on. Scan the QR code or enter the setup key in your authenticator app.',
+                ),
+                buttonText: t('Close'),
             };
         }
 
         if (showVerificationStep) {
             return {
-                title: 'Verifikasi kode autentikasi',
-                description:
-                    'Masukkan 6 digit kode dari aplikasi autentikator kamu.',
-                buttonText: 'Lanjutkan',
+                title: t('Verify authentication code'),
+                description: t(
+                    'Enter the 6-digit code from your authenticator app.',
+                ),
+                buttonText: t('Continue'),
             };
         }
 
         return {
-            title: 'Aktifkan autentikasi dua faktor',
-            description:
-                'Untuk menyelesaikan aktivasi, pindai kode QR atau masukkan kunci pengaturan di aplikasi autentikator kamu.',
-            buttonText: 'Lanjutkan',
+            title: t('Turn on two-factor authentication'),
+            description: t(
+                'To finish turning it on, scan the QR code or enter the setup key in your authenticator app.',
+            ),
+            buttonText: t('Continue'),
         };
     }, [twoFactorEnabled, showVerificationStep]);
 

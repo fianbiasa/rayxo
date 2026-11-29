@@ -7,13 +7,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import { t, tk } from '@/lib/i18n';
 import { login } from '@/routes';
 import { email } from '@/routes/password';
 
 export default function ForgotPassword({ status }: { status?: string }) {
     return (
         <>
-            <Head title="Lupa kata sandi" />
+            <Head title={t('Forgot password')} />
 
             {status && (
                 <div className="flex items-start gap-2.5 rounded-xl bg-success/10 px-4 py-3 text-sm font-medium text-success-foreground">
@@ -27,14 +28,14 @@ export default function ForgotPassword({ status }: { status?: string }) {
                     {({ processing, errors }) => (
                         <>
                             <div className="grid gap-2">
-                                <Label htmlFor="email">Email</Label>
+                                <Label htmlFor="email">{t('Email')}</Label>
                                 <Input
                                     id="email"
                                     type="email"
                                     name="email"
                                     autoComplete="off"
                                     autoFocus
-                                    placeholder="nama@email.com"
+                                    placeholder="name@email.com"
                                 />
 
                                 <InputError message={errors.email} />
@@ -46,15 +47,17 @@ export default function ForgotPassword({ status }: { status?: string }) {
                                 data-test="email-password-reset-link-button"
                             >
                                 {processing && <Spinner />}
-                                Kirim tautan reset kata sandi
+                                {t('Send password reset link')}
                             </Button>
                         </>
                     )}
                 </Form>
 
                 <p className="text-center text-sm text-muted-foreground">
-                    Sudah ingat?{' '}
-                    <TextLink href={login()}>Kembali ke halaman masuk</TextLink>
+                    {t('Remembered your password?')}{' '}
+                    <TextLink href={login()}>
+                        {t('Back to the sign-in page')}
+                    </TextLink>
                 </p>
             </div>
         </>
@@ -62,7 +65,8 @@ export default function ForgotPassword({ status }: { status?: string }) {
 }
 
 ForgotPassword.layout = {
-    title: 'Lupa kata sandi?',
-    description:
-        'Masukkan email akun kamu, kami akan mengirim tautan untuk mengatur ulang kata sandi.',
+    title: tk('Forgot password?'),
+    description: tk(
+        "Enter your account's email, and we'll send you a link to reset your password.",
+    ),
 };

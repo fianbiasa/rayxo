@@ -1,5 +1,6 @@
 import { AlertCircleIcon } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { t } from '@/lib/i18n';
 
 export default function AlertError({
     errors,
@@ -15,7 +16,7 @@ export default function AlertError({
         >
             <AlertCircleIcon />
             <AlertTitle className="font-semibold">
-                {title || 'Terjadi kesalahan.'}
+                {title || t('Something went wrong.')}
             </AlertTitle>
             <AlertDescription>
                 <ul className="list-inside list-disc text-sm">

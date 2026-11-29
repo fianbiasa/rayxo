@@ -11,6 +11,7 @@ import {
     useSidebar,
 } from '@/components/ui/sidebar';
 import { useNavigation } from '@/hooks/use-navigation';
+import { t } from '@/lib/i18n';
 import { dashboard } from '@/routes';
 
 export function AppSidebar() {
@@ -37,7 +38,9 @@ export function AppSidebar() {
                         type="button"
                         onClick={toggleSidebar}
                         aria-label={
-                            collapsed ? 'Lebarkan sidebar' : 'Ciutkan sidebar'
+                            collapsed
+                                ? t('Expand sidebar')
+                                : t('Collapse sidebar')
                         }
                         className="hidden size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:flex"
                     >

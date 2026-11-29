@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import { t, tk } from '@/lib/i18n';
 import { update } from '@/routes/password';
 
 type Props = {
@@ -22,7 +23,7 @@ export default function ResetPassword({
 }: Props) {
     return (
         <>
-            <Head title="Atur ulang kata sandi" />
+            <Head title={t('Reset password')} />
 
             <Form
                 {...update.form()}
@@ -32,7 +33,7 @@ export default function ResetPassword({
                 {({ processing, errors }) => (
                     <div className="grid gap-6">
                         <div className="grid gap-2">
-                            <Label htmlFor="username">Username</Label>
+                            <Label htmlFor="username">{t('Username')}</Label>
                             <Input
                                 id="username"
                                 name="username"
@@ -45,7 +46,7 @@ export default function ResetPassword({
                         </div>
 
                         <div className="grid gap-2">
-                            <Label htmlFor="email">Email</Label>
+                            <Label htmlFor="email">{t('Email')}</Label>
                             <Input
                                 id="email"
                                 type="email"
@@ -59,13 +60,15 @@ export default function ResetPassword({
                         </div>
 
                         <div className="grid gap-2">
-                            <Label htmlFor="password">Kata sandi baru</Label>
+                            <Label htmlFor="password">
+                                {t('New password')}
+                            </Label>
                             <PasswordInput
                                 id="password"
                                 name="password"
                                 autoComplete="new-password"
                                 autoFocus
-                                placeholder="Kata sandi baru"
+                                placeholder={t('New password')}
                                 passwordrules={passwordRules}
                             />
                             <InputError message={errors.password} />
@@ -73,13 +76,13 @@ export default function ResetPassword({
 
                         <div className="grid gap-2">
                             <Label htmlFor="password_confirmation">
-                                Konfirmasi kata sandi
+                                {t('Confirm password')}
                             </Label>
                             <PasswordInput
                                 id="password_confirmation"
                                 name="password_confirmation"
                                 autoComplete="new-password"
-                                placeholder="Ulangi kata sandi baru"
+                                placeholder={t('Repeat new password')}
                                 passwordrules={passwordRules}
                             />
                             <InputError
@@ -94,7 +97,7 @@ export default function ResetPassword({
                             data-test="reset-password-button"
                         >
                             {processing && <Spinner />}
-                            Atur ulang kata sandi
+                            {t('Reset password')}
                         </Button>
                     </div>
                 )}
@@ -104,6 +107,6 @@ export default function ResetPassword({
 }
 
 ResetPassword.layout = {
-    title: 'Atur ulang kata sandi',
-    description: 'Buat kata sandi baru untuk akun kamu.',
+    title: tk('Reset password'),
+    description: tk('Create a new password for your account.'),
 };
