@@ -339,6 +339,21 @@ grep -q "map \$http_upgrade \$connection_upgrade" /etc/nginx/conf.d/rayxo-sites.
 echo "    node $(node --version); connection_upgrade map present"
 ' || die "Node.js is not set up as expected"
 
+# Composer is installed for accounts in /usr/local/bin, which every account's
+# jail mounts read-only. It is run as an account runs it, by its own name, so
+# its "#!/usr/bin/env php" line has to find PHP.
+step "Composer is installed for hosting accounts"
+as_root bash -c '
+set -e
+[ -x /usr/local/bin/composer ] || { echo "composer is not installed in /usr/local/bin"; exit 1; }
+version=$(COMPOSER_ALLOW_SUPERUSER=1 /usr/local/bin/composer --version --no-interaction 2>/dev/null | head -n 1)
+case "$version" in
+    "Composer version 2."*) ;;
+    *) echo "composer does not run as expected: ${version:-no output}"; exit 1 ;;
+esac
+echo "    $version"
+' || die "Composer is not set up as expected"
+
 # nftables is installed, but the managed firewall is off on a fresh install:
 # no inet rayxo table exists until the admin turns it on from the panel.
 step "nftables is installed and the managed firewall is off by default"
