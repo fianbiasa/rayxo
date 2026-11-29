@@ -98,7 +98,8 @@ export function t(key: string, replacements: NodeReplacements = {}): ReactNode {
 /**
  * Translate a text that depends on a number, with Laravel's plural
  * syntax: tc(':count domain|:count domains', count). The count is a
- * replacement too, written the way the language writes numbers.
+ * replacement too, written the way the language writes numbers (a count
+ * the server left out shows as it is rather than breaking the page).
  */
 export function tc<Text extends string>(
     key: LiteralText<Text>,
@@ -116,7 +117,9 @@ export function tc(
     replacements: NodeReplacements = {},
 ): ReactNode {
     return replace(choose(lineFor(key), count), {
-        count: count.toLocaleString(intlLocale()),
+        count: Number.isFinite(count)
+            ? count.toLocaleString(intlLocale())
+            : String(count),
         ...replacements,
     });
 }
