@@ -4,7 +4,7 @@ import { PageHeader } from '@/components/page-header';
 import { Pagination } from '@/components/pagination';
 import { Panel, tableStyles } from '@/components/panel';
 import { StatusBadge } from '@/components/status-badge';
-import { formatDateTime, taskActionLabels } from '@/lib/format';
+import { formatDateTime, taskActionLabel } from '@/lib/format';
 import type { Paginated } from '@/types';
 
 type TaskStatus = 'queued' | 'running' | 'success' | 'failed' | 'cancelled';
@@ -67,9 +67,7 @@ export default function TasksIndex({ tasks }: { tasks: Paginated<TaskRow> }) {
                                     >
                                         <td className={tableStyles.td}>
                                             <p className="font-semibold">
-                                                {taskActionLabels[
-                                                    task.action
-                                                ] ?? task.action}
+                                                {taskActionLabel(task.action)}
                                             </p>
                                             <code className="font-mono text-xs text-muted-foreground">
                                                 {task.action}

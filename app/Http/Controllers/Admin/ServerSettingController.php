@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Agent\AgentException;
+use App\Enums\Locale;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\TryPanelPortRequest;
 use App\Http\Requests\Admin\UpdateCustomSmtpRequest;
@@ -93,7 +94,23 @@ class ServerSettingController extends Controller
                 'default_min' => ServerSettingsService::DEFAULT_PASSWORD_MIN_LENGTH,
                 'max_min' => ServerSettingsService::MAX_PASSWORD_MIN_LENGTH,
             ],
+            'default_locale' => $this->settings->defaultLocale(),
         ]);
+    }
+
+    /**
+     * Set the panel's default language: the sign-in pages, the API, email
+     * and every account that has not picked a language use it.
+     */
+    public function updateLocale(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'locale' => ['required', Rule::enum(Locale::class)],
+        ]);
+
+        $this->settings->setDefaultLocale(Locale::from((string) $validated['locale']), $request->user());
+
+        return back();
     }
 
     /**

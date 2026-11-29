@@ -1,6 +1,6 @@
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useInitials } from '@/hooks/use-initials';
-import { roleLabels } from '@/lib/format';
+import { roleLabel } from '@/lib/format';
 import type { User } from '@/types';
 
 export function UserInfo({
@@ -26,7 +26,7 @@ export function UserInfo({
                 <span className="truncate font-semibold">{user.name}</span>
                 {showRole && (
                     <span className="truncate text-xs text-muted-foreground">
-                        {roleLabels[user.role]}
+                        {roleLabel(user.role)}
                     </span>
                 )}
                 {showEmail && (

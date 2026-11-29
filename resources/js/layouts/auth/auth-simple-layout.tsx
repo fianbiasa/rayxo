@@ -1,14 +1,16 @@
 import { Link, usePage } from '@inertiajs/react';
 import { Globe, Mail, Server, ShieldCheck } from 'lucide-react';
 import AppLogo, { AppLogoMark } from '@/components/app-logo';
+import { LanguageLinks } from '@/components/language-switcher';
+import { t, tk } from '@/lib/i18n';
 import { home } from '@/routes';
 import type { AuthLayoutProps } from '@/types';
 
 const highlights = [
-    { icon: Server, text: 'Akun hosting, paket, dan kuota' },
-    { icon: Globe, text: 'Domain, SSL, PHP, dan database' },
-    { icon: Mail, text: 'Email dan DNS server' },
-    { icon: ShieldCheck, text: 'Setiap akun berjalan terisolasi' },
+    { icon: Server, text: tk('Hosting accounts, packages and quotas') },
+    { icon: Globe, text: tk('Domains, SSL, PHP and databases') },
+    { icon: Mail, text: tk('Email and DNS server') },
+    { icon: ShieldCheck, text: tk('Every account runs isolated') },
 ];
 
 /**
@@ -34,11 +36,12 @@ export default function AuthSimpleLayout({
                     <AppLogoMark className="size-28 drop-shadow-[0_20px_40px_rgb(22_136_255/0.45)]" />
                     <div className="space-y-3">
                         <h2 className="text-4xl leading-tight font-extrabold tracking-tight">
-                            Satu panel untuk seluruh layanan hosting.
+                            {t('One panel for every hosting service.')}
                         </h2>
                         <p className="max-w-md text-[15px] text-white/70">
-                            Website, email, DNS, dan database dalam satu server,
-                            tanpa biaya lisensi.
+                            {t(
+                                'Websites, email, DNS and databases on one server, with no license fees.',
+                            )}
                         </p>
                     </div>
                     <ul className="space-y-3">
@@ -50,7 +53,7 @@ export default function AuthSimpleLayout({
                                 <span className="flex size-9 items-center justify-center rounded-xl bg-white/10">
                                     <Icon className="size-[18px]" />
                                 </span>
-                                {text}
+                                {t(text)}
                             </li>
                         ))}
                     </ul>
@@ -83,6 +86,7 @@ export default function AuthSimpleLayout({
                         </div>
                         {children}
                     </div>
+                    <LanguageLinks className="mt-6" />
                 </div>
             </main>
         </div>

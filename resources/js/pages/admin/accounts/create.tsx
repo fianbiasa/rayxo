@@ -18,7 +18,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { roleLabels } from '@/lib/format';
+import { roleLabel } from '@/lib/format';
 import { accountRoutes, packageRoutes } from '@/lib/scoped-routes';
 import type { AccountScope } from '@/lib/scoped-routes';
 import type { PackageOption, Role } from '@/types';
@@ -101,7 +101,7 @@ export default function AccountsCreate({
                                                 >
                                                     {option === 'user'
                                                         ? 'Akun hosting'
-                                                        : roleLabels[option]}
+                                                        : roleLabel(option)}
                                                 </SelectItem>
                                             ))}
                                         </SelectContent>

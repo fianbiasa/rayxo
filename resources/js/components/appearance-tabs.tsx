@@ -3,31 +3,33 @@ import { Check, Monitor, Moon, Sun } from 'lucide-react';
 import type { HTMLAttributes } from 'react';
 import type { Appearance } from '@/hooks/use-appearance';
 import { useAppearance } from '@/hooks/use-appearance';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tk } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 const options: {
     value: Appearance;
     icon: LucideIcon;
-    label: string;
-    description: string;
+    label: TranslationKey;
+    description: TranslationKey;
 }[] = [
     {
         value: 'light',
         icon: Sun,
-        label: 'Terang',
-        description: 'Latar cerah, nyaman di siang hari.',
+        label: tk('Light'),
+        description: tk('A bright background, comfortable in daylight.'),
     },
     {
         value: 'dark',
         icon: Moon,
-        label: 'Gelap',
-        description: 'Lebih nyaman di ruangan redup.',
+        label: tk('Dark'),
+        description: tk('Easier on the eyes in a dim room.'),
     },
     {
         value: 'system',
         icon: Monitor,
-        label: 'Sistem',
-        description: 'Mengikuti pengaturan perangkat kamu.',
+        label: tk('System'),
+        description: tk("Follows your device's setting."),
     },
 ];
 
@@ -76,10 +78,10 @@ export default function AppearanceToggleTab({
                                 />
                                 <span className="min-w-0 flex-1">
                                     <span className="block text-sm font-semibold">
-                                        {label}
+                                        {t(label)}
                                     </span>
                                     <span className="block text-xs text-muted-foreground">
-                                        {description}
+                                        {t(description)}
                                     </span>
                                 </span>
                                 <span

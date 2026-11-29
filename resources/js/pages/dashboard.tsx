@@ -32,7 +32,7 @@ import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
-    auditActionLabels,
+    auditActionLabel,
     formatBytes,
     formatCpuTime,
     formatMegabytes,
@@ -41,7 +41,7 @@ import {
     formatUptime,
     percentage,
     quotaKeys,
-    quotaLabels,
+    quotaLabel,
 } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { create as accountsCreate } from '@/routes/admin/accounts';
@@ -835,7 +835,7 @@ function ActivityList({ items }: { items: Activity[] }) {
                         </span>
                         <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium">
-                                {auditActionLabels[item.action] ?? item.action}
+                                {auditActionLabel(item.action)}
                             </p>
                             <p className="truncate text-xs text-muted-foreground">
                                 oleh {item.actor ?? 'sistem'}
@@ -934,7 +934,7 @@ function PackageUsage({ limits }: { limits: AccountLimits }) {
                             .map((key) => (
                                 <Fact
                                     key={key}
-                                    label={quotaLabels[key]}
+                                    label={quotaLabel(key)}
                                     value={formatQuota(
                                         key,
                                         limits.quotas[key].limit,

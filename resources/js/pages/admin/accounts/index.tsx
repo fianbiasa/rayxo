@@ -49,7 +49,7 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { useInitials } from '@/hooks/use-initials';
 import { cn } from '@/lib/utils';
-import { formatDateTime, formatDiskUsage, roleLabels } from '@/lib/format';
+import { formatDateTime, formatDiskUsage, roleLabel } from '@/lib/format';
 import { accountRoutes } from '@/lib/scoped-routes';
 import type { AccountScope } from '@/lib/scoped-routes';
 import { update as updateOwner } from '@/routes/admin/accounts/owner';
@@ -350,7 +350,7 @@ export default function AccountsIndex({
                                         ['user', 'reseller', 'admin'] as Role[]
                                     ).map((role) => (
                                         <SelectItem key={role} value={role}>
-                                            {roleLabels[role]}
+                                            {roleLabel(role)}
                                         </SelectItem>
                                     ))}
                                 </SelectContent>
@@ -614,7 +614,7 @@ export default function AccountsIndex({
                                         </td>
                                         {isAdmin && (
                                             <td className={tableStyles.td}>
-                                                {roleLabels[account.role]}
+                                                {roleLabel(account.role)}
                                             </td>
                                         )}
                                         <td className={tableStyles.td}>
@@ -1474,7 +1474,7 @@ function TransferForm({
                                         value={String(choice.id)}
                                     >
                                         {choice.username} ·{' '}
-                                        {roleLabels[choice.role]}
+                                        {roleLabel(choice.role)}
                                     </SelectItem>
                                 ))}
                             </SelectContent>

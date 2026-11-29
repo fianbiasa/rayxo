@@ -3,7 +3,7 @@ import { ScrollText } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
 import { Pagination } from '@/components/pagination';
 import { Panel, tableStyles } from '@/components/panel';
-import { auditActionLabels, formatDateTime } from '@/lib/format';
+import { auditActionLabel, formatDateTime } from '@/lib/format';
 import type { Paginated } from '@/types';
 
 type AuditLogRow = {
@@ -70,9 +70,7 @@ export default function AuditLogsIndex({
                                         </td>
                                         <td className={tableStyles.td}>
                                             <p className="font-semibold">
-                                                {auditActionLabels[
-                                                    log.action
-                                                ] ?? log.action}
+                                                {auditActionLabel(log.action)}
                                             </p>
                                             <code className="font-mono text-xs text-muted-foreground">
                                                 {log.action}

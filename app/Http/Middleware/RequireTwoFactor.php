@@ -41,8 +41,8 @@ class RequireTwoFactor
 
     /**
      * The routes a required user must still reach to turn two-factor on
-     * (the security page, the two-factor and password-confirmation endpoints)
-     * or to sign out.
+     * (the security page, the two-factor and password-confirmation endpoints,
+     * and switching the language to read them in) or to sign out.
      */
     private function isExempt(Request $request): bool
     {
@@ -50,6 +50,7 @@ class RequireTwoFactor
 
         return $name === 'security.edit'
             || $name === 'logout'
+            || $name === 'locale.update'
             || str_starts_with($name, 'two-factor.')
             || str_starts_with($name, 'password.confirm');
     }
