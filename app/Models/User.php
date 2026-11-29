@@ -8,6 +8,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -97,6 +98,28 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'ssh_enabled' => 'boolean',
             'two_factor_confirmed_at' => 'datetime',
         ];
+    }
+
+    /**
+     * A Gravatar URL for the account's email, for the UI avatar.
+     *
+     * @return Attribute<string, never>
+     */
+    protected function avatar(): Attribute
+    {
+        return Attribute::get(fn (): string => $this->gravatarUrl());
+    }
+
+    /**
+     * Build the Gravatar URL from the account's email. `d=404` makes Gravatar
+     * answer with a 404 when the email has no Gravatar, so the UI falls back to
+     * the branded initials instead of a generic placeholder image.
+     */
+    private function gravatarUrl(): string
+    {
+        $hash = md5(Str::lower(trim($this->email)));
+
+        return "https://www.gravatar.com/avatar/{$hash}?d=404&s=160";
     }
 
     /**
