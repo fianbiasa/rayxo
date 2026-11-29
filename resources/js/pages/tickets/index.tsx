@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { formatRelative } from '@/lib/format';
+import { t } from '@/lib/i18n';
 import { ticketPriority, ticketStatus } from '@/lib/tickets';
 import { index, show, store } from '@/routes/tickets';
 import type { Paginated } from '@/types';
@@ -83,21 +84,27 @@ export default function Tickets({
 
     return (
         <>
-            <Head title="Tiket" />
+            <Head title={t('Tickets')} />
 
             <PageHeader
-                title="Tiket"
+                title={t('Tickets')}
                 description={
                     recipient === 'reseller'
-                        ? 'Tanyakan atau laporkan masalah ke penyedia hosting kamu.'
+                        ? t(
+                              'Ask a question or report a problem to your hosting provider.',
+                          )
                         : recipient === 'admin'
-                          ? 'Tanyakan atau laporkan masalah ke administrator server.'
-                          : 'Tiket dari reseller dan akun hosting yang dibuat administrator.'
+                          ? t(
+                                'Ask a question or report a problem to the server administrator.',
+                            )
+                          : t(
+                                'Tickets from resellers and from hosting accounts the administrator created.',
+                            )
                 }
                 actions={
                     can_open && (
                         <Button onClick={() => setCreating(true)}>
-                            <Plus /> Buat tiket
+                            <Plus /> {t('Create ticket')}
                         </Button>
                     )
                 }
@@ -113,9 +120,9 @@ export default function Tickets({
                                 visit({ box: 'inbox', status: null })
                             }
                         >
-                            Masuk
+                            {t('Inbox')}
                             {waiting.inbox > 0 &&
-                                ` (${waiting.inbox} menunggu)`}
+                                ` (${t(':count waiting', { count: waiting.inbox })})`}
                         </Button>
                         {can_open && (
                             <Button
@@ -125,9 +132,9 @@ export default function Tickets({
                                     visit({ box: 'mine', status: null })
                                 }
                             >
-                                Tiket saya
+                                {t('My tickets')}
                                 {waiting.mine > 0 &&
-                                    ` (${waiting.mine} dijawab)`}
+                                    ` (${t(':count answered', { count: waiting.mine })})`}
                             </Button>
                         )}
                         <span className="mx-1 h-5 w-px bg-border" />
@@ -140,7 +147,9 @@ export default function Tickets({
                         variant={status === option ? 'secondary' : 'ghost'}
                         onClick={() => visit({ status: option })}
                     >
-                        {option === null ? 'Semua' : ticketStatus[option].label}
+                        {option === null
+                            ? t('All')
+                            : t(ticketStatus[option].label)}
                     </Button>
                 ))}
             </div>
@@ -149,20 +158,28 @@ export default function Tickets({
                 {tickets.data.length === 0 ? (
                     <div className="flex flex-col items-center gap-2 px-6 py-12 text-center text-sm text-muted-foreground">
                         <LifeBuoy className="size-8" />
-                        Belum ada tiket.
+                        {t('No tickets yet.')}
                     </div>
                 ) : (
                     <table className={tableStyles.table}>
                         <thead className={tableStyles.head}>
                             <tr>
-                                <th className={tableStyles.th}>Subjek</th>
+                                <th className={tableStyles.th}>
+                                    {t('Subject')}
+                                </th>
                                 {box === 'inbox' && (
-                                    <th className={tableStyles.th}>Dari</th>
+                                    <th className={tableStyles.th}>
+                                        {t('From')}
+                                    </th>
                                 )}
-                                <th className={tableStyles.th}>Status</th>
-                                <th className={tableStyles.th}>Prioritas</th>
+                                <th className={tableStyles.th}>
+                                    {t('Status')}
+                                </th>
+                                <th className={tableStyles.th}>
+                                    {t('Priority')}
+                                </th>
                                 <th className={`${tableStyles.th} text-right`}>
-                                    Terakhir
+                                    {t('Last message')}
                                 </th>
                             </tr>
                         </thead>
@@ -190,14 +207,14 @@ export default function Tickets({
                                                 ticketStatus[ticket.status]
                                                     .badge
                                             }
-                                            label={
+                                            label={t(
                                                 ticketStatus[ticket.status]
-                                                    .label
-                                            }
+                                                    .label,
+                                            )}
                                         />
                                     </td>
                                     <td className={`${tableStyles.td} text-sm`}>
-                                        {ticketPriority[ticket.priority]}
+                                        {t(ticketPriority[ticket.priority])}
                                     </td>
                                     <td
                                         className={`${tableStyles.td} text-right text-xs whitespace-nowrap text-muted-foreground`}
@@ -219,11 +236,13 @@ export default function Tickets({
             <Dialog open={creating} onOpenChange={setCreating}>
                 <DialogContent className="rounded-2xl sm:max-w-xl">
                     <DialogHeader>
-                        <DialogTitle>Buat tiket</DialogTitle>
+                        <DialogTitle>{t('Create ticket')}</DialogTitle>
                         <DialogDescription>
                             {recipient === 'reseller'
-                                ? 'Tiket dikirim ke penyedia hosting kamu.'
-                                : 'Tiket dikirim ke administrator server.'}
+                                ? t('The ticket goes to your hosting provider.')
+                                : t(
+                                      'The ticket goes to the server administrator.',
+                                  )}
                         </DialogDescription>
                     </DialogHeader>
                     <Form
@@ -235,7 +254,7 @@ export default function Tickets({
                             <>
                                 <div className="grid gap-1.5">
                                     <Label htmlFor="ticket-subject">
-                                        Subjek
+                                        {t('Subject')}
                                     </Label>
                                     <Input
                                         id="ticket-subject"
@@ -247,7 +266,7 @@ export default function Tickets({
                                 </div>
                                 <div className="grid gap-1.5 sm:max-w-48">
                                     <Label htmlFor="ticket-priority">
-                                        Prioritas
+                                        {t('Priority')}
                                     </Label>
                                     <input
                                         type="hidden"
@@ -267,14 +286,16 @@ export default function Tickets({
                                                     key={value}
                                                     value={value}
                                                 >
-                                                    {ticketPriority[value]}
+                                                    {t(ticketPriority[value])}
                                                 </SelectItem>
                                             ))}
                                         </SelectContent>
                                     </Select>
                                 </div>
                                 <div className="grid gap-1.5">
-                                    <Label htmlFor="ticket-body">Pesan</Label>
+                                    <Label htmlFor="ticket-body">
+                                        {t('Message')}
+                                    </Label>
                                     <textarea
                                         id="ticket-body"
                                         name="body"
@@ -292,7 +313,7 @@ export default function Tickets({
                                 <div>
                                     <Button type="submit" disabled={processing}>
                                         {processing && <Spinner />}
-                                        Kirim tiket
+                                        {t('Send ticket')}
                                     </Button>
                                 </div>
                             </>

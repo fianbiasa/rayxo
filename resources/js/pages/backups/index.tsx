@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { formatBytes, formatDateTime } from '@/lib/format';
+import { t, tc } from '@/lib/i18n';
 import { destroy, restore, store } from '@/routes/backups';
 import { download } from '@/routes/files';
 
@@ -77,32 +78,40 @@ export default function Backups({
 
     return (
         <>
-            <Head title="Backup" />
+            <Head title={t('Backups')} />
 
             <PageHeader
-                title="Backup"
-                description="Salinan website, database, dan email akun kamu, disimpan di folder backups di home kamu."
+                title={t('Backups')}
+                description={t(
+                    "Copies of your account's websites, databases and email, kept in the backups folder in your home.",
+                )}
             />
 
             {busy && (
                 <div className="flex items-center gap-3 rounded-2xl border border-primary/20 bg-primary/5 px-5 py-4 text-sm">
                     <LoaderCircle className="size-4 animate-spin text-primary" />
-                    Backup atau restore sedang berjalan. Halaman ini diperbarui
-                    sendiri; detailnya ada di menu Tasks.
+                    {t(
+                        'A backup or restore is running. This page updates itself; the details are in the Tasks menu.',
+                    )}
                 </div>
             )}
 
             <Panel
-                title="Buat backup"
-                description="Setiap backup adalah salinan penuh dan ikut memakai kuota disk akunmu. Hapus backup lama yang tidak diperlukan lagi supaya disk tidak penuh."
+                title={t('Create backup')}
+                description={t(
+                    "Every backup is a full copy and counts toward your account's disk quota. Delete old backups you no longer need so the disk does not fill up.",
+                )}
             >
                 <div className="grid gap-4">
                     <BackupChoice
                         id="backup-files"
                         checked={items.files}
                         onChange={(files) => setItems({ ...items, files })}
-                        label="File website dan home"
-                        hint={`Folder domains (${counts.domains} website) dan file lain di home, tanpa folder backups, trash, dan tmp.`}
+                        label={t('Website and home files')}
+                        hint={tc(
+                            'The domains folder (:count website) and the other files in home, without the backups, trash and tmp folders.|The domains folder (:count websites) and the other files in home, without the backups, trash and tmp folders.',
+                            counts.domains,
+                        )}
                     />
                     <BackupChoice
                         id="backup-databases"
@@ -110,21 +119,24 @@ export default function Backups({
                         onChange={(databases) =>
                             setItems({ ...items, databases })
                         }
-                        label="Database"
-                        hint={`${counts.databases} database MariaDB beserta user-nya.`}
+                        label={t('Databases')}
+                        hint={tc(
+                            ':count MariaDB database with its users.|:count MariaDB databases with their users.',
+                            counts.databases,
+                        )}
                     />
                     <BackupChoice
                         id="backup-email"
                         checked={items.email}
                         onChange={(email) => setItems({ ...items, email })}
-                        label="Email"
-                        hint="Isi semua akun email beserta akunnya."
+                        label={t('Email')}
+                        hint={t('Every email account with its contents.')}
                     />
                     <InputError message={createError} />
                     <div>
                         <Button onClick={create} disabled={creating || busy}>
                             {creating ? <Spinner /> : <Archive />}
-                            Buat backup
+                            {t('Create backup')}
                         </Button>
                     </div>
                 </div>
@@ -132,8 +144,10 @@ export default function Backups({
 
             <Panel
                 flush
-                title="Daftar backup"
-                description="Unduh untuk menyimpannya di luar server. Backup yang diunggah ke folder backups lewat File Manager atau FTP juga bisa dipulihkan."
+                title={t('Backup list')}
+                description={t(
+                    'Download a backup to keep it off the server. Backups uploaded to the backups folder through the File Manager or FTP can be restored too.',
+                )}
             >
                 {error && (
                     <p className="px-6 pb-4 text-sm text-destructive">
@@ -143,18 +157,26 @@ export default function Backups({
                 {backups.length === 0 ? (
                     <div className="flex flex-col items-center gap-2 px-6 pt-4 pb-10 text-center text-sm text-muted-foreground">
                         <History className="size-8" />
-                        Belum ada backup.
+                        {t('No backups yet.')}
                     </div>
                 ) : (
                     <div className="overflow-x-auto">
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>File</th>
-                                    <th className={tableStyles.th}>Ukuran</th>
-                                    <th className={tableStyles.th}>Dibuat</th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        {t('File')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Size')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Created')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -197,7 +219,8 @@ export default function Backups({
                                                             }).url
                                                         }
                                                     >
-                                                        <Download /> Unduh
+                                                        <Download />{' '}
+                                                        {t('Download')}
                                                     </a>
                                                 </Button>
                                                 <Button
@@ -208,13 +231,16 @@ export default function Backups({
                                                         openRestore(backup.name)
                                                     }
                                                 >
-                                                    <RotateCcw /> Pulihkan
+                                                    <RotateCcw /> {t('Restore')}
                                                 </Button>
                                                 <Button
                                                     variant="ghost"
                                                     size="sm"
                                                     disabled={busy}
-                                                    aria-label={`Hapus ${backup.name}`}
+                                                    aria-label={t(
+                                                        'Delete :name',
+                                                        { name: backup.name },
+                                                    )}
                                                     onClick={() =>
                                                         setDeleting(backup)
                                                     }
@@ -246,15 +272,17 @@ export default function Backups({
             >
                 <DialogContent className="rounded-2xl">
                     <DialogHeader>
-                        <DialogTitle>Hapus backup?</DialogTitle>
+                        <DialogTitle>{t('Delete backup?')}</DialogTitle>
                         <DialogDescription>
-                            {deleting?.name} dihapus permanen, tidak masuk
-                            trash.
+                            {t(
+                                ':name is deleted for good, not moved to the trash.',
+                                { name: deleting?.name },
+                            )}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
-                            <Button variant="outline">Batal</Button>
+                            <Button variant="outline">{t('Cancel')}</Button>
                         </DialogClose>
                         <Button
                             variant="destructive"
@@ -266,7 +294,7 @@ export default function Backups({
                                 })
                             }
                         >
-                            Hapus
+                            {t('Delete')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

@@ -1,12 +1,18 @@
+import type { TranslationKey } from '@/lib/i18n';
+import { tk } from '@/lib/i18n';
+
 /** How a ticket's status and priority are shown. */
-export const ticketStatus: Record<string, { badge: string; label: string }> = {
-    open: { badge: 'suspended', label: 'Terbuka' },
-    answered: { badge: 'active', label: 'Dijawab' },
-    closed: { badge: 'cancelled', label: 'Ditutup' },
+export const ticketStatus: Record<
+    string,
+    { badge: string; label: TranslationKey }
+> = {
+    open: { badge: 'suspended', label: tk('Awaiting reply') },
+    answered: { badge: 'active', label: tk('Answered') },
+    closed: { badge: 'cancelled', label: tk('Closed') },
 };
 
-export const ticketPriority: Record<string, string> = {
-    low: 'Rendah',
-    normal: 'Normal',
-    high: 'Tinggi',
+export const ticketPriority: Record<string, TranslationKey> = {
+    low: tk('Low'),
+    normal: tk('Normal'),
+    high: tk('High'),
 };

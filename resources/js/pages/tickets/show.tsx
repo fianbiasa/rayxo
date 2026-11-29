@@ -14,10 +14,12 @@ import type {
 } from '@/components/ticket-attachments';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, roleLabel } from '@/lib/format';
+import { t } from '@/lib/i18n';
 import { ticketPriority, ticketStatus } from '@/lib/tickets';
 import { cn } from '@/lib/utils';
 import { close, index, reopen, reply } from '@/routes/tickets';
+import type { Role } from '@/types';
 
 type Ticket = {
     id: number;
@@ -32,16 +34,10 @@ type Ticket = {
 type Message = {
     id: number;
     body: string;
-    author: { username: string; name: string; role: string } | null;
+    author: { username: string; name: string; role: Role } | null;
     mine: boolean;
     created_at: string | null;
     attachments: TicketAttachment[];
-};
-
-const roleLabels: Record<string, string> = {
-    admin: 'Administrator',
-    reseller: 'Reseller',
-    user: '',
 };
 
 const textareaClass =
@@ -73,7 +69,7 @@ export default function TicketShow({
                                 : { box: 'mine' },
                         })}
                     >
-                        <ArrowLeft /> Tiket
+                        <ArrowLeft /> {t('Tickets')}
                     </Link>
                 </Button>
             </div>
@@ -84,14 +80,22 @@ export default function TicketShow({
                     <span className="flex flex-wrap items-center gap-2">
                         <StatusBadge
                             status={ticketStatus[ticket.status].badge}
-                            label={ticketStatus[ticket.status].label}
+                            label={t(ticketStatus[ticket.status].label)}
                         />
                         <span>
-                            Prioritas{' '}
-                            {ticketPriority[ticket.priority].toLowerCase()}
+                            {t(':Priority priority', {
+                                priority: t(
+                                    ticketPriority[ticket.priority],
+                                ).toLowerCase(),
+                            })}
                         </span>
                         {ticket.answering && (
-                            <span>· dari {ticket.from.username}</span>
+                            <span>
+                                ·{' '}
+                                {t('from :username', {
+                                    username: ticket.from.username,
+                                })}
+                            </span>
                         )}
                     </span>
                 }
@@ -106,7 +110,7 @@ export default function TicketShow({
                             )
                         }
                     >
-                        {closed ? 'Buka lagi' : 'Tutup tiket'}
+                        {closed ? t('Reopen ticket') : t('Close ticket')}
                     </Button>
                 }
             />
@@ -123,15 +127,15 @@ export default function TicketShow({
                         <header className="mb-2 flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
                             <span className="font-semibold text-foreground">
                                 {message.mine
-                                    ? 'Kamu'
+                                    ? t('You')
                                     : (message.author?.name ??
-                                      'Akun yang sudah dihapus')}
+                                      t('Deleted account'))}
                             </span>
                             {!message.mine &&
                                 message.author &&
-                                roleLabels[message.author.role] && (
+                                message.author.role !== 'user' && (
                                     <span>
-                                        {roleLabels[message.author.role]}
+                                        {roleLabel(message.author.role)}
                                     </span>
                                 )}
                             {message.created_at && (
@@ -151,10 +155,8 @@ export default function TicketShow({
             </div>
 
             <Panel
-                title={closed ? 'Tiket ini sudah ditutup' : 'Balas'}
-                description={
-                    closed ? 'Membalas akan membukanya lagi.' : undefined
-                }
+                title={closed ? t('This ticket is closed') : t('Reply')}
+                description={closed ? t('Replying opens it again.') : undefined}
             >
                 <Form
                     {...reply.form(ticket.id)}
@@ -168,7 +170,7 @@ export default function TicketShow({
                                 name="body"
                                 required
                                 maxLength={max_body}
-                                aria-label="Balasan"
+                                aria-label={t('Your reply')}
                                 className={textareaClass}
                             />
                             <InputError message={errors.body} />
@@ -180,7 +182,7 @@ export default function TicketShow({
                             <div>
                                 <Button type="submit" disabled={processing}>
                                     {processing ? <Spinner /> : <Send />}
-                                    Kirim
+                                    {t('Send')}
                                 </Button>
                             </div>
                         </>

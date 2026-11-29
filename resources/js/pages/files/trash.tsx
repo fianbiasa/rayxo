@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { formatBytes, formatDateTime } from '@/lib/format';
+import { t, tc } from '@/lib/i18n';
 import { index, purge, restore } from '@/routes/files';
 
 type TrashItem = {
@@ -89,17 +90,19 @@ export default function FilesTrash({ items, error }: Props) {
 
     return (
         <>
-            <Head title="Trash" />
+            <Head title={t('Trash')} />
 
             <PageHeader
-                title="Trash"
-                description="File dan folder yang dihapus dari File Manager. Pulihkan ke tempat asalnya, atau hapus permanen untuk mengosongkan kuota disk."
+                title={t('Trash')}
+                description={t(
+                    'Files and folders deleted in the File Manager. Restore them to where they were, or delete them for good to free up disk quota.',
+                )}
                 actions={
                     <>
                         <Button variant="secondary" asChild>
                             <Link href={index()}>
                                 <ArrowLeft />
-                                File Manager
+                                {t('File Manager')}
                             </Link>
                         </Button>
                         <Button
@@ -108,7 +111,7 @@ export default function FilesTrash({ items, error }: Props) {
                             onClick={() => setPurging({ all: true })}
                         >
                             <Trash2 />
-                            Kosongkan Trash
+                            {t('Empty the Trash')}
                         </Button>
                     </>
                 }
@@ -120,11 +123,15 @@ export default function FilesTrash({ items, error }: Props) {
                 </Alert>
             )}
 
-            <Panel title="Isi Trash" description={`${items.length} item`} flush>
+            <Panel
+                title={t('Trash contents')}
+                description={tc(':count item|:count items', items.length)}
+                flush
+            >
                 {selected.size > 0 && (
                     <div className="flex flex-wrap items-center gap-2 border-y bg-accent/60 px-6 py-3 text-sm">
                         <span className="mr-2 font-semibold">
-                            {selected.size} dipilih
+                            {t(':count selected', { count: selected.size })}
                         </span>
                         <Button
                             size="sm"
@@ -132,7 +139,7 @@ export default function FilesTrash({ items, error }: Props) {
                             disabled={processing}
                         >
                             {processing ? <Spinner /> : <RotateCcw />}
-                            Pulihkan
+                            {t('Restore')}
                         </Button>
                         <Button
                             size="sm"
@@ -140,7 +147,7 @@ export default function FilesTrash({ items, error }: Props) {
                             onClick={() => setPurging({ ids })}
                         >
                             <Trash2 />
-                            Hapus permanen
+                            {t('Delete permanently')}
                         </Button>
                     </div>
                 )}
@@ -151,7 +158,7 @@ export default function FilesTrash({ items, error }: Props) {
                             <Trash2 className="size-6" />
                         </span>
                         <p className="max-w-sm text-sm text-muted-foreground">
-                            Trash kosong.
+                            {t('The Trash is empty.')}
                         </p>
                     </div>
                 ) : (
@@ -161,7 +168,7 @@ export default function FilesTrash({ items, error }: Props) {
                                 <tr>
                                     <th className="w-10 py-3 pl-6">
                                         <Checkbox
-                                            aria-label="Pilih semua"
+                                            aria-label={t('Select all')}
                                             checked={allSelected}
                                             onCheckedChange={(checked) =>
                                                 setSelected(
@@ -177,19 +184,21 @@ export default function FilesTrash({ items, error }: Props) {
                                             }
                                         />
                                     </th>
-                                    <th className={tableStyles.th}>Nama</th>
                                     <th className={tableStyles.th}>
-                                        Lokasi asal
+                                        {t('Name')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Original location')}
                                     </th>
                                     <th
                                         className={`${tableStyles.th} hidden text-right sm:table-cell`}
                                     >
-                                        Ukuran
+                                        {t('Size')}
                                     </th>
                                     <th
                                         className={`${tableStyles.th} hidden md:table-cell`}
                                     >
-                                        Dihapus
+                                        {t('Deleted')}
                                     </th>
                                 </tr>
                             </thead>
@@ -201,7 +210,9 @@ export default function FilesTrash({ items, error }: Props) {
                                     >
                                         <td className="py-3 pl-6">
                                             <Checkbox
-                                                aria-label={`Pilih ${item.name}`}
+                                                aria-label={t('Select :name', {
+                                                    name: item.name,
+                                                })}
                                                 checked={selected.has(item.id)}
                                                 onCheckedChange={() =>
                                                     toggle(item.id)
@@ -213,7 +224,7 @@ export default function FilesTrash({ items, error }: Props) {
                                             {item.type === 'directory' && '/'}
                                         </td>
                                         <td className="px-6 py-3 font-mono text-xs break-all text-muted-foreground">
-                                            {item.path || 'tidak diketahui'}
+                                            {item.path || t('unknown')}
                                         </td>
                                         <td className="hidden px-6 py-3 text-right whitespace-nowrap text-muted-foreground tabular-nums sm:table-cell">
                                             {item.type === 'file'
@@ -243,18 +254,22 @@ export default function FilesTrash({ items, error }: Props) {
                     <DialogHeader>
                         <DialogTitle>
                             {purging && 'all' in purging
-                                ? 'Kosongkan Trash?'
-                                : `Hapus permanen ${ids.length} item?`}
+                                ? t('Empty the Trash?')
+                                : tc(
+                                      'Delete :count item permanently?|Delete :count items permanently?',
+                                      ids.length,
+                                  )}
                         </DialogTitle>
                         <DialogDescription>
-                            Ini tidak bisa dibatalkan: isinya hilang untuk
-                            selamanya.
+                            {t(
+                                'This cannot be undone: the contents are gone for good.',
+                            )}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button
@@ -263,7 +278,7 @@ export default function FilesTrash({ items, error }: Props) {
                             onClick={purgeConfirmed}
                         >
                             {processing ? <Spinner /> : <Trash2 />}
-                            Hapus permanen
+                            {t('Delete permanently')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

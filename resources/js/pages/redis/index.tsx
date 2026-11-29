@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import { t } from '@/lib/i18n';
 import { destroy, rotate, store } from '@/routes/redis';
 
 interface Connection {
@@ -33,7 +34,9 @@ export default function RedisIndex({
             <div className="space-y-6">
                 <PageHeader
                     title="Redis"
-                    description="Cache Redis khusus untuk akunmu, mempercepat aplikasi seperti Laravel atau WordPress. Terisolasi: hanya aplikasimu yang bisa mengaksesnya."
+                    description={t(
+                        'A Redis cache just for your account, to speed up apps such as Laravel or WordPress. Isolated: only your apps can access it.',
+                    )}
                 />
 
                 {!enabled || !connection ? (
@@ -49,8 +52,10 @@ export default function RedisIndex({
 function EnablePanel() {
     return (
         <Panel
-            title="Aktifkan Redis"
-            description="Menyalakan satu instance Redis untuk akun ini, berjalan sebagai user-mu dan hanya lewat socket pribadi. Default memori 256 MB."
+            title={t('Turn on Redis')}
+            description={t(
+                'Starts one Redis instance for this account, running as your user and reachable only through a private socket. The default memory is 256 MB.',
+            )}
         >
             <Form
                 {...store.form()}
@@ -61,7 +66,7 @@ function EnablePanel() {
                     <>
                         <div className="space-y-1.5">
                             <Label htmlFor="max_memory_mb">
-                                Batas memori (MB)
+                                {t('Memory limit (MB)')}
                             </Label>
                             <Input
                                 id="max_memory_mb"
@@ -75,7 +80,7 @@ function EnablePanel() {
                         </div>
                         <Button type="submit" disabled={processing}>
                             {processing && <Spinner />}
-                            Aktifkan Redis
+                            {t('Turn on Redis')}
                         </Button>
                         <InputError message={errors.max_memory_mb} />
                     </>
@@ -88,7 +93,7 @@ function EnablePanel() {
 function ConnectionPanels({ connection }: { connection: Connection }) {
     const copy = (value: string, what: string) => {
         void navigator.clipboard?.writeText(value);
-        toast.success(`${what} disalin.`);
+        toast.success(t(':what copied.', { what }));
     };
 
     const envExample = [
@@ -102,38 +107,40 @@ function ConnectionPanels({ connection }: { connection: Connection }) {
     return (
         <>
             <Panel
-                title="Koneksi"
-                description="Pakai nilai ini di aplikasimu. Redis berjalan tanpa TCP; aplikasi menyambung lewat socket unix di bawah."
-                action={<StatusBadge status="active" label="Aktif" />}
+                title={t('Connection')}
+                description={t(
+                    'Use these values in your apps. Redis runs without TCP; apps connect through the unix socket below.',
+                )}
+                action={<StatusBadge status="active" label={t('Active')} />}
             >
                 <dl className="grid gap-4 sm:grid-cols-2">
                     <Row
-                        label="Host (socket)"
+                        label={t('Host (socket)')}
                         value={connection.host}
                         onCopy={copy}
                     />
                     <Row
-                        label="Port"
+                        label={t('Port')}
                         value={String(connection.port)}
                         onCopy={copy}
                     />
                     <Row
-                        label="Password"
+                        label={t('Redis password')}
                         value={connection.password}
                         onCopy={copy}
                     />
                     <Row
-                        label="Prefix kunci"
+                        label={t('Key prefix')}
                         value={connection.prefix}
                         onCopy={copy}
                     />
                     <Row
-                        label="Client"
+                        label={t('Client')}
                         value={connection.client}
                         onCopy={copy}
                     />
                     <Row
-                        label="Batas memori"
+                        label={t('Memory limit')}
                         value={`${connection.max_memory_mb} MB`}
                         onCopy={copy}
                     />
@@ -141,30 +148,33 @@ function ConnectionPanels({ connection }: { connection: Connection }) {
 
                 <div className="mt-6 space-y-2">
                     <div className="flex items-center justify-between">
-                        <Label>Contoh .env (Laravel)</Label>
+                        <Label>{t('Example .env (Laravel)')}</Label>
                         <Button
                             type="button"
                             variant="ghost"
                             size="sm"
-                            onClick={() => copy(envExample, 'Blok .env')}
+                            onClick={() => copy(envExample, t('.env block'))}
                         >
-                            <Copy className="size-4" /> Salin
+                            <Copy className="size-4" /> {t('Copy')}
                         </Button>
                     </div>
                     <pre className="overflow-x-auto rounded-xl bg-muted p-4 text-xs">
                         {envExample}
                     </pre>
                     <p className="text-xs text-muted-foreground">
-                        Untuk WordPress (plugin Redis Object Cache): host dan
-                        password sama, lalu set prefix ke{' '}
-                        <code>{connection.prefix}</code>.
+                        {t(
+                            'For WordPress (the Redis Object Cache plugin): use the same host and password, then set the prefix to :prefix.',
+                            { prefix: <code>{connection.prefix}</code> },
+                        )}
                     </p>
                 </div>
             </Panel>
 
             <Panel
-                title="Kelola"
-                description="Ganti password atau matikan cache akun ini."
+                title={t('Manage')}
+                description={t(
+                    "Change the password or turn off this account's cache.",
+                )}
             >
                 <div className="flex flex-wrap items-center gap-3">
                     <Form {...rotate.form()} options={{ preserveScroll: true }}>
@@ -175,7 +185,7 @@ function ConnectionPanels({ connection }: { connection: Connection }) {
                                 disabled={processing}
                             >
                                 {processing && <Spinner />}
-                                Ganti password
+                                {t('Change the Redis password')}
                             </Button>
                         )}
                     </Form>
@@ -190,7 +200,7 @@ function ConnectionPanels({ connection }: { connection: Connection }) {
                                 disabled={processing}
                             >
                                 {processing && <Spinner />}
-                                Matikan Redis
+                                {t('Turn off Redis')}
                             </Button>
                         )}
                     </Form>
@@ -223,7 +233,7 @@ function Row({
                     variant="ghost"
                     size="sm"
                     onClick={() => onCopy(value, label)}
-                    aria-label={`Salin ${label}`}
+                    aria-label={t('Copy :label', { label })}
                 >
                     <Copy className="size-4" />
                 </Button>

@@ -15,6 +15,8 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { useClipboard } from '@/hooks/use-clipboard';
 import { formatDateTime } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tk } from '@/lib/i18n';
 import {
     destroy as destroyRequest,
     store as storeRequest,
@@ -35,44 +37,50 @@ export type CertificateDomain = {
     } | null;
 };
 
-const keyTypes: { value: string; label: string }[] = [
-    { value: 'rsa2048', label: 'RSA 2048 bit (paling umum)' },
-    { value: 'rsa4096', label: 'RSA 4096 bit' },
-    { value: 'ec256', label: 'ECDSA P-256 (lebih ringan)' },
+const keyTypes: { value: string; label: TranslationKey }[] = [
+    { value: 'rsa2048', label: tk('RSA 2048 bit (most common)') },
+    { value: 'rsa4096', label: tk('RSA 4096 bit') },
+    { value: 'ec256', label: tk('ECDSA P-256 (lighter)') },
 ];
 
+/** The subject of a certificate; the email field's example is admin@<domain>. */
 const subjectFields: {
     name: string;
-    label: string;
-    placeholder: string;
+    label: TranslationKey;
+    placeholder: TranslationKey | null;
     maxLength: number;
 }[] = [
     {
         name: 'organization',
-        label: 'Organisasi',
-        placeholder: 'PT Contoh Jaya',
+        label: tk('Organization'),
+        placeholder: tk('Example Inc.'),
         maxLength: 64,
     },
     {
         name: 'organizational_unit',
-        label: 'Unit',
-        placeholder: 'IT',
+        label: tk('Department'),
+        placeholder: tk('IT'),
         maxLength: 64,
     },
-    { name: 'locality', label: 'Kota', placeholder: 'Jakarta', maxLength: 64 },
+    {
+        name: 'locality',
+        label: tk('City'),
+        placeholder: tk('Jakarta'),
+        maxLength: 64,
+    },
     {
         name: 'state',
-        label: 'Provinsi',
-        placeholder: 'DKI Jakarta',
+        label: tk('State or province'),
+        placeholder: tk('DKI Jakarta'),
         maxLength: 64,
     },
     {
         name: 'country',
-        label: 'Negara (2 huruf)',
-        placeholder: 'ID',
+        label: tk('Country (2 letters)'),
+        placeholder: tk('ID'),
         maxLength: 2,
     },
-    { name: 'email', label: 'Email', placeholder: '', maxLength: 64 },
+    { name: 'email', label: tk('Email'), placeholder: null, maxLength: 64 },
 ];
 
 const selectClass =
@@ -97,7 +105,9 @@ function CertificateFields({
     return (
         <>
             <div className="grid gap-2 rounded-xl border px-4 py-3 text-sm">
-                <span className="font-medium">Nama di sertifikat</span>
+                <span className="font-medium">
+                    {t('Names on the certificate')}
+                </span>
                 <label className="flex items-center gap-2">
                     <input
                         type="checkbox"
@@ -107,7 +117,9 @@ function CertificateFields({
                         disabled={wildcard}
                         className="size-4 accent-primary"
                     />
-                    {domain.display_name} dan www.{domain.display_name}
+                    {t(':domain and www.:domain', {
+                        domain: domain.display_name,
+                    })}
                 </label>
                 {domain.type === 'domain' && (
                     <label className="flex items-center gap-2">
@@ -121,13 +133,15 @@ function CertificateFields({
                             }
                             className="size-4 accent-primary"
                         />
-                        Wildcard: semua subdomain (*.{domain.display_name})
+                        {t('Wildcard: all subdomains (*.:domain)', {
+                            domain: domain.display_name,
+                        })}
                     </label>
                 )}
             </div>
 
             <div className="grid gap-2">
-                <Label htmlFor="key_type">Jenis key</Label>
+                <Label htmlFor="key_type">{t('Key type')}</Label>
                 <select
                     id="key_type"
                     name="key_type"
@@ -136,7 +150,7 @@ function CertificateFields({
                 >
                     {keyTypes.map((type) => (
                         <option key={type.value} value={type.value}>
-                            {type.label}
+                            {t(type.label)}
                         </option>
                     ))}
                 </select>
@@ -146,15 +160,15 @@ function CertificateFields({
             <div className="grid gap-3 sm:grid-cols-2">
                 {subjectFields.map((field) => (
                     <div key={field.name} className="grid gap-1.5">
-                        <Label htmlFor={field.name}>{field.label}</Label>
+                        <Label htmlFor={field.name}>{t(field.label)}</Label>
                         <Input
                             id={field.name}
                             name={field.name}
                             maxLength={field.maxLength}
                             placeholder={
-                                field.name === 'email'
+                                field.placeholder === null
                                     ? `admin@${domain.name}`
-                                    : field.placeholder
+                                    : t(field.placeholder)
                             }
                             aria-invalid={errors[field.name] ? true : undefined}
                         />
@@ -163,8 +177,9 @@ function CertificateFields({
                 ))}
             </div>
             <p className="-mt-2 text-xs text-muted-foreground">
-                Kolom di atas boleh kosong; sertifikat OV/EV dari certificate
-                authority memintanya.
+                {t(
+                    'The fields above are optional; OV/EV certificates from a certificate authority ask for them.',
+                )}
             </p>
         </>
     );
@@ -190,12 +205,14 @@ export function CertificateRequestForm({
         return (
             <div className="grid gap-5">
                 <DialogHeader>
-                    <DialogTitle>CSR {domain.display_name}</DialogTitle>
+                    <DialogTitle>
+                        {t('CSR for :domain', { domain: domain.display_name })}
+                    </DialogTitle>
                     <DialogDescription>
-                        Salin ke certificate authority (penjual SSL). Setelah
-                        sertifikatnya terbit, pasang lewat “Pasang sertifikat
-                        sendiri” dan kosongkan kolom private key: panel memakai
-                        key CSR ini, yang tidak pernah ditampilkan.
+                        {t(
+                            'Copy it to the certificate authority (your SSL vendor). Once the certificate is issued, install it with “:action” and leave the private key field empty: the panel uses the key of this CSR, which is never shown.',
+                            { action: t('Install your own certificate') },
+                        )}
                     </DialogDescription>
                 </DialogHeader>
 
@@ -206,7 +223,9 @@ export function CertificateRequestForm({
                         </span>
                         {request.created_at && (
                             <span>
-                                Dibuat {formatDateTime(request.created_at)}
+                                {t('Created :date', {
+                                    date: formatDateTime(request.created_at),
+                                })}
                             </span>
                         )}
                     </div>
@@ -233,7 +252,7 @@ export function CertificateRequestForm({
                                 disabled={processing}
                             >
                                 {processing ? <Spinner /> : <Trash2 />}
-                                Hapus CSR
+                                {t('Delete CSR')}
                             </Button>
                         )}
                     </Form>
@@ -243,11 +262,13 @@ export function CertificateRequestForm({
                             variant="outline"
                             onClick={() => setMaking(true)}
                         >
-                            Buat CSR baru
+                            {t('Create a new CSR')}
                         </Button>
                         <Button type="button" onClick={() => copy(request.csr)}>
                             <Copy />
-                            {copied === request.csr ? 'Tersalin' : 'Salin CSR'}
+                            {copied === request.csr
+                                ? t('Copied')
+                                : t('Copy CSR')}
                         </Button>
                     </div>
                 </DialogFooter>
@@ -266,13 +287,16 @@ export function CertificateRequestForm({
                 <>
                     <DialogHeader>
                         <DialogTitle>
-                            Buat CSR {domain.display_name}
+                            {t('Create a CSR for :domain', {
+                                domain: domain.display_name,
+                            })}
                         </DialogTitle>
                         <DialogDescription>
-                            Certificate Signing Request untuk membeli sertifikat
-                            dari certificate authority.
+                            {t(
+                                'A Certificate Signing Request, for buying a certificate from a certificate authority.',
+                            )}
                             {request !== null &&
-                                ' CSR dan key yang lama diganti.'}
+                                ` ${t('The old CSR and key are replaced.')}`}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -281,12 +305,12 @@ export function CertificateRequestForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing ? <Spinner /> : <FileKey />}
-                            Buat CSR
+                            {t('Create CSR')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -314,20 +338,21 @@ export function SelfSignedCertificateForm({
                 <>
                     <DialogHeader>
                         <DialogTitle>
-                            Sertifikat self-signed {domain.display_name}
+                            {t('Self-signed certificate for :domain', {
+                                domain: domain.display_name,
+                            })}
                         </DialogTitle>
                         <DialogDescription>
-                            Langsung dipasang, tapi browser menampilkan
-                            peringatan karena tidak ditandatangani certificate
-                            authority. Cocok untuk uji coba atau layanan
-                            internal; untuk website umum pakai Let’s Encrypt.
+                            {t(
+                                'Installed right away, but browsers show a warning because it is not signed by a certificate authority. Fine for testing or internal services; for public websites, use Let’s Encrypt.',
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
                     <CertificateFields domain={domain} errors={errors} />
 
                     <div className="grid gap-2">
-                        <Label htmlFor="days">Berlaku (hari)</Label>
+                        <Label htmlFor="days">{t('Validity (days)')}</Label>
                         <Input
                             id="days"
                             name="days"
@@ -346,12 +371,12 @@ export function SelfSignedCertificateForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing ? <Spinner /> : <ShieldAlert />}
-                            Buat &amp; pasang
+                            {t('Create & install')}
                         </Button>
                     </DialogFooter>
                 </>

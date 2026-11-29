@@ -176,7 +176,6 @@ const indonesianWords = new RegExp(
         'hapus',
         'hari',
         'harus',
-        'ini',
         'itu',
         'jam',
         'juga',

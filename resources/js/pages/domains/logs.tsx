@@ -21,6 +21,8 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { formatBytes, formatDateTime } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tk } from '@/lib/i18n';
 import { index as domainsIndex, statistics } from '@/routes/domains';
 import { download, show } from '@/routes/domains/logs';
 
@@ -43,26 +45,31 @@ type Props = {
     options: { kinds: Kind[]; line_choices: number[]; max_filter: number };
 };
 
-const kindLabels: Record<Kind, { title: string; description: string }> = {
+const kindLabels: Record<
+    Kind,
+    { title: TranslationKey; description: TranslationKey }
+> = {
     access: {
-        title: 'Akses',
-        description:
-            'Setiap kunjungan: IP, waktu, halaman, status, dan browser.',
+        title: tk('Access'),
+        description: tk('Every visit: IP, time, page, status and browser.'),
     },
     error: {
-        title: 'Error',
-        description:
-            'Error dari Nginx: permintaan yang ditolak, gangguan ke Apache, dan masalah koneksi. Halaman yang tidak ditemukan tercatat di log akses dengan status 404.',
+        title: tk('Error'),
+        description: tk(
+            'Errors from Nginx: refused requests, trouble reaching Apache and connection problems. Pages that are not found are logged in the access log with status 404.',
+        ),
     },
     'apache-error': {
-        title: 'Error PHP',
-        description:
-            'Error dari Apache dan PHP: pesan error, peringatan, dan skrip yang gagal.',
+        title: tk('PHP error'),
+        description: tk(
+            'Errors from Apache and PHP: error messages, warnings and failing scripts.',
+        ),
     },
     modsec_audit: {
-        title: 'ModSecurity (WAF)',
-        description:
-            'Permintaan yang dicocokkan aturan WAF (OWASP CRS): yang diblokir, atau yang tercatat saja di mode deteksi. Kosong kalau ModSecurity mati untuk domain ini.',
+        title: tk('ModSecurity (WAF)'),
+        description: tk(
+            'Requests matched by the WAF rules (OWASP CRS): the blocked ones, or the ones only logged in detection mode. Empty when ModSecurity is off for this domain.',
+        ),
     },
 };
 
@@ -105,32 +112,37 @@ export default function DomainLogs({
 
     return (
         <>
-            <Head title={`Log ${domain.display_name}`} />
+            <Head
+                title={t('Logs for :domain', { domain: domain.display_name })}
+            />
 
             <div>
                 <Button variant="ghost" size="sm" asChild className="-ml-2">
                     <Link href={domainsIndex()}>
-                        <ArrowLeft /> Domains
+                        <ArrowLeft /> {t('Domain names')}
                     </Link>
                 </Button>
             </div>
 
             <PageHeader
-                title="Log & statistik"
-                description={
-                    <>
-                        Log website{' '}
-                        <span className="font-semibold text-foreground">
-                            {domain.display_name}
-                        </span>{' '}
-                        dari 14 hari terakhir, dan laporan pengunjungnya.
-                    </>
-                }
+                title={t('Logs & statistics')}
+                description={t(
+                    'Website logs of :domain from the last 14 days, and its visitor report.',
+                    {
+                        domain: (
+                            <span className="font-semibold text-foreground">
+                                {domain.display_name}
+                            </span>
+                        ),
+                    },
+                )}
             />
 
             <Panel
-                title="Statistik pengunjung"
-                description="Laporan GoAccess dari log akses 14 hari terakhir: pengunjung, halaman, sumber kunjungan, negara, browser, dan error. Dibuat saat dibuka, jadi bisa butuh beberapa detik untuk website yang ramai."
+                title={t('Visitor statistics')}
+                description={t(
+                    'A GoAccess report from the last 14 days of access logs: visitors, pages, referrers, countries, browsers and errors. It is made when you open it, so it can take a few seconds for a busy website.',
+                )}
             >
                 <div>
                     <Button asChild>
@@ -139,7 +151,7 @@ export default function DomainLogs({
                             target="_blank"
                             rel="noopener noreferrer"
                         >
-                            <ChartColumn /> Buka laporan{' '}
+                            <ChartColumn /> {t('Open report')}{' '}
                             <ExternalLink className="size-3.5" />
                         </a>
                     </Button>
@@ -147,12 +159,12 @@ export default function DomainLogs({
             </Panel>
 
             <Panel
-                title="Log"
-                description={kindLabels[kind].description}
+                title={t('Logs')}
+                description={t(kindLabels[kind].description)}
                 action={
                     <Button variant="outline" size="sm" asChild>
                         <a href={download.url(domain.id, { query: { kind } })}>
-                            <Download /> Unduh 14 hari
+                            <Download /> {t('Download 14 days')}
                         </a>
                     </Button>
                 }
@@ -168,7 +180,7 @@ export default function DomainLogs({
                                 }
                                 onClick={() => visit({ kind: option })}
                             >
-                                {kindLabels[option].title}
+                                {t(kindLabels[option].title)}
                             </Button>
                         ))}
                     </div>
@@ -184,15 +196,17 @@ export default function DomainLogs({
                                     setSearch(event.target.value)
                                 }
                                 maxLength={options.max_filter}
-                                placeholder="Saring, misalnya IP, /wp-login.php, atau 404"
-                                aria-label="Saring baris"
+                                placeholder={t(
+                                    'Filter, for example an IP, /wp-login.php or 404',
+                                )}
+                                aria-label={t('Filter lines')}
                                 className="font-mono"
                             />
                             <Button
                                 type="submit"
                                 variant="outline"
                                 size="icon"
-                                aria-label="Saring"
+                                aria-label={t('Filter')}
                             >
                                 <Search />
                             </Button>
@@ -205,7 +219,7 @@ export default function DomainLogs({
                         >
                             <SelectTrigger
                                 className="w-40"
-                                aria-label="Jumlah baris"
+                                aria-label={t('Number of lines')}
                             >
                                 <SelectValue />
                             </SelectTrigger>
@@ -215,7 +229,9 @@ export default function DomainLogs({
                                         key={choice}
                                         value={String(choice)}
                                     >
-                                        {choice} baris terakhir
+                                        {t('Last :number lines', {
+                                            number: choice,
+                                        })}
                                     </SelectItem>
                                 ))}
                             </SelectContent>
@@ -223,7 +239,7 @@ export default function DomainLogs({
                         <Button
                             variant="outline"
                             size="icon"
-                            aria-label="Muat ulang"
+                            aria-label={t('Reload')}
                             disabled={loading}
                             onClick={() => visit({})}
                         >
@@ -240,8 +256,8 @@ export default function DomainLogs({
                     ) : log.lines.length === 0 ? (
                         <p className="text-sm text-muted-foreground">
                             {filter !== ''
-                                ? `Tidak ada baris yang berisi “${filter}”.`
-                                : 'Log ini masih kosong.'}
+                                ? t('No lines contain “:filter”.', { filter })
+                                : t('This log is still empty.')}
                         </p>
                     ) : (
                         <pre className="max-h-[32rem] overflow-auto rounded-xl border bg-muted/40 p-4 font-mono text-xs leading-relaxed whitespace-pre">
@@ -251,10 +267,12 @@ export default function DomainLogs({
 
                     {log.modified_at && (
                         <p className="text-xs text-muted-foreground">
-                            Log hari ini {formatBytes(log.size)}, terakhir
-                            ditulis {formatDateTime(log.modified_at)}.
+                            {t("Today's log is :size, last written :time.", {
+                                size: formatBytes(log.size),
+                                time: formatDateTime(log.modified_at),
+                            })}
                             {log.partial &&
-                                ' Hanya 4 MB terakhir yang dicari; unduh lognya untuk melihat semuanya.'}
+                                ` ${t('Only the last 4 MB was searched; download the log to see all of it.')}`}
                         </p>
                     )}
                 </div>

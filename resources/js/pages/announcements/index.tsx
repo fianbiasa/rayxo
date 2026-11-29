@@ -10,6 +10,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDateTime } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tc, tk } from '@/lib/i18n';
 import { store } from '@/routes/announcements';
 
 type Announcement = {
@@ -31,9 +33,9 @@ type Props = {
     max_body: number;
 };
 
-const audienceLabels: Record<string, string> = {
-    reseller: 'Semua reseller',
-    user: 'Semua akun hosting',
+const audienceLabels: Record<string, TranslationKey> = {
+    reseller: tk('All resellers'),
+    user: tk('All hosting accounts'),
 };
 
 const textareaClass =
@@ -52,21 +54,25 @@ export default function Announcements({
 
     return (
         <>
-            <Head title="Pesan massal" />
+            <Head title={t('Mass messages')} />
 
             <PageHeader
-                title={can_send ? 'Pesan massal' : 'Pengumuman'}
+                title={can_send ? t('Mass messages') : t('Announcements')}
                 description={
                     can_send
                         ? isAdmin
-                            ? 'Kirim pesan ke semua reseller dan/atau semua akun hosting. Pesan tampil di dashboard mereka, dan bisa juga dikirim lewat email.'
-                            : 'Kirim pesan ke semua akun hosting kamu. Pesan tampil di dashboard mereka, dan bisa juga dikirim lewat email.'
-                        : 'Pengumuman dari penyedia hosting kamu.'
+                            ? t(
+                                  'Send a message to all resellers and/or all hosting accounts. It shows on their dashboard, and can be sent by email too.',
+                              )
+                            : t(
+                                  'Send a message to all your hosting accounts. It shows on their dashboard, and can be sent by email too.',
+                              )
+                        : t('Announcements from your hosting provider.')
                 }
             />
 
             {can_send && (
-                <Panel title="Kirim pesan">
+                <Panel title={t('Send message')}>
                     <Form
                         {...store.form()}
                         options={{ preserveScroll: true }}
@@ -83,7 +89,7 @@ export default function Announcements({
                                 {isAdmin ? (
                                     <fieldset className="grid gap-2">
                                         <legend className="mb-1 text-sm font-medium">
-                                            Penerima
+                                            {t('Recipients')}
                                         </legend>
                                         {(['reseller', 'user'] as const).map(
                                             (role) => (
@@ -120,8 +126,12 @@ export default function Announcements({
                                                     <Label
                                                         htmlFor={`audience-${role}`}
                                                     >
-                                                        {audienceLabels[role]} (
-                                                        {audiences[role]})
+                                                        {t(
+                                                            audienceLabels[
+                                                                role
+                                                            ],
+                                                        )}{' '}
+                                                        ({audiences[role]})
                                                     </Label>
                                                 </div>
                                             ),
@@ -130,13 +140,15 @@ export default function Announcements({
                                     </fieldset>
                                 ) : (
                                     <p className="text-sm text-muted-foreground">
-                                        Penerima: {audiences.user} akun hosting
-                                        kamu yang aktif.
+                                        {tc(
+                                            'Recipients: your :count active hosting account.|Recipients: your :count active hosting accounts.',
+                                            audiences.user ?? 0,
+                                        )}
                                     </p>
                                 )}
                                 <div className="grid gap-1.5">
                                     <Label htmlFor="announcement-subject">
-                                        Subjek
+                                        {t('Subject')}
                                     </Label>
                                     <Input
                                         id="announcement-subject"
@@ -148,7 +160,7 @@ export default function Announcements({
                                 </div>
                                 <div className="grid gap-1.5">
                                     <Label htmlFor="announcement-body">
-                                        Pesan
+                                        {t('Message')}
                                     </Label>
                                     <textarea
                                         id="announcement-body"
@@ -168,13 +180,15 @@ export default function Announcements({
                                         }
                                     />
                                     <Label htmlFor="announcement-email">
-                                        Kirim juga ke email setiap akun
+                                        {t(
+                                            "Also send it to every account's email",
+                                        )}
                                     </Label>
                                 </div>
                                 <div>
                                     <Button type="submit" disabled={processing}>
                                         {processing ? <Spinner /> : <Send />}
-                                        Kirim pesan
+                                        {t('Send message')}
                                     </Button>
                                 </div>
                             </>
@@ -184,7 +198,7 @@ export default function Announcements({
             )}
 
             {can_send && sent.length > 0 && (
-                <Panel title="Terkirim">
+                <Panel title={t('Sent')}>
                     <ul className="divide-y">
                         {sent.map((announcement) => (
                             <li
@@ -201,11 +215,15 @@ export default function Announcements({
                                         )}{' '}
                                     ·{' '}
                                     {(announcement.audience ?? [])
-                                        .map((role) => audienceLabels[role])
-                                        .join(' dan ')}{' '}
-                                    · {announcement.recipient_count} akun
+                                        .map((role) => t(audienceLabels[role]))
+                                        .join(` ${t('and')} `)}{' '}
+                                    ·{' '}
+                                    {tc(
+                                        ':count account|:count accounts',
+                                        announcement.recipient_count ?? 0,
+                                    )}
                                     {announcement.emailed &&
-                                        ' · juga lewat email'}
+                                        ` · ${t('also by email')}`}
                                 </span>
                             </li>
                         ))}
@@ -214,11 +232,11 @@ export default function Announcements({
             )}
 
             {(!can_send || received.length > 0) && (
-                <Panel title="Diterima">
+                <Panel title={t('Received')}>
                     {received.length === 0 ? (
                         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                            <Megaphone className="size-4" /> Belum ada
-                            pengumuman.
+                            <Megaphone className="size-4" />{' '}
+                            {t('No announcements yet.')}
                         </p>
                     ) : (
                         <div className="grid gap-4">

@@ -18,6 +18,7 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDateTime } from '@/lib/format';
+import { t, tc } from '@/lib/i18n';
 
 /** What a backup holds, as the panel read it, or why it could not. */
 export type InspectedBackup =
@@ -133,7 +134,7 @@ export function BackupRestoreDialog({
         >
             <DialogContent className="rounded-2xl sm:max-w-lg">
                 <DialogHeader>
-                    <DialogTitle>Pulihkan backup</DialogTitle>
+                    <DialogTitle>{t('Restore backup')}</DialogTitle>
                     <DialogDescription className="font-mono text-xs">
                         {name}
                     </DialogDescription>
@@ -155,7 +156,9 @@ export function BackupRestoreDialog({
                             {children}
                             {backup.created_at && (
                                 <p className="text-sm text-muted-foreground">
-                                    Dibuat {formatDateTime(backup.created_at)}.
+                                    {t('Created :time.', {
+                                        time: formatDateTime(backup.created_at),
+                                    })}
                                 </p>
                             )}
                             {backup.files && (
@@ -165,8 +168,10 @@ export function BackupRestoreDialog({
                                     onChange={(files) =>
                                         setChoice({ ...choice, files })
                                     }
-                                    label="File website dan home"
-                                    hint="File di backup menggantikan versinya yang sekarang; file yang dibuat setelah backup tetap ada."
+                                    label={t('Website and home files')}
+                                    hint={t(
+                                        'Files in the backup replace their current versions; files created after the backup stay.',
+                                    )}
                                 />
                             )}
                             {backup.email && (
@@ -176,8 +181,11 @@ export function BackupRestoreDialog({
                                     onChange={(email) =>
                                         setChoice({ ...choice, email })
                                     }
-                                    label="Email"
-                                    hint={`${backup.mailboxes.length} akun email. Akun email yang sudah dihapus dibuat lagi dengan password lamanya; email yang ada tetap ada.`}
+                                    label={t('Email')}
+                                    hint={tc(
+                                        ':count email account. Deleted email accounts are created again with their old passwords; existing email stays.|:count email accounts. Deleted email accounts are created again with their old passwords; existing email stays.',
+                                        backup.mailboxes.length,
+                                    )}
                                 />
                             )}
                             {backup.databases.map((database) => (
@@ -201,8 +209,12 @@ export function BackupRestoreDialog({
                                                   ),
                                         })
                                     }
-                                    label={`Database ${database}`}
-                                    hint="Isinya diganti isi backup. Database dan user-nya yang sudah dihapus dibuat lagi."
+                                    label={t('Database :name', {
+                                        name: database,
+                                    })}
+                                    hint={t(
+                                        "Its contents are replaced with the backup's. If the database or its users were deleted, they are created again.",
+                                    )}
                                 />
                             ))}
                             <InputError
@@ -219,11 +231,11 @@ export function BackupRestoreDialog({
 
                 <DialogFooter className="gap-2">
                     <DialogClose asChild>
-                        <Button variant="outline">Batal</Button>
+                        <Button variant="outline">{t('Cancel')}</Button>
                     </DialogClose>
                     <Button onClick={submit} disabled={!backup || processing}>
                         {processing ? <Spinner /> : <RotateCcw />}
-                        Pulihkan
+                        {t('Restore')}
                     </Button>
                 </DialogFooter>
             </DialogContent>

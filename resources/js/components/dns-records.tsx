@@ -22,6 +22,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
+import { t, tc } from '@/lib/i18n';
 import type { RouteFormDefinition } from '@/wayfinder';
 
 export type DnsRecordRow = {
@@ -37,26 +38,30 @@ export type DnsRecordRow = {
 const contentPlaceholders: Record<string, string> = {
     A: '203.0.113.10',
     AAAA: '2001:db8::10',
-    CNAME: 'contoh.com',
-    MX: 'mail.contoh.com',
+    CNAME: 'example.com',
+    MX: 'mail.example.com',
     TXT: 'v=spf1 a mx ~all',
-    SRV: '5 5060 sip.contoh.com',
+    SRV: '5 5060 sip.example.com',
     CAA: '0 issue letsencrypt.org',
-    NS: 'ns1.penyedia-lain.com',
-};
-
-const ttlLabels: Record<number, string> = {
-    60: '1 menit',
-    300: '5 menit',
-    3600: '1 jam',
-    14400: '4 jam',
-    86400: '1 hari',
+    NS: 'ns1.other-provider.com',
 };
 
 const withPriority = ['MX', 'SRV'];
 
+/** The usual TTLs in minutes, hours or a day; any other in seconds. */
 export function ttlLabel(ttl: number): string {
-    return ttlLabels[ttl] ?? `${ttl} detik`;
+    switch (ttl) {
+        case 60:
+        case 300:
+            return tc(':count minute|:count minutes', ttl / 60);
+        case 3600:
+        case 14400:
+            return tc(':count hour|:count hours', ttl / 3600);
+        case 86400:
+            return tc(':count day|:count days', ttl / 86400);
+        default:
+            return tc(':count second|:count seconds', ttl);
+    }
 }
 
 /**
@@ -77,12 +82,12 @@ export function DnsRecordsTable({
             <table className={tableStyles.table}>
                 <thead className={tableStyles.head}>
                     <tr>
-                        <th className={tableStyles.th}>Nama</th>
-                        <th className={tableStyles.th}>Jenis</th>
-                        <th className={tableStyles.th}>Isi</th>
+                        <th className={tableStyles.th}>{t('Name')}</th>
+                        <th className={tableStyles.th}>{t('Type')}</th>
+                        <th className={tableStyles.th}>{t('Content')}</th>
                         <th className={tableStyles.th}>TTL</th>
                         <th className={tableStyles.th}>
-                            <span className="sr-only">Aksi</span>
+                            <span className="sr-only">{t('Actions')}</span>
                         </th>
                     </tr>
                 </thead>
@@ -118,7 +123,13 @@ export function DnsRecordsTable({
                                         <Button
                                             variant="ghost"
                                             size="icon"
-                                            aria-label={`Ubah record ${record.type} ${record.name}`}
+                                            aria-label={t(
+                                                'Edit :type record :name',
+                                                {
+                                                    type: record.type,
+                                                    name: record.name,
+                                                },
+                                            )}
                                             onClick={() => onEdit(record)}
                                         >
                                             <Pencil />
@@ -128,7 +139,13 @@ export function DnsRecordsTable({
                                         <Button
                                             variant="ghost"
                                             size="icon"
-                                            aria-label={`Hapus record ${record.type} ${record.name}`}
+                                            aria-label={t(
+                                                'Delete :type record :name',
+                                                {
+                                                    type: record.type,
+                                                    name: record.name,
+                                                },
+                                            )}
                                             onClick={() => onDelete(record)}
                                         >
                                             <Trash2 />
@@ -185,7 +202,7 @@ export function DnsRecordForm({
 
                     <div className="grid gap-5 sm:grid-cols-[10rem_1fr]">
                         <div className="grid gap-2">
-                            <Label htmlFor="dns-type">Jenis</Label>
+                            <Label htmlFor="dns-type">{t('Type')}</Label>
                             <input type="hidden" name="type" value={type} />
                             <Select value={type} onValueChange={setType}>
                                 <SelectTrigger
@@ -209,7 +226,7 @@ export function DnsRecordForm({
                         </div>
 
                         <div className="grid gap-2">
-                            <Label htmlFor="dns-name">Nama</Label>
+                            <Label htmlFor="dns-name">{t('Name')}</Label>
                             <AffixInput
                                 id="dns-name"
                                 name="name"
@@ -227,7 +244,7 @@ export function DnsRecordForm({
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="dns-content">Isi</Label>
+                        <Label htmlFor="dns-content">{t('Content')}</Label>
                         <Input
                             id="dns-content"
                             name="content"
@@ -247,13 +264,16 @@ export function DnsRecordForm({
                         )}
                         {type === 'TXT' && (
                             <p className="text-xs text-muted-foreground">
-                                Tulis teksnya tanpa tanda kutip; teks panjang
-                                dipecah otomatis.
+                                {t(
+                                    'Enter the text without quotes; long text is split automatically.',
+                                )}
                             </p>
                         )}
                         {type === 'SRV' && (
                             <p className="text-xs text-muted-foreground">
-                                Bobot, port, dan target, dipisah spasi.
+                                {t(
+                                    'Weight, port and target, separated by spaces.',
+                                )}
                             </p>
                         )}
                         <InputError message={errors.content} />
@@ -262,7 +282,9 @@ export function DnsRecordForm({
                     <div className="grid gap-5 sm:grid-cols-2">
                         {withPriority.includes(type) && (
                             <div className="grid gap-2">
-                                <Label htmlFor="dns-priority">Prioritas</Label>
+                                <Label htmlFor="dns-priority">
+                                    {t('Priority')}
+                                </Label>
                                 <Input
                                     id="dns-priority"
                                     name="priority"
@@ -280,7 +302,9 @@ export function DnsRecordForm({
                             </div>
                         )}
                         <div className="grid gap-2">
-                            <Label htmlFor="dns-ttl">TTL (detik)</Label>
+                            <Label htmlFor="dns-ttl">
+                                {t('TTL (seconds)')}
+                            </Label>
                             <Input
                                 id="dns-ttl"
                                 name="ttl"
@@ -299,12 +323,12 @@ export function DnsRecordForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing ? <Spinner /> : <Network />}
-                            {record ? 'Simpan' : 'Tambah record'}
+                            {record ? t('Save') : t('Add record')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -344,7 +368,7 @@ export function DnsConfirmForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button
@@ -372,13 +396,16 @@ export function DnsSyncState({
         <>
             {sync.pending && (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Spinner /> Perubahan sedang diterapkan ke server DNS…
+                    <Spinner />{' '}
+                    {t('Changes are being applied to the DNS server…')}
                 </p>
             )}
             {sync.error !== null && (
                 <div className="rounded-2xl border border-destructive/30 bg-destructive/5 px-5 py-4 text-sm">
                     <p className="font-semibold text-destructive-foreground">
-                        Perubahan terakhir gagal diterapkan ke server DNS.
+                        {t(
+                            'The last change could not be applied to the DNS server.',
+                        )}
                     </p>
                     {sync.error !== '' && (
                         <p className="mt-1 break-all text-muted-foreground">

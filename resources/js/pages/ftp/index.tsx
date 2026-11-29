@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDateTime, formatMegabytes } from '@/lib/format';
+import { t, tc } from '@/lib/i18n';
 import { destroy, store, update } from '@/routes/ftp';
 import {
     destroy as removeSftpPassword,
@@ -74,6 +75,9 @@ type Action =
 function websiteFolder(domain: string): string {
     return `domains/${domain}/public_html`;
 }
+
+/** The example login name in the form, the same in every language. */
+const exampleLoginName = 'developer';
 
 export default function FtpIndex({
     ftp_accounts,
@@ -124,24 +128,33 @@ export default function FtpIndex({
 
             <PageHeader
                 title="FTP & SFTP"
-                description="Akun FTP untuk mengunggah file ke website, yang masing-masing hanya bisa membuka foldernya sendiri, dan SFTP untuk akun utama kamu."
+                description={t(
+                    'FTP accounts for uploading files to websites, each able to open only its own folder, and SFTP for your main account.',
+                )}
             />
 
             <Panel
-                title="Buat akun FTP"
-                description="Misalnya untuk developer yang mengurus satu website saja."
+                title={t('Create FTP account')}
+                description={t(
+                    'For example, for a developer who looks after just one website.',
+                )}
                 action={
                     limit !== null && (
                         <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-semibold whitespace-nowrap text-muted-foreground">
-                            {used} dari {limit} akun FTP
+                            {tc(
+                                ':used of :count FTP account|:used of :count FTP accounts',
+                                limit,
+                                { used },
+                            )}
                         </span>
                     )
                 }
             >
                 {domains.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                        Belum ada domain. Tambahkan domain di halaman Domains
-                        dulu; nama akun FTP memakai domain kamu.
+                        {t(
+                            'No domains yet. Add a domain on the Domain names page first; FTP account names use your domain.',
+                        )}
                     </p>
                 ) : (
                     <CreateFtpAccountForm
@@ -155,17 +168,24 @@ export default function FtpIndex({
                 {isAtLimit && (
                     <p className="mt-4 text-sm text-muted-foreground">
                         {limit === 0
-                            ? 'Paket kamu tidak termasuk akun FTP.'
-                            : `Paket kamu sudah mencapai batas ${limit} akun FTP.`}{' '}
-                        Hapus akun yang tidak dipakai, atau minta paket yang
-                        lebih besar ke penyedia hosting kamu.
+                            ? t('Your package does not include FTP accounts.')
+                            : tc(
+                                  'Your package has reached its limit of :count FTP account.|Your package has reached its limit of :count FTP accounts.',
+                                  limit,
+                              )}{' '}
+                        {t(
+                            "Delete the accounts you don't use, or ask your hosting provider for a bigger package.",
+                        )}
                     </p>
                 )}
             </Panel>
 
             <Panel
-                title="Daftar akun FTP"
-                description={`${ftp_accounts.length} akun FTP`}
+                title={t('FTP account list')}
+                description={tc(
+                    ':count FTP account|:count FTP accounts',
+                    ftp_accounts.length,
+                )}
                 flush
             >
                 {ftp_accounts.length === 0 ? (
@@ -174,7 +194,7 @@ export default function FtpIndex({
                             <FolderUp className="size-6" />
                         </span>
                         <p className="max-w-sm text-sm text-muted-foreground">
-                            Belum ada akun FTP.
+                            {t('No FTP accounts yet.')}
                         </p>
                     </div>
                 ) : (
@@ -182,12 +202,22 @@ export default function FtpIndex({
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Login</th>
-                                    <th className={tableStyles.th}>Folder</th>
-                                    <th className={tableStyles.th}>Kuota</th>
-                                    <th className={tableStyles.th}>Status</th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        {t('Login')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Folder')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Quota')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Status')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -213,7 +243,7 @@ export default function FtpIndex({
                                             className={`${tableStyles.td} whitespace-nowrap text-muted-foreground`}
                                         >
                                             {account.quota_mb === null
-                                                ? 'Tanpa batas'
+                                                ? t('Unlimited')
                                                 : formatMegabytes(
                                                       account.quota_mb,
                                                   )}
@@ -229,7 +259,12 @@ export default function FtpIndex({
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
-                                                        aria-label={`Ubah akun FTP ${account.login}`}
+                                                        aria-label={t(
+                                                            'Edit FTP account :login',
+                                                            {
+                                                                login: account.login,
+                                                            },
+                                                        )}
                                                         onClick={() =>
                                                             openDialog({
                                                                 type: 'edit',
@@ -242,7 +277,12 @@ export default function FtpIndex({
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
-                                                        aria-label={`Hapus akun FTP ${account.login}`}
+                                                        aria-label={t(
+                                                            'Delete FTP account :login',
+                                                            {
+                                                                login: account.login,
+                                                            },
+                                                        )}
                                                         onClick={() =>
                                                             openDialog({
                                                                 type: 'delete',
@@ -264,30 +304,39 @@ export default function FtpIndex({
             </Panel>
 
             <Panel
-                title="Cara terhubung"
-                description="Pakai program FTP seperti FileZilla atau WinSCP."
+                title={t('How to connect')}
+                description={t(
+                    'Use an FTP program such as FileZilla or WinSCP.',
+                )}
             >
                 <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-[auto_1fr]">
-                    <dt className="text-muted-foreground">Host</dt>
+                    <dt className="text-muted-foreground">{t('Host')}</dt>
                     <dd className="font-mono font-semibold break-all">
                         {connection.host}
                     </dd>
-                    <dt className="text-muted-foreground">Port</dt>
+                    <dt className="text-muted-foreground">{t('Port')}</dt>
                     <dd className="font-mono font-semibold">
                         {connection.port}
                     </dd>
-                    <dt className="text-muted-foreground">Enkripsi</dt>
+                    <dt className="text-muted-foreground">{t('Encryption')}</dt>
                     <dd>
-                        Wajib: FTP lewat TLS eksplisit (FTPES). Di FileZilla,
-                        pilih &ldquo;Require explicit FTP over TLS&rdquo;.
+                        {t(
+                            'Required: FTP over explicit TLS (FTPES). In FileZilla, choose “Require explicit FTP over TLS”.',
+                        )}
                     </dd>
-                    <dt className="text-muted-foreground">Login</dt>
+                    <dt className="text-muted-foreground">{t('Login')}</dt>
                     <dd>
-                        Nama akun FTP lengkap, misalnya{' '}
-                        <span className="font-mono">
-                            nama@{domains[0]?.name ?? 'domainkamu.com'}
-                        </span>
-                        , dan password-nya.
+                        {t(
+                            'The full FTP account name, for example :example, and its password.',
+                            {
+                                example: (
+                                    <span className="font-mono">
+                                        name@
+                                        {domains[0]?.name ?? 'yourdomain.com'}
+                                    </span>
+                                ),
+                            },
+                        )}
                     </dd>
                 </dl>
             </Panel>
@@ -318,12 +367,14 @@ export default function FtpIndex({
                                 <>
                                     <DialogHeader>
                                         <DialogTitle>
-                                            Hapus akun FTP{' '}
-                                            {action.account.login}?
+                                            {t('Delete FTP account :login?', {
+                                                login: action.account.login,
+                                            })}
                                         </DialogTitle>
                                         <DialogDescription>
-                                            Akun ini tidak bisa login lagi.
-                                            Folder dan file-nya tetap ada.
+                                            {t(
+                                                'This account will no longer be able to sign in. Its folder and files are kept.',
+                                            )}
                                         </DialogDescription>
                                     </DialogHeader>
                                     <DialogFooter className="gap-2">
@@ -332,7 +383,7 @@ export default function FtpIndex({
                                                 type="button"
                                                 variant="secondary"
                                             >
-                                                Batal
+                                                {t('Cancel')}
                                             </Button>
                                         </DialogClose>
                                         <Button
@@ -341,7 +392,7 @@ export default function FtpIndex({
                                             disabled={processing}
                                         >
                                             {processing && <Spinner />}
-                                            Hapus akun FTP
+                                            {t('Delete FTP account')}
                                         </Button>
                                     </DialogFooter>
                                 </>
@@ -401,7 +452,7 @@ function CreateFtpAccountForm({
             {({ processing, errors }) => (
                 <>
                     <div className="grid gap-2">
-                        <Label htmlFor="ftp-name">Nama akun</Label>
+                        <Label htmlFor="ftp-name">{t('Account name')}</Label>
                         <input
                             type="hidden"
                             name="domain_id"
@@ -422,7 +473,7 @@ function CreateFtpAccountForm({
                                     required
                                     disabled={disabled}
                                     maxLength={32}
-                                    placeholder="developer"
+                                    placeholder={exampleLoginName}
                                     invalid={Boolean(errors.name)}
                                 />
                             </div>
@@ -432,7 +483,7 @@ function CreateFtpAccountForm({
                                 disabled={disabled}
                             >
                                 <SelectTrigger
-                                    aria-label="Domain"
+                                    aria-label={t('Domain')}
                                     aria-invalid={
                                         errors.domain_id ? true : undefined
                                     }
@@ -456,7 +507,7 @@ function CreateFtpAccountForm({
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="ftp-directory">Folder</Label>
+                        <Label htmlFor="ftp-directory">{t('Folder')}</Label>
                         <AffixInput
                             id="ftp-directory"
                             name="directory"
@@ -468,24 +519,29 @@ function CreateFtpAccountForm({
                             }}
                             disabled={disabled}
                             maxLength={maxDirectory}
-                            placeholder="kosongkan untuk seluruh home"
+                            placeholder={t(
+                                'leave empty for the whole home folder',
+                            )}
                             invalid={Boolean(errors.directory)}
                         />
                         <p className="text-xs text-muted-foreground">
-                            Akun ini hanya bisa melihat folder ini dan isinya.
-                            Kosongkan untuk seluruh folder home.
+                            {t(
+                                'This account can see only this folder and its contents. Leave it empty for the whole home folder.',
+                            )}
                         </p>
                         <InputError message={errors.directory} />
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="ftp-password">Password</Label>
+                        <Label htmlFor="ftp-password">
+                            {t('FTP password')}
+                        </Label>
                         <GeneratedPasswordInput
                             id="ftp-password"
                             value={password}
                             onChange={setPassword}
                             required
-                            placeholder="Minimal 12 karakter"
+                            placeholder={t('At least 12 characters')}
                             disabled={disabled}
                             invalid={Boolean(errors.password)}
                         />
@@ -508,7 +564,7 @@ function CreateFtpAccountForm({
                             disabled={processing || disabled}
                         >
                             {processing ? <Spinner /> : <FolderUp />}
-                            Buat akun FTP
+                            {t('Create FTP account')}
                         </Button>
                     </div>
                 </>
@@ -546,15 +602,22 @@ function EditFtpAccountForm({
             {({ processing, errors }) => (
                 <>
                     <DialogHeader>
-                        <DialogTitle>Ubah akun FTP {account.login}</DialogTitle>
+                        <DialogTitle>
+                            {t('Edit FTP account :login', {
+                                login: account.login,
+                            })}
+                        </DialogTitle>
                         <DialogDescription>
-                            Kosongkan password untuk tetap memakai yang
-                            sekarang.
+                            {t(
+                                'Leave the password empty to keep the current one.',
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="edit-ftp-directory">Folder</Label>
+                        <Label htmlFor="edit-ftp-directory">
+                            {t('Folder')}
+                        </Label>
                         <AffixInput
                             id="edit-ftp-directory"
                             name="directory"
@@ -564,20 +627,24 @@ function EditFtpAccountForm({
                                 setDirectory(event.target.value)
                             }
                             maxLength={maxDirectory}
-                            placeholder="kosongkan untuk seluruh home"
+                            placeholder={t(
+                                'leave empty for the whole home folder',
+                            )}
                             invalid={Boolean(errors.directory)}
                         />
                         <InputError message={errors.directory} />
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="edit-ftp-password">Password baru</Label>
+                        <Label htmlFor="edit-ftp-password">
+                            {t('New FTP password')}
+                        </Label>
                         <GeneratedPasswordInput
                             id="edit-ftp-password"
                             value={password}
                             onChange={setPassword}
                             required={false}
-                            placeholder="Tetap memakai password sekarang"
+                            placeholder={t('Keep the current password')}
                             invalid={Boolean(errors.password)}
                         />
                         <InputError message={errors.password} />
@@ -594,12 +661,12 @@ function EditFtpAccountForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing ? <Spinner /> : <KeyRound />}
-                            Simpan
+                            {t('Save')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -629,7 +696,7 @@ function QuotaField({
 }) {
     return (
         <div className="grid gap-2">
-            <Label htmlFor={id}>Kuota</Label>
+            <Label htmlFor={id}>{t('Quota')}</Label>
             <div className="sm:max-w-56">
                 <AffixInput
                     id={id}
@@ -643,13 +710,14 @@ function QuotaField({
                     value={value}
                     onChange={(event) => onChange(event.target.value)}
                     disabled={disabled}
-                    placeholder="Tanpa batas"
+                    placeholder={t('Unlimited')}
                     invalid={Boolean(error)}
                 />
             </div>
             <p className="text-xs text-muted-foreground">
-                Batas isi folder saat mengunggah lewat akun ini. Kosongkan untuk
-                tanpa batas.
+                {t(
+                    'How much the folder may hold when uploading through this account. Leave it empty for no limit.',
+                )}
             </p>
             <InputError message={error} />
         </div>
@@ -665,37 +733,50 @@ function SftpPanel({ sftp, host }: { sftp: SftpState; host: string }) {
 
     return (
         <Panel
-            title="SFTP (akun utama)"
-            description="Akses semua file di home kamu lewat SFTP, dengan password khusus SFTP (berbeda dari password panel)."
+            title={t('SFTP (main account)')}
+            description={t(
+                'Access all the files in your home folder over SFTP, with a password just for SFTP (separate from your panel password).',
+            )}
         >
             <div className="grid gap-6 lg:grid-cols-2">
                 <dl className="grid content-start gap-x-8 gap-y-3 text-sm sm:grid-cols-[auto_1fr]">
-                    <dt className="text-muted-foreground">Host</dt>
+                    <dt className="text-muted-foreground">{t('Host')}</dt>
                     <dd className="font-mono font-semibold break-all">
                         {host}
                     </dd>
-                    <dt className="text-muted-foreground">Port</dt>
+                    <dt className="text-muted-foreground">{t('Port')}</dt>
                     <dd className="font-mono font-semibold">{sftp.port}</dd>
-                    <dt className="text-muted-foreground">Username</dt>
+                    <dt className="text-muted-foreground">{t('Username')}</dt>
                     <dd className="font-mono font-semibold">{sftp.username}</dd>
-                    <dt className="text-muted-foreground">Password</dt>
+                    <dt className="text-muted-foreground">
+                        {t('Login password')}
+                    </dt>
                     <dd>
                         {sftp.password_set_at
-                            ? `Sudah diatur (${formatDateTime(sftp.password_set_at)})`
-                            : 'Belum ada; atur dulu di sini.'}
+                            ? t('Set on :date', {
+                                  date: formatDateTime(sftp.password_set_at),
+                              })
+                            : t('Not set yet; set one here first.')}
                     </dd>
                 </dl>
 
                 <div className="grid content-start gap-4">
                     {sftp.pending && (
                         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                            <Spinner /> Password sedang diterapkan ke server…
+                            <Spinner />{' '}
+                            {t('The password is being applied to the server…')}
                         </p>
                     )}
                     {sftp.error !== null && (
                         <p className="text-sm text-destructive-foreground">
-                            Password terakhir gagal diterapkan
-                            {sftp.error !== '' ? `: ${sftp.error}` : '.'}
+                            {sftp.error !== ''
+                                ? t(
+                                      'The last password you set could not be applied: :error',
+                                      { error: sftp.error },
+                                  )
+                                : t(
+                                      'The last password you set could not be applied.',
+                                  )}
                         </p>
                     )}
 
@@ -709,15 +790,15 @@ function SftpPanel({ sftp, host }: { sftp: SftpState; host: string }) {
                             <>
                                 <Label htmlFor="sftp-password">
                                     {sftp.password_set_at
-                                        ? 'Password SFTP baru'
-                                        : 'Password SFTP'}
+                                        ? t('New SFTP password')
+                                        : t('SFTP password')}
                                 </Label>
                                 <GeneratedPasswordInput
                                     id="sftp-password"
                                     value={password}
                                     onChange={setPassword}
                                     required
-                                    placeholder="Minimal 12 karakter"
+                                    placeholder={t('At least 12 characters')}
                                     invalid={Boolean(errors.password)}
                                 />
                                 <InputError message={errors.password} />
@@ -728,7 +809,7 @@ function SftpPanel({ sftp, host }: { sftp: SftpState; host: string }) {
                                         ) : (
                                             <KeyRound />
                                         )}
-                                        Simpan password SFTP
+                                        {t('Save SFTP password')}
                                     </Button>
                                 </div>
                             </>
@@ -748,17 +829,18 @@ function SftpPanel({ sftp, host }: { sftp: SftpState; host: string }) {
                                     disabled={processing}
                                     className="text-muted-foreground"
                                 >
-                                    Hapus password SFTP (login hanya dengan SSH
-                                    key)
+                                    {t(
+                                        'Remove SFTP password (sign in with SSH keys only)',
+                                    )}
                                 </Button>
                             )}
                         </Form>
                     )}
 
                     <p className="text-xs text-muted-foreground">
-                        File yang diunggah milik akun kamu dan terhitung di
-                        kuota disk. Password ini juga dipakai untuk SSH, kalau
-                        paket kamu termasuk SSH.
+                        {t(
+                            'Uploaded files belong to your account and count toward its disk quota. This password is also used for SSH, if your package includes SSH.',
+                        )}
                     </p>
                 </div>
             </div>

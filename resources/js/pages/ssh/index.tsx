@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDateTime } from '@/lib/format';
+import { t, tc } from '@/lib/i18n';
 import { index as ftpIndex } from '@/routes/ftp';
 import { update as updateAccess } from '@/routes/ssh/access';
 import { destroy as destroyKey, store as storeKey } from '@/routes/ssh/keys';
@@ -48,6 +49,12 @@ type Props = {
 const textareaClass =
     'min-h-28 w-full rounded-xl border border-input bg-card px-3.5 py-2.5 font-mono text-xs shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20';
 
+/** What a public key looks like, the placeholder of its field. */
+const publicKeyExample = 'ssh-ed25519 AAAA… you@laptop';
+
+/** The command that makes a new key. */
+const keygenCommand = 'ssh-keygen -t ed25519';
+
 export default function SshIndex({
     access,
     connection,
@@ -75,7 +82,9 @@ export default function SshIndex({
 
             <PageHeader
                 title="SSH"
-                description="Akses shell ke akun kamu, di lingkungan terpisah yang hanya melihat program server dan home kamu, serta SSH key untuk login tanpa password."
+                description={t(
+                    'Shell access to your account, in a separate environment that sees only the server programs and your home folder, and SSH keys to sign in without a password.',
+                )}
             />
 
             <AccessPanel access={access} connection={connection} />
@@ -100,56 +109,64 @@ function AccessPanel({
           : access.active
             ? 'active'
             : 'cancelled';
+    const sshCommand = `ssh ${connection.username}@${connection.host}`;
 
     return (
         <Panel
-            title="Akses SSH"
-            description="Login dengan username akun dan password SFTP, atau dengan salah satu SSH key di bawah."
+            title={t('SSH access')}
+            description={t(
+                'Sign in with the account username and the SFTP password, or with one of the SSH keys below.',
+            )}
             action={
                 <StatusBadge
                     status={status}
                     label={
                         access.pending
-                            ? 'Diterapkan'
+                            ? t('Applying')
                             : access.error !== null
-                              ? 'Gagal'
+                              ? t('Failed')
                               : access.active
-                                ? 'Aktif'
-                                : 'Mati'
+                                ? t('Active')
+                                : t('Off')
                     }
                 />
             }
         >
             <div className="grid gap-6 lg:grid-cols-2">
                 <dl className="grid content-start gap-x-8 gap-y-3 text-sm sm:grid-cols-[auto_1fr]">
-                    <dt className="text-muted-foreground">Perintah</dt>
+                    <dt className="text-muted-foreground">{t('Command')}</dt>
                     <dd className="font-mono font-semibold break-all">
-                        ssh {connection.username}@{connection.host}
+                        {sshCommand}
                     </dd>
-                    <dt className="text-muted-foreground">Port</dt>
+                    <dt className="text-muted-foreground">{t('Port')}</dt>
                     <dd className="font-mono font-semibold">
                         {connection.port}
                     </dd>
-                    <dt className="text-muted-foreground">Home</dt>
+                    <dt className="text-muted-foreground">
+                        {t('Home folder')}
+                    </dt>
                     <dd className="font-mono font-semibold">
                         {connection.home}
                     </dd>
-                    <dt className="text-muted-foreground">Password</dt>
+                    <dt className="text-muted-foreground">
+                        {t('SSH password')}
+                    </dt>
                     <dd>
-                        {connection.password_set ? (
-                            'Password SFTP kamu.'
-                        ) : (
-                            <>
-                                Belum ada; atur password SFTP di{' '}
-                                <Link
-                                    href={ftpIndex()}
-                                    className="font-semibold text-primary hover:underline"
-                                >
-                                    halaman FTP
-                                </Link>
-                                , atau tambahkan SSH key.
-                            </>
-                        )}
+                        {connection.password_set
+                            ? t('Your SFTP password.')
+                            : t(
+                                  'Not set yet; set the SFTP password on the :page, or add an SSH key.',
+                                  {
+                                      page: (
+                                          <Link
+                                              href={ftpIndex()}
+                                              className="font-semibold text-primary hover:underline"
+                                          >
+                                              {t('FTP page')}
+                                          </Link>
+                                      ),
+                                  },
+                              )}
                     </dd>
                 </dl>
 
@@ -157,19 +174,28 @@ function AccessPanel({
                     {!access.allowed && (
                         <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
                             {access.enabled
-                                ? 'Paket kamu tidak lagi termasuk SSH, jadi shell kamu dimatikan. SSH key tetap bisa dipakai untuk SFTP.'
-                                : 'Paket kamu tidak termasuk SSH. SSH key tetap bisa dipakai untuk login SFTP.'}
+                                ? t(
+                                      'Your package no longer includes SSH, so your shell has been turned off. SSH keys still work for SFTP.',
+                                  )
+                                : t(
+                                      'Your package does not include SSH. SSH keys still work for signing in over SFTP.',
+                                  )}
                         </p>
                     )}
                     {access.pending && (
                         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                            <Spinner /> Perubahan sedang diterapkan ke server…
+                            <Spinner />{' '}
+                            {t('Changes are being applied to the server…')}
                         </p>
                     )}
                     {!access.pending && access.error !== null && (
                         <p className="text-sm text-destructive-foreground">
-                            Perubahan terakhir gagal diterapkan
-                            {access.error !== '' ? `: ${access.error}` : '.'}
+                            {access.error !== ''
+                                ? t(
+                                      'The last change could not be applied: :error',
+                                      { error: access.error },
+                                  )
+                                : t('The last change could not be applied.')}
                         </p>
                     )}
 
@@ -201,8 +227,8 @@ function AccessPanel({
                                                 <Power />
                                             )}
                                             {access.enabled
-                                                ? 'Matikan SSH'
-                                                : 'Nyalakan SSH'}
+                                                ? t('Turn off SSH')
+                                                : t('Turn on SSH')}
                                         </Button>
                                     </div>
                                     <InputError message={errors.enabled} />
@@ -212,10 +238,9 @@ function AccessPanel({
                     )}
 
                     <p className="text-xs text-muted-foreground">
-                        Di dalam SSH kamu hanya melihat home kamu sendiri; akun
-                        lain dan sebagian besar file server tidak terlihat.
-                        Tersedia antara lain PHP, Composer, Git, dan klien
-                        MySQL. Mematikan SSH menutup sesi yang sedang berjalan.
+                        {t(
+                            'Inside SSH you see only your own home folder; other accounts and most server files are hidden. Available tools include PHP, Composer, Git and the MySQL client. Turning off SSH closes any running sessions.',
+                        )}
                     </p>
                 </div>
             </div>
@@ -229,13 +254,13 @@ function KeysPanel({ keys, maxKeys }: { keys: SshKeyRow[]; maxKeys: number }) {
 
     return (
         <Panel
-            title="SSH key"
-            description={`Key publik yang boleh login ke akun kamu lewat SSH dan SFTP, tanpa password. Paling banyak ${maxKeys} key.`}
+            title={t('SSH keys')}
+            description={`${t('Public keys that may sign in to your account over SSH and SFTP, without a password.')} ${tc('At most :count key.|At most :count keys.', maxKeys)}`}
         >
             <div className="grid gap-5">
                 {keys.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                        Belum ada key.
+                        {t('No keys yet.')}
                     </p>
                 ) : (
                     <ul className="divide-y rounded-xl border">
@@ -255,8 +280,11 @@ function KeysPanel({ keys, maxKeys }: { keys: SshKeyRow[]; maxKeys: number }) {
                                         </p>
                                         {key.created_at && (
                                             <p className="text-xs text-muted-foreground">
-                                                Ditambahkan{' '}
-                                                {formatDateTime(key.created_at)}
+                                                {t('Added :time', {
+                                                    time: formatDateTime(
+                                                        key.created_at,
+                                                    ),
+                                                })}
                                             </p>
                                         )}
                                     </div>
@@ -264,7 +292,9 @@ function KeysPanel({ keys, maxKeys }: { keys: SshKeyRow[]; maxKeys: number }) {
                                 <Button
                                     variant="ghost"
                                     size="icon"
-                                    aria-label={`Hapus key ${key.name}`}
+                                    aria-label={t('Delete key :name', {
+                                        name: key.name,
+                                    })}
                                     onClick={() =>
                                         router.delete(destroyKey.url(key.id), {
                                             preserveScroll: true,
@@ -288,13 +318,15 @@ function KeysPanel({ keys, maxKeys }: { keys: SshKeyRow[]; maxKeys: number }) {
                         {({ processing, errors }) => (
                             <>
                                 <div className="grid gap-1.5 sm:max-w-sm">
-                                    <Label htmlFor="ssh-key-name">Nama</Label>
+                                    <Label htmlFor="ssh-key-name">
+                                        {t('Name')}
+                                    </Label>
                                     <Input
                                         id="ssh-key-name"
                                         name="name"
                                         required
                                         maxLength={100}
-                                        placeholder="Laptop kantor"
+                                        placeholder={t('Work laptop')}
                                         aria-invalid={
                                             errors.name ? true : undefined
                                         }
@@ -303,34 +335,37 @@ function KeysPanel({ keys, maxKeys }: { keys: SshKeyRow[]; maxKeys: number }) {
                                 </div>
                                 <div className="grid gap-1.5">
                                     <Label htmlFor="ssh-public-key">
-                                        Key publik
+                                        {t('Public key')}
                                     </Label>
                                     <textarea
                                         id="ssh-public-key"
                                         name="public_key"
                                         required
                                         spellCheck={false}
-                                        placeholder="ssh-ed25519 AAAA… kamu@laptop"
+                                        placeholder={publicKeyExample}
                                         className={textareaClass}
                                         aria-invalid={
                                             errors.public_key ? true : undefined
                                         }
                                     />
                                     <p className="text-xs text-muted-foreground">
-                                        Isi file .pub, misalnya
-                                        ~/.ssh/id_ed25519.pub. Belum punya? Buat
-                                        dengan{' '}
-                                        <code className="rounded bg-muted px-1.5 py-0.5 font-mono">
-                                            ssh-keygen -t ed25519
-                                        </code>
-                                        . Jangan tempel private key.
+                                        {t(
+                                            'The contents of a .pub file, such as ~/.ssh/id_ed25519.pub. No key yet? Create one with :command. Never paste the private key.',
+                                            {
+                                                command: (
+                                                    <code className="rounded bg-muted px-1.5 py-0.5 font-mono">
+                                                        {keygenCommand}
+                                                    </code>
+                                                ),
+                                            },
+                                        )}
                                     </p>
                                     <InputError message={errors.public_key} />
                                 </div>
                                 <div>
                                     <Button type="submit" disabled={processing}>
                                         {processing ? <Spinner /> : <Plus />}
-                                        Tambahkan key
+                                        {t('Add key')}
                                     </Button>
                                 </div>
                             </>

@@ -47,6 +47,8 @@ import {
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { formatBytes, formatMegabytes } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tc, tk } from '@/lib/i18n';
 import { openSignOnTab, postSignOnTicket } from '@/lib/sign-on';
 import {
     destroy,
@@ -153,17 +155,19 @@ export default function EmailIndex({
 
     return (
         <>
-            <Head title="Email" />
+            <Head title={t('Email')} />
 
             <PageHeader
-                title="Email"
-                description="Akun email untuk domain kamu, dibuka lewat webmail atau aplikasi email (IMAP/POP3 dan SMTP)."
+                title={t('Email')}
+                description={t(
+                    'Email accounts for your domains, used through webmail or an email app (IMAP/POP3 and SMTP).',
+                )}
             />
 
             {domains.length > 1 && (
                 <DomainSwitcher
                     options={[
-                        { value: 'all', label: 'Semua', plain: true },
+                        { value: 'all', label: t('All'), plain: true },
                         ...domains.map((domain) => ({
                             value: String(domain.id),
                             label: domain.name,
@@ -175,20 +179,27 @@ export default function EmailIndex({
             )}
 
             <Panel
-                title="Buat akun email"
-                description="Akun pertama di sebuah domain sekaligus menyiapkan email domain itu: record MX, DKIM dan DMARC ditambahkan ke DNS-nya."
+                title={t('Create email account')}
+                description={t(
+                    "The first account on a domain also sets up that domain's email: MX, DKIM and DMARC records are added to its DNS.",
+                )}
                 action={
                     limit !== null && (
                         <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-semibold whitespace-nowrap text-muted-foreground">
-                            {used} dari {limit} akun email
+                            {tc(
+                                ':used of :count email account|:used of :count email accounts',
+                                limit,
+                                { used },
+                            )}
                         </span>
                     )
                 }
             >
                 {domains.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                        Belum ada domain. Tambahkan domain di halaman Domains
-                        dulu.
+                        {t(
+                            'No domains yet. Add a domain on the Domains page first.',
+                        )}
                     </p>
                 ) : (
                     <CreateMailboxForm
@@ -201,20 +212,31 @@ export default function EmailIndex({
                 {isAtLimit && (
                     <p className="mt-4 text-sm text-muted-foreground">
                         {limit === 0
-                            ? 'Paket kamu tidak termasuk akun email.'
-                            : `Paket kamu sudah mencapai batas ${limit} akun email.`}{' '}
-                        Hapus akun yang tidak dipakai, atau minta paket yang
-                        lebih besar ke penyedia hosting kamu.
+                            ? t('Your package does not include email accounts.')
+                            : tc(
+                                  'Your package has reached its limit of :count email account.|Your package has reached its limit of :count email accounts.',
+                                  limit,
+                              )}{' '}
+                        {t(
+                            "Delete the accounts you don't use, or ask your hosting provider for a bigger package.",
+                        )}
                     </p>
                 )}
             </Panel>
 
             <Panel
-                title="Daftar akun email"
+                title={t('Email account list')}
                 description={
                     selectedDomain === null
-                        ? `${mailboxes.length} akun email`
-                        : `${shownMailboxes.length} akun email di ${selectedDomain.name}`
+                        ? tc(
+                              ':count email account|:count email accounts',
+                              mailboxes.length,
+                          )
+                        : tc(
+                              ':count email account on :domain|:count email accounts on :domain',
+                              shownMailboxes.length,
+                              { domain: selectedDomain.name },
+                          )
                 }
                 flush
             >
@@ -225,8 +247,10 @@ export default function EmailIndex({
                         </span>
                         <p className="max-w-sm text-sm text-muted-foreground">
                             {selectedDomain === null
-                                ? 'Belum ada akun email.'
-                                : `Belum ada akun email di ${selectedDomain.name}.`}
+                                ? t('No email accounts yet.')
+                                : t('No email accounts on :domain yet.', {
+                                      domain: selectedDomain.name,
+                                  })}
                         </p>
                     </div>
                 ) : (
@@ -234,12 +258,16 @@ export default function EmailIndex({
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Alamat</th>
                                     <th className={tableStyles.th}>
-                                        Terpakai / kuota
+                                        {t('Address')}
                                     </th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        {t('Used / quota')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -255,22 +283,27 @@ export default function EmailIndex({
                                             </span>
                                             {!mailbox.ready && (
                                                 <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                                                    <Spinner /> Email domain
-                                                    sedang disiapkan
+                                                    <Spinner />{' '}
+                                                    {t(
+                                                        "The domain's email is being set up",
+                                                    )}
                                                 </p>
                                             )}
                                             {mailbox.external && (
                                                 <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
                                                     <Cloud className="size-3.5" />
-                                                    Email baru ke domain ini
-                                                    diterima layanan lain
+                                                    {t(
+                                                        'New mail to this domain is received by another service',
+                                                    )}
                                                 </p>
                                             )}
                                             {mailbox.suspended && (
                                                 <div className="mt-1">
                                                     <StatusBadge
                                                         status="suspended"
-                                                        label="Login nonaktif"
+                                                        label={t(
+                                                            'Login suspended',
+                                                        )}
                                                     />
                                                 </div>
                                             )}
@@ -288,14 +321,16 @@ export default function EmailIndex({
                                             </span>
                                             {' / '}
                                             {mailbox.quota_mb === null
-                                                ? 'tanpa batas'
+                                                ? t('unlimited')
                                                 : formatMegabytes(
                                                       mailbox.quota_mb,
                                                   )}
                                             {mailbox.message_count !== null && (
                                                 <p className="text-xs">
-                                                    {mailbox.message_count}{' '}
-                                                    pesan
+                                                    {tc(
+                                                        ':count message|:count messages',
+                                                        mailbox.message_count,
+                                                    )}
                                                 </p>
                                             )}
                                         </td>
@@ -317,8 +352,16 @@ export default function EmailIndex({
                                                 >
                                                     <Link
                                                         href={rules(mailbox.id)}
-                                                        aria-label={`Filter dan balasan otomatis ${mailbox.address}`}
-                                                        title="Filter dan balasan otomatis"
+                                                        aria-label={t(
+                                                            'Filters and auto-reply for :address',
+                                                            {
+                                                                address:
+                                                                    mailbox.address,
+                                                            },
+                                                        )}
+                                                        title={t(
+                                                            'Filters and auto-reply',
+                                                        )}
                                                     >
                                                         <Filter />
                                                     </Link>
@@ -326,7 +369,13 @@ export default function EmailIndex({
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
-                                                    aria-label={`Ubah akun email ${mailbox.address}`}
+                                                    aria-label={t(
+                                                        'Edit email account :address',
+                                                        {
+                                                            address:
+                                                                mailbox.address,
+                                                        },
+                                                    )}
                                                     onClick={() =>
                                                         openDialog({
                                                             type: 'edit',
@@ -339,7 +388,13 @@ export default function EmailIndex({
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
-                                                    aria-label={`Hapus akun email ${mailbox.address}`}
+                                                    aria-label={t(
+                                                        'Delete email account :address',
+                                                        {
+                                                            address:
+                                                                mailbox.address,
+                                                        },
+                                                    )}
                                                     onClick={() =>
                                                         openDialog({
                                                             type: 'delete',
@@ -373,13 +428,17 @@ export default function EmailIndex({
             />
 
             <Panel
-                title="Cara terhubung"
-                description="Buka webmail di browser, atau pakai aplikasi email seperti Thunderbird, Outlook, atau Mail di ponsel."
+                title={t('How to connect')}
+                description={t(
+                    'Open webmail in a browser, or use an email app such as Thunderbird, Outlook or Mail on your phone.',
+                )}
             >
                 <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-[auto_1fr]">
                     {webmail.available && webmail.url !== null && (
                         <>
-                            <dt className="text-muted-foreground">Webmail</dt>
+                            <dt className="text-muted-foreground">
+                                {t('Webmail')}
+                            </dt>
                             <dd>
                                 <a
                                     href={webmail.url}
@@ -389,28 +448,36 @@ export default function EmailIndex({
                                 >
                                     {webmail.url}
                                 </a>{' '}
-                                · masuk dengan alamat email dan password-nya,
-                                atau lewat tombol Webmail di atas tanpa password
+                                ·{' '}
+                                {t(
+                                    'sign in with the email address and its password, or with the Webmail button above without a password',
+                                )}
                             </dd>
                         </>
                     )}
-                    <dt className="text-muted-foreground">Server masuk</dt>
+                    <dt className="text-muted-foreground">
+                        {t('Incoming server')}
+                    </dt>
                     <dd>
                         <span className="font-mono font-semibold break-all">
                             {mailServer}
                         </span>{' '}
-                        · IMAP port 993 (SSL/TLS) atau POP3 port 995
+                        · {t('IMAP port 993 (SSL/TLS) or POP3 port 995')}
                     </dd>
-                    <dt className="text-muted-foreground">Server keluar</dt>
+                    <dt className="text-muted-foreground">
+                        {t('Outgoing server')}
+                    </dt>
                     <dd>
                         <span className="font-mono font-semibold break-all">
                             {mailServer}
                         </span>{' '}
-                        · SMTP port 465 (SSL/TLS) atau 587 (STARTTLS), dengan
-                        login
+                        ·{' '}
+                        {t(
+                            'SMTP port 465 (SSL/TLS) or 587 (STARTTLS), with authentication',
+                        )}
                     </dd>
-                    <dt className="text-muted-foreground">Login</dt>
-                    <dd>Alamat email lengkap dan password-nya.</dd>
+                    <dt className="text-muted-foreground">{t('Login')}</dt>
+                    <dd>{t('The full email address and its password.')}</dd>
                 </dl>
             </Panel>
 
@@ -457,13 +524,14 @@ export default function EmailIndex({
                                 <>
                                     <DialogHeader>
                                         <DialogTitle>
-                                            Hapus {action.mailbox.address}?
+                                            {t('Delete :address?', {
+                                                address: action.mailbox.address,
+                                            })}
                                         </DialogTitle>
                                         <DialogDescription>
-                                            Akun ini tidak bisa login lagi,
-                                            email yang masuk ke alamat ini
-                                            ditolak, dan semua email di dalamnya
-                                            ikut dihapus.
+                                            {t(
+                                                'This account can no longer sign in, mail to this address is rejected, and all the mail in it is deleted too.',
+                                            )}
                                         </DialogDescription>
                                     </DialogHeader>
                                     <InputError message={errors.mailbox} />
@@ -473,7 +541,7 @@ export default function EmailIndex({
                                                 type="button"
                                                 variant="secondary"
                                             >
-                                                Batal
+                                                {t('Cancel')}
                                             </Button>
                                         </DialogClose>
                                         <Button
@@ -482,7 +550,7 @@ export default function EmailIndex({
                                             disabled={processing}
                                         >
                                             {processing && <Spinner />}
-                                            Hapus akun email
+                                            {t('Delete email account')}
                                         </Button>
                                     </DialogFooter>
                                 </>
@@ -540,7 +608,9 @@ function CreateMailboxForm({
             {({ processing, errors }) => (
                 <>
                     <div className="grid gap-2">
-                        <Label htmlFor="mail-local-part">Alamat email</Label>
+                        <Label htmlFor="mail-local-part">
+                            {t('Email address')}
+                        </Label>
                         <input
                             type="hidden"
                             name="domain_id"
@@ -561,7 +631,7 @@ function CreateMailboxForm({
                                     required
                                     disabled={disabled}
                                     maxLength={64}
-                                    placeholder="info"
+                                    placeholder={t('info')}
                                     invalid={Boolean(errors.local_part)}
                                 />
                             </div>
@@ -571,7 +641,7 @@ function CreateMailboxForm({
                                 disabled={disabled}
                             >
                                 <SelectTrigger
-                                    aria-label="Domain"
+                                    aria-label={t('Domain')}
                                     aria-invalid={
                                         errors.domain_id ? true : undefined
                                     }
@@ -597,13 +667,15 @@ function CreateMailboxForm({
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="mail-password">Password</Label>
+                        <Label htmlFor="mail-password">
+                            {t('Mailbox password')}
+                        </Label>
                         <GeneratedPasswordInput
                             id="mail-password"
                             value={password}
                             onChange={setPassword}
                             required
-                            placeholder="Minimal 12 karakter"
+                            placeholder={t('At least 12 characters')}
                             disabled={disabled}
                             invalid={Boolean(errors.password)}
                         />
@@ -626,7 +698,7 @@ function CreateMailboxForm({
                             disabled={processing || disabled}
                         >
                             {processing ? <Spinner /> : <Mail />}
-                            Buat akun email
+                            {t('Create email account')}
                         </Button>
                     </div>
                 </>
@@ -667,23 +739,26 @@ function EditMailboxForm({
             {({ processing, errors }) => (
                 <>
                     <DialogHeader>
-                        <DialogTitle>Ubah {mailbox.address}</DialogTitle>
+                        <DialogTitle>
+                            {t('Edit :address', { address: mailbox.address })}
+                        </DialogTitle>
                         <DialogDescription>
-                            Kosongkan password untuk tetap memakai yang
-                            sekarang.
+                            {t(
+                                'Leave the password empty to keep the current one.',
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
                     <div className="grid gap-2">
                         <Label htmlFor="edit-mail-password">
-                            Password baru
+                            {t('New mailbox password')}
                         </Label>
                         <GeneratedPasswordInput
                             id="edit-mail-password"
                             value={password}
                             onChange={setPassword}
                             required={false}
-                            placeholder="Tetap memakai password sekarang"
+                            placeholder={t('Keep the current password')}
                             invalid={Boolean(errors.password)}
                         />
                         <InputError message={errors.password} />
@@ -699,7 +774,7 @@ function EditMailboxForm({
 
                     <div className="grid gap-2">
                         <Label htmlFor="edit-mail-send-limit">
-                            Batas kirim harian
+                            {t('Daily send limit')}
                         </Label>
                         <Input
                             id="edit-mail-send-limit"
@@ -713,14 +788,17 @@ function EditMailboxForm({
                             }
                             placeholder={
                                 accountSendLimit === null
-                                    ? 'Tanpa batas'
-                                    : `Ikuti batas akun (${accountSendLimit})`
+                                    ? t('Unlimited')
+                                    : t("Use the account's limit (:limit)", {
+                                          limit: accountSendLimit,
+                                      })
                             }
                             className="rounded-xl"
                         />
                         <p className="text-xs text-muted-foreground">
-                            Penerima per 24 jam untuk email yang dikirim dengan
-                            login akun email ini.
+                            {t(
+                                "Recipients per 24 hours for mail sent with this email account's login.",
+                            )}
                         </p>
                         <InputError message={errors.daily_send_limit} />
                     </div>
@@ -740,11 +818,12 @@ function EditMailboxForm({
                         />
                         <div className="grid gap-1">
                             <Label htmlFor="edit-mail-suspended">
-                                Nonaktifkan login
+                                {t('Suspend login')}
                             </Label>
                             <p className="text-xs text-muted-foreground">
-                                Tidak bisa login (aplikasi email, webmail) dan
-                                mengirim; email masuk tetap diterima.
+                                {t(
+                                    "It can't sign in (email apps, webmail) or send mail; incoming mail is still received.",
+                                )}
                             </p>
                             <InputError message={errors.suspended} />
                         </div>
@@ -753,12 +832,12 @@ function EditMailboxForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing ? <Spinner /> : <KeyRound />}
-                            Simpan
+                            {t('Save')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -783,7 +862,7 @@ function WebmailButton({
     const http = useHttp<Record<string, never>, WebmailTicket>({});
 
     const open = async () => {
-        const tab = openSignOnTab('Webmail', 'Membuka webmail…');
+        const tab = openSignOnTab(t('Webmail'), t('Opening webmail…'));
 
         let response: WebmailTicket | undefined;
 
@@ -798,7 +877,9 @@ function WebmailButton({
                 },
             });
         } catch {
-            toast.error('Webmail tidak bisa dibuka. Coba lagi sebentar lagi.');
+            toast.error(
+                t('Webmail could not be opened. Try again in a moment.'),
+            );
         }
 
         if (!response) {
@@ -816,15 +897,20 @@ function WebmailButton({
             size="sm"
             disabled={!mailbox.ready || http.processing}
             onClick={open}
-            aria-label={`Buka webmail ${mailbox.address}`}
+            aria-label={t('Open webmail for :address', {
+                address: mailbox.address,
+            })}
             title={
                 mailbox.ready
-                    ? `Masuk otomatis tanpa password; berlaku ${sessionHours} jam`
-                    : 'Email domain sedang disiapkan'
+                    ? tc(
+                          'Signs in automatically without a password; valid for :count hour|Signs in automatically without a password; valid for :count hours',
+                          sessionHours,
+                      )
+                    : t("The domain's email is being set up")
             }
         >
             {http.processing ? <Spinner /> : <ExternalLink />}
-            Webmail
+            {t('Webmail')}
         </Button>
     );
 }
@@ -847,7 +933,7 @@ function QuotaField({
 }) {
     return (
         <div className="grid gap-2">
-            <Label htmlFor={id}>Kuota</Label>
+            <Label htmlFor={id}>{t('Quota')}</Label>
             <div className="sm:max-w-56">
                 <AffixInput
                     id={id}
@@ -861,12 +947,14 @@ function QuotaField({
                     value={value}
                     onChange={(event) => onChange(event.target.value)}
                     disabled={disabled}
-                    placeholder="Tanpa batas"
+                    placeholder={t('Unlimited')}
                     invalid={Boolean(error)}
                 />
             </div>
             <p className="text-xs text-muted-foreground">
-                Kosongkan untuk tanpa batas; tetap terhitung di kuota disk akun.
+                {t(
+                    "Leave empty for no limit; it still counts toward the account's disk quota.",
+                )}
             </p>
             <InputError message={error} />
         </div>
@@ -886,12 +974,12 @@ type DnsCheck = { checked_at: string; records: DnsRecordCheck[] };
 
 const dnsStatuses: Record<
     DnsRecordCheck['status'],
-    { status: string; label: string }
+    { status: string; label: TranslationKey }
 > = {
-    ok: { status: 'active', label: 'Benar' },
-    missing: { status: 'failed', label: 'Belum ada' },
-    wrong: { status: 'suspended', label: 'Tidak cocok' },
-    unknown: { status: 'cancelled', label: 'Tidak terjawab' },
+    ok: { status: 'active', label: tk('Correct') },
+    missing: { status: 'failed', label: tk('No record') },
+    wrong: { status: 'suspended', label: tk("Doesn't match") },
+    unknown: { status: 'cancelled', label: tk('No answer') },
 };
 
 /**
@@ -906,8 +994,10 @@ function MailDnsPanel({ domains }: { domains: Domain[] }) {
 
     return (
         <Panel
-            title="Status DNS email"
-            description="Apakah DNS publik sudah berisi record MX, SPF, DKIM dan DMARC seperti yang dibutuhkan server ini. Kalau DNS domain dikelola di tempat lain (misalnya Cloudflare), salin nilai yang belum benar ke sana."
+            title={t('Email DNS status')}
+            description={t(
+                "Whether public DNS already has the MX, SPF, DKIM and DMARC records this server needs. If the domain's DNS is managed elsewhere (Cloudflare, for example), copy the values that aren't right yet over there.",
+            )}
         >
             <div className="grid gap-4">
                 {domains.map((domain) => (
@@ -937,7 +1027,7 @@ function MailDnsDomain({ domain }: { domain: Domain }) {
             }
         } catch {
             toast.error(
-                'DNS tidak bisa dicek sekarang. Coba lagi sebentar lagi.',
+                t("DNS can't be checked right now. Try again in a moment."),
             );
         }
     };
@@ -953,7 +1043,7 @@ function MailDnsDomain({ domain }: { domain: Domain }) {
                     onClick={check}
                 >
                     {http.processing ? <Spinner /> : <RefreshCw />}
-                    Cek DNS
+                    {t('Check DNS')}
                 </Button>
             </div>
             {result !== null && (
@@ -966,7 +1056,7 @@ function MailDnsDomain({ domain }: { domain: Domain }) {
                                 </span>
                                 <StatusBadge
                                     status={dnsStatuses[record.status].status}
-                                    label={dnsStatuses[record.status].label}
+                                    label={t(dnsStatuses[record.status].label)}
                                 />
                                 <span className="font-mono text-xs break-all text-muted-foreground">
                                     {record.type} {record.name}
@@ -974,13 +1064,17 @@ function MailDnsDomain({ domain }: { domain: Domain }) {
                             </div>
                             {record.status !== 'ok' && (
                                 <p className="font-mono text-xs break-all">
-                                    Seharusnya: {record.expected}
+                                    {t('Expected: :value', {
+                                        value: record.expected,
+                                    })}
                                 </p>
                             )}
                             {record.status === 'wrong' &&
                                 record.found.length > 0 && (
                                     <p className="font-mono text-xs break-all text-muted-foreground">
-                                        Sekarang: {record.found.join(' | ')}
+                                        {t('Currently: :value', {
+                                            value: record.found.join(' | '),
+                                        })}
                                     </p>
                                 )}
                         </li>

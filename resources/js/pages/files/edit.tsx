@@ -14,6 +14,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useAppearance } from '@/hooks/use-appearance';
 import { baseName, parentPath, sendJson } from '@/lib/file-manager';
 import { formatBytes } from '@/lib/format';
+import { t } from '@/lib/i18n';
 import { index, save } from '@/routes/files';
 
 type Props = {
@@ -124,9 +125,7 @@ export default function FilesEdit({ path, content, version, size }: Props) {
 
             if (
                 visit?.method === 'get' &&
-                !window.confirm(
-                    'Perubahan belum disimpan. Tinggalkan halaman ini?',
-                )
+                !window.confirm(t('You have unsaved changes. Leave this page?'))
             ) {
                 event.preventDefault();
             }
@@ -156,7 +155,7 @@ export default function FilesEdit({ path, content, version, size }: Props) {
                 currentVersion.current = saved.version;
                 setSavedSize(saved.size);
                 setDirty(false);
-                toast.success('Tersimpan.');
+                toast.success(t('Saved.'));
             })
             .catch((failure: Error) => toast.error(failure.message))
             .finally(() => setSaving(false));
@@ -164,14 +163,14 @@ export default function FilesEdit({ path, content, version, size }: Props) {
 
     return (
         <>
-            <Head title={`Edit ${baseName(path)}`} />
+            <Head title={t('Edit :file', { file: baseName(path) })} />
 
             <PageHeader
                 title={baseName(path)}
                 description={
                     <span className="font-mono text-sm break-all">
                         {path} · {formatBytes(savedSize)}
-                        {dirty ? ' · belum disimpan' : ''}
+                        {dirty ? ` · ${t('unsaved')}` : ''}
                     </span>
                 }
                 actions={
@@ -179,7 +178,7 @@ export default function FilesEdit({ path, content, version, size }: Props) {
                         <Button variant="secondary" asChild>
                             <Link href={folderUrl}>
                                 <ArrowLeft />
-                                Kembali
+                                {t('Back')}
                             </Link>
                         </Button>
                         <Button
@@ -187,7 +186,7 @@ export default function FilesEdit({ path, content, version, size }: Props) {
                             disabled={saving || !dirty}
                         >
                             {saving ? <Spinner /> : <Save />}
-                            Simpan
+                            {t('Save')}
                         </Button>
                     </>
                 }
@@ -198,7 +197,9 @@ export default function FilesEdit({ path, content, version, size }: Props) {
                 className="h-[calc(100vh-15rem)] min-h-[24rem] overflow-hidden rounded-2xl border bg-card shadow-card"
             />
             <p className="text-xs text-muted-foreground">
-                Simpan dengan Ctrl+S (⌘S di Mac). Cari dan ganti dengan Ctrl+F.
+                {t(
+                    'Save with Ctrl+S (⌘S on a Mac). Find and replace with Ctrl+F.',
+                )}
             </p>
         </>
     );
