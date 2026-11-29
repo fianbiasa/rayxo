@@ -165,7 +165,7 @@ class SystemBackupService
     {
         $backup->forceFill(['status' => ServerBackupStatus::Failed, 'error' => $message, 'finished_at' => now()])->save();
 
-        $this->notifications->toAdmins(NotificationEvents::BACKUP, __('The backup of the panel failed'), $message, 'system-backup-failed');
+        $this->notifications->toAdmins(NotificationEvents::BACKUP, fn (): array => [__('The backup of the panel failed'), $message], 'system-backup-failed');
     }
 
     /**

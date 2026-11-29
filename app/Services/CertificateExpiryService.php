@@ -107,10 +107,12 @@ class CertificateExpiryService
                 $warned += $this->notifications->aboutAccount(
                     $domain->account,
                     NotificationEvents::SSL_FAILED,
-                    __('The certificate of :domain ends :date', ['domain' => $domain->display_name, 'date' => $domain->ssl_expires_at?->toDateString()]),
-                    $domain->ssl_source === SslSource::LetsEncrypt
-                        ? __('It should have been renewed already. Check that :domain still points to this server, then request the certificate again on the Domains page.', ['domain' => $domain->display_name])
-                        : __('It is a certificate installed by hand: install a new one on the Domains page before it ends.'),
+                    fn (): array => [
+                        __('The certificate of :domain ends :date', ['domain' => $domain->display_name, 'date' => $domain->ssl_expires_at?->toDateString()]),
+                        $domain->ssl_source === SslSource::LetsEncrypt
+                            ? __('It should have been renewed already. Check that :domain still points to this server, then request the certificate again on the Domains page.', ['domain' => $domain->display_name])
+                            : __('It is a certificate installed by hand: install a new one on the Domains page before it ends.'),
+                    ],
                     "ssl-expiry:{$domain->id}:".$domain->ssl_expires_at?->toDateString(),
                     72,
                 );

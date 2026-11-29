@@ -328,7 +328,7 @@ class ServerBackupService
         if (($reason = $this->noRoom($accounts)) !== null) {
             $run->update(['status' => BackupRunStatus::Skipped, 'message' => $reason, 'finished_at' => now()]);
 
-            $this->notifications->toAdmins(NotificationEvents::BACKUP, __('Automatic backups were skipped'), $reason, 'backup-run:'.$run->id);
+            $this->notifications->toAdmins(NotificationEvents::BACKUP, fn (): array => [__('Automatic backups were skipped'), $reason], 'backup-run:'.$run->id);
 
             return $run;
         }
@@ -498,8 +498,10 @@ class ServerBackupService
         if ($failed->isNotEmpty()) {
             $this->notifications->toAdmins(
                 NotificationEvents::BACKUP,
-                __('Automatic backup of :count account(s) failed', ['count' => $failed->count()]),
-                $failed->take(10)->map(fn (ServerBackup $backup): string => "{$backup->username}: {$backup->error}")->implode("\n"),
+                fn (): array => [
+                    __('Automatic backup of :count account(s) failed', ['count' => $failed->count()]),
+                    $failed->take(10)->map(fn (ServerBackup $backup): string => "{$backup->username}: {$backup->error}")->implode("\n"),
+                ],
                 'backup-run:'.$run->id,
             );
         }

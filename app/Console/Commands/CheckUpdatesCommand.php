@@ -55,11 +55,13 @@ class CheckUpdatesCommand extends Command
 
         $notifications->toAdmins(
             NotificationEvents::UPDATE_AVAILABLE,
-            __('RAYXO :version is available', ['version' => $target['version']]),
-            __('You are on :installed. Update to :version from Server Settings in the panel.', [
-                'installed' => $installed,
-                'version' => $target['version'],
-            ]),
+            fn (): array => [
+                __('RAYXO :version is available', ['version' => $target['version']]),
+                __('You are on :installed. Update to :version from Server Settings in the panel.', [
+                    'installed' => $installed,
+                    'version' => $target['version'],
+                ]),
+            ],
             'update-available:'.$target['version'],
         );
 

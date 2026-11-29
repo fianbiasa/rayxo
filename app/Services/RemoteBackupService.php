@@ -266,8 +266,7 @@ class RemoteBackupService
 
         $this->notifications->toAdmins(
             NotificationEvents::BACKUP,
-            __('A backup could not be copied to the remote destination'),
-            $backup->name.': '.$message,
+            fn (): array => [__('A backup could not be copied to the remote destination'), $backup->name.': '.$message],
             'remote-copy-failed',
         );
     }
@@ -532,7 +531,7 @@ class RemoteBackupService
                 'name' => $file['name'],
             ], ServerBackupService::BACKUP_SECONDS);
         } catch (AgentException $exception) {
-            $this->notifications->toAdmins(NotificationEvents::BACKUP, __('A backup could not be taken from the remote destination'), $file['name'].': '.$this->reason($exception), 'remote-take-failed:'.$file['name']);
+            $this->notifications->toAdmins(NotificationEvents::BACKUP, fn (): array => [__('A backup could not be taken from the remote destination'), $file['name'].': '.$this->reason($exception)], 'remote-take-failed:'.$file['name']);
 
             return;
         }

@@ -42,6 +42,8 @@ class CheckVirusCommandTest extends TestCase
         $this->mock(ServerSettingsService::class, function (MockInterface $mock) {
             $mock->shouldReceive('clamav')->andReturn(['enabled' => true, 'email' => false, 'on_access' => false, 'scheduled' => false]);
             $mock->shouldReceive('quarantineList')->andReturn([self::entry('abc123')]);
+            // The alert is written in the language of each admin, the default here.
+            $mock->shouldReceive('defaultLocale')->andReturn('en');
         });
 
         $this->artisan('rayxo:check-virus')->assertSuccessful();

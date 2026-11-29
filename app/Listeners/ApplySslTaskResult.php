@@ -104,8 +104,10 @@ class ApplySslTaskResult
             $this->notifications->aboutAccount(
                 $domain->account,
                 NotificationEvents::SSL_FAILED,
-                __('No certificate for :domain', ['domain' => $domain->display_name]),
-                __("Let's Encrypt did not issue a certificate for :domain: :error", ['domain' => $domain->display_name, 'error' => $task->error ?? '']),
+                fn (): array => [
+                    __('No certificate for :domain', ['domain' => $domain->display_name]),
+                    __("Let's Encrypt did not issue a certificate for :domain: :error", ['domain' => $domain->display_name, 'error' => $task->error ?? '']),
+                ],
                 "ssl:{$domain->id}",
             );
         }

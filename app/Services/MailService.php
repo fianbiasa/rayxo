@@ -342,8 +342,10 @@ class MailService
         $this->notifications->aboutAccount(
             $mailDomain->domain->account,
             NotificationEvents::SSL_FAILED,
-            __('No certificate for mail.:domain', ['domain' => $mailDomain->domain->display_name]),
-            __('Mail apps connect to the server name instead, until a certificate for mail.:domain can be issued: :error', ['domain' => $mailDomain->domain->display_name, 'error' => $error ?? '']),
+            fn (): array => [
+                __('No certificate for mail.:domain', ['domain' => $mailDomain->domain->display_name]),
+                __('Mail apps connect to the server name instead, until a certificate for mail.:domain can be issued: :error', ['domain' => $mailDomain->domain->display_name, 'error' => $error ?? '']),
+            ],
             "mail-ssl:{$mailDomain->id}",
             24 * 7,
         );

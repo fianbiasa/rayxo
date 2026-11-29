@@ -11,6 +11,7 @@ use App\Models\Setting;
 use App\Models\Task;
 use App\Models\User;
 use App\Support\PhpSettings;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Validation\ValidationException;
 
@@ -788,12 +789,18 @@ class ServerSettingsService
             ?? Locale::English->value;
     }
 
+    /**
+     * Change the default language. The queue workers read it when they
+     * start, so they are told to restart once their current job is done.
+     */
     public function setDefaultLocale(Locale $locale, User $actor): void
     {
         $before = $this->defaultLocale();
         $this->put(self::DEFAULT_LOCALE, $locale->value);
 
         $this->audit->record('server.locale_changed', null, ['from' => $before, 'to' => $locale->value], $actor);
+
+        Artisan::call('queue:restart');
     }
 
     private function limitOrNull(mixed $value): ?int

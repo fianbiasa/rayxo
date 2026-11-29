@@ -34,8 +34,10 @@ class CheckDriftCommand extends Command
 
                 $notifications->toAdmins(
                     NotificationEvents::CONFIG_DRIFTED,
-                    __('Server config has drifted'),
-                    __(':count config file(s) differ from what RAYXO would write. Review them on the Services page.', ['count' => $count]),
+                    fn (): array => [
+                        __('Server config has drifted'),
+                        __(':count config file(s) differ from what RAYXO would write. Review them on the Services page.', ['count' => $count]),
+                    ],
                     'config-drift:'.$signature,
                 );
 
