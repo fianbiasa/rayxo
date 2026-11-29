@@ -25,7 +25,7 @@
   <img src=".github/screenshots/admin-dashboard.png" alt="Dashboard admin RAYXO" width="900">
 </p>
 
-> **Status:** rilis stabil, versi terbaru [v1.0.0](https://github.com/fianbiasa/rayxo/releases/latest). Lihat juga [Berikutnya](#berikutnya).
+> **Status:** rilis stabil, versi terbaru [v1.1.0](https://github.com/fianbiasa/rayxo/releases/latest). Lihat juga [Berikutnya](#berikutnya).
 
 ## Instalasi
 
@@ -68,7 +68,7 @@ Dengan syarat itu terpenuhi, `setup.sh` otomatis memasang **SSL Let's Encrypt** 
 <details>
 <summary><strong>Pilihan instalasi, email panel, dan lupa password</strong></summary>
 
-`setup.sh` dari sebuah rilis otomatis mengunduh paket rilis yang sama dari GitHub dan memverifikasi checksum-nya. Versi tertentu: `--version 1.0.0`. Versi PHP untuk website (default 7.4 sampai 8.5): `--php-versions "8.2 8.3 8.4"`; versi yang sudah terpasang tidak dihapus. `setup.sh` aman dijalankan ulang kalau berhenti di tengah. Pilihan lengkap: `bash setup.sh --help`.
+`setup.sh` dari sebuah rilis otomatis mengunduh paket rilis yang sama dari GitHub dan memverifikasi checksum-nya. Versi tertentu: `--version 1.1.0`. Versi PHP untuk website (default 7.4 sampai 8.5): `--php-versions "8.2 8.3 8.4"`; versi yang sudah terpasang tidak dihapus. `setup.sh` aman dijalankan ulang kalau berhenti di tengah. Pilihan lengkap: `bash setup.sh --help`.
 
 **Email panel** (verifikasi, reset password) dikirim lewat Postfix di server itu sendiri (port 587 dengan login `rayxo@<hostname>`) dan ditandatangani DKIM oleh OpenDKIM. Di akhir instalasi, `setup.sh` menampilkan rekaman DNS yang perlu dipasang beserta statusnya (✔/✘), dan menyimpannya di `/etc/rayxo/dns-records.txt`:
 
@@ -105,7 +105,7 @@ Password baru ditampilkan sekali, dan semua session lama akun itu dikeluarkan.
 - **Database:** MariaDB dengan phpMyAdmin sekali klik, import/export, periksa dan perbaiki tabel, akses dari luar server per IP. PostgreSQL juga tersedia: database dan role per akun dengan detail koneksi siap pakai, plus import/export dump.
 - **Email:** Postfix, Dovecot, Rspamd, dan Roundcube; forwarder, catch-all, autoresponder, filter, filter spam, DKIM/SPF/DMARC otomatis, batas kirim, antrean email, dan konfigurasi otomatis aplikasi email.
 - **DNS:** PowerDNS dengan template zone (juga template sendiri per reseller), editor record, dan nameserver sendiri per reseller.
-- **File & akses:** file manager, FTP/FTPS, SFTP, SSH dalam jail dengan SSH key, cron job.
+- **File & akses:** file manager, FTP/FTPS, SFTP, SSH dalam jail dengan SSH key dan Composer, cron job.
 - **Reseller:** paket reseller dengan overselling dan batas resource per akun, akun dan paket sendiri, masuk sebagai pelanggan, pindah pemilik, branding (nama, warna, logo), dan domain login panel sendiri.
 - **Batas & statistik:** kuota disk dan inode, grafik harian bandwidth, disk, CPU, dan RAM, batas CPU/RAM/proses/IO per akun (cgroups, untuk PHP, cron job, dan SSH), alamat IP sendiri per akun (shared atau dedicated).
 - **Backup & pindahan:** backup dan restore mandiri oleh pelanggan, backup terjadwal semua akun, backup manual dan pemulihan akun yang terhapus oleh admin dan reseller, backup panel itu sendiri untuk dipulihkan di server baru, salinan backup ke SFTP, FTP/FTPS, atau S3, transfer akun dari server RAYXO lain, serta impor backup cPanel dan DirectAdmin.
@@ -140,7 +140,7 @@ flowchart LR
     agent --> access["Pure-FTPd · SSH · cgroups"]
 ```
 
-Repo ini berisi kode sumber lengkap. Server tidak membangun apa pun: `setup.sh` mengunduh paket rilis yang sudah jadi (panel, agent, phpMyAdmin, Roundcube) dan memverifikasi checksum-nya, jadi server tidak butuh Composer, Node.js, atau Go.
+Repo ini berisi kode sumber lengkap. Server tidak membangun apa pun: `setup.sh` mengunduh paket rilis yang sudah jadi (panel, agent, phpMyAdmin, Roundcube) dan memverifikasi checksum-nya. Composer, Node.js, dan Go untuk membangun panel hanya dipakai di mesin build.
 
 | Bagian     | Pilihan                                                     | Alasan                                                                  |
 | ---------- | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -155,11 +155,11 @@ Repo ini berisi kode sumber lengkap. Server tidak membangun apa pun: `setup.sh` 
 
 ## Berikutnya
 
-RAYXO 1.0.0 adalah rilis stabil pertama: seluruh target fitur sampai siap produksi sudah ada, plus beberapa fitur lanjutan yang dimajukan (Redis, ClamAV, PostgreSQL, aplikasi Node.js). Rencana berikutnya:
+RAYXO 1.0.0 adalah rilis stabil pertama: seluruh target fitur sampai siap produksi sudah ada, plus beberapa fitur lanjutan yang dimajukan (Redis, ClamAV, PostgreSQL, aplikasi Node.js). RAYXO 1.1.0 menambahkan Composer untuk akun hosting dan avatar Gravatar di panel. Rencana berikutnya:
 
 | Versi  | Isi                                                                                                                  |
 | ------ | -------------------------------------------------------------------------------------------------------------------- |
-| v1.1.0 | UI dua bahasa (Indonesia & English) dengan bahasa default server.                                                    |
+| v1.2.0 | UI dua bahasa (Indonesia & English) dengan bahasa default server.                                                    |
 | Nanti  | App & WordPress manager, Git deploy, aplikasi Python, DNSSEC, mailing list, multi-server & DNS cluster, dan lainnya. |
 
 Panel dirancang untuk menjual shared hosting (Admin → Reseller → User) di satu server; desain agent sudah disiapkan untuk multi-server.
