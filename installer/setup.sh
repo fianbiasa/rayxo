@@ -1419,6 +1419,10 @@ install_site_php() {
 # the keys the installer left in root's COMPOSER_HOME. The panel itself never
 # needs Composer, so a failure here only warns, and the next run tries again.
 #
+# Composer keeps those keys, and its backups, in a home of its own and refuses
+# to run without one. The panel's one-click update runs setup.sh in a systemd
+# unit, which sets no HOME, so root's Composer home is always given explicitly.
+#
 # Nothing that may fail runs inside $(...): the ERR trap is inherited there
 # and would report a stopped installation for a failure handled here.
 #
@@ -1426,15 +1430,15 @@ install_site_php() {
 # unit test points them at a scratch folder and its own PHP.
 install_composer() {
     local dir="${1:-/usr/local/bin}" php="${2:-$PHP_BIN}"
-    local target="$dir/composer" setup sig version
+    local target="$dir/composer" composer_home="${COMPOSER_HOME:-/root/.config/composer}" setup sig version
 
     step "Memasang Composer"
 
     if [[ -x "$target" ]]; then
-        if ! COMPOSER_ALLOW_SUPERUSER=1 "$php" "$target" self-update --2 --no-interaction --no-progress --quiet; then
+        if ! COMPOSER_HOME="$composer_home" COMPOSER_ALLOW_SUPERUSER=1 "$php" "$target" self-update --2 --no-interaction --no-progress --quiet; then
             warn "Composer tidak bisa diperbarui; versi yang terpasang tetap dipakai"
         fi
-        version="$(COMPOSER_ALLOW_SUPERUSER=1 "$php" "$target" --version --no-interaction 2>/dev/null || true)"
+        version="$(COMPOSER_HOME="$composer_home" COMPOSER_ALLOW_SUPERUSER=1 "$php" "$target" --version --no-interaction 2>/dev/null || true)"
         version="${version%%$'\n'*}"
         info "Composer sudah terpasang${version:+: $version}"
         return 0
@@ -1457,7 +1461,7 @@ install_composer() {
         return 0
     fi
 
-    if ! "$php" "$setup" --quiet --2 --install-dir="$dir" --filename=composer; then
+    if ! COMPOSER_HOME="$composer_home" "$php" "$setup" --quiet --2 --install-dir="$dir" --filename=composer; then
         warn "pemasangan Composer gagal; dilewati, dicoba lagi saat setup.sh dijalankan berikutnya"
         rm -f "$setup" "$sig"
         return 0
@@ -1465,7 +1469,7 @@ install_composer() {
 
     rm -f "$setup" "$sig"
     chmod 0755 "$target"
-    version="$(COMPOSER_ALLOW_SUPERUSER=1 "$php" "$target" --version --no-interaction 2>/dev/null || true)"
+    version="$(COMPOSER_HOME="$composer_home" COMPOSER_ALLOW_SUPERUSER=1 "$php" "$target" --version --no-interaction 2>/dev/null || true)"
     version="${version%%$'\n'*}"
     info "Composer siap untuk akun hosting${version:+: $version}"
 }
