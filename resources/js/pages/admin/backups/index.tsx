@@ -50,6 +50,8 @@ import {
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { formatBytes, formatDateTime } from '@/lib/format';
+import { t, tc, tk } from '@/lib/i18n';
+import type { TranslationKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { run, schedule as updateSchedule } from '@/routes/admin/backups';
 
@@ -93,20 +95,20 @@ type Props = ServerBackupsProps & {
     remote_listing?: RemoteListing | null;
 };
 
-const frequencies: { value: Frequency; label: string }[] = [
-    { value: 'daily', label: 'Setiap hari' },
-    { value: 'weekly', label: 'Setiap minggu' },
-    { value: 'monthly', label: 'Setiap bulan' },
+const frequencies: { value: Frequency; label: TranslationKey }[] = [
+    { value: 'daily', label: tk('Every day') },
+    { value: 'weekly', label: tk('Every week') },
+    { value: 'monthly', label: tk('Every month') },
 ];
 
 const weekdays = [
-    'Minggu',
-    'Senin',
-    'Selasa',
-    'Rabu',
-    'Kamis',
-    'Jumat',
-    'Sabtu',
+    tk('Sunday'),
+    tk('Monday'),
+    tk('Tuesday'),
+    tk('Wednesday'),
+    tk('Thursday'),
+    tk('Friday'),
+    tk('Saturday'),
 ];
 
 const hours = Array.from({ length: 24 }, (_, hour) => hour);
@@ -213,32 +215,39 @@ export default function ServerBackups({
 
     return (
         <>
-            <Head title="Backup" />
+            <Head title={t('Backups')} />
 
             <PageHeader
-                title="Backup"
-                description="Backup otomatis semua akun hosting, disimpan di disk server ini."
+                title={t('Backups')}
+                description={t(
+                    "Automatic backups of every hosting account, kept on this server's disk.",
+                )}
             />
 
             {running && (
                 <div className="flex items-center gap-3 rounded-2xl border border-primary/20 bg-primary/5 px-5 py-4 text-sm">
                     <LoaderCircle className="size-4 animate-spin text-primary" />
-                    Backup semua akun sedang berjalan, satu akun demi satu akun.
-                    Halaman ini diperbarui sendiri.
+                    {t(
+                        'A backup of every account is running, one account at a time. This page updates itself.',
+                    )}
                 </div>
             )}
 
             <Panel
-                title="Backup otomatis"
-                description="Kalau aktif, panel mem-backup setiap akun hosting sesuai jadwal: file website dan home, database, dan email. Backup disimpan di disk server (/var/lib/rayxo/backups), di luar home akun, jadi tidak memakan kuota akun dan tidak bisa diubah pemilik akun. Akun dibackup satu per satu oleh worker tersendiri, jadi panel tetap bisa dipakai selama backup berjalan."
+                title={t('Automatic backups')}
+                description={t(
+                    "When this is on, the panel backs up every hosting account on a schedule: website and home files, databases and email. Backups are kept on the server disk (/var/lib/rayxo/backups), outside the account's home, so they do not use the account's quota and the account owner cannot change them. Accounts are backed up one at a time by a separate worker, so the panel stays usable while a backup runs.",
+                )}
             >
                 <div className="grid gap-6">
                     <BackupChoice
                         id="backup-enabled"
                         checked={form.enabled}
                         onChange={(enabled) => setForm({ ...form, enabled })}
-                        label="Aktifkan backup otomatis"
-                        hint="Bawaan mati. Mematikannya tidak menghapus backup yang sudah ada."
+                        label={t('Turn on automatic backups')}
+                        hint={t(
+                            'Off by default. Turning it off does not delete existing backups.',
+                        )}
                     />
 
                     <div
@@ -251,7 +260,7 @@ export default function ServerBackups({
                         <div className="grid gap-4 sm:grid-cols-3">
                             <div className="grid gap-2">
                                 <Label htmlFor="backup-frequency">
-                                    Seberapa sering
+                                    {t('How often')}
                                 </Label>
                                 <Select
                                     value={form.frequency}
@@ -271,7 +280,7 @@ export default function ServerBackups({
                                                 key={option.value}
                                                 value={option.value}
                                             >
-                                                {option.label}
+                                                {t(option.label)}
                                             </SelectItem>
                                         ))}
                                     </SelectContent>
@@ -280,7 +289,9 @@ export default function ServerBackups({
 
                             {form.frequency === 'weekly' && (
                                 <div className="grid gap-2">
-                                    <Label htmlFor="backup-weekday">Hari</Label>
+                                    <Label htmlFor="backup-weekday">
+                                        {t('Day of the week')}
+                                    </Label>
                                     <Select
                                         value={String(form.weekday)}
                                         onValueChange={(weekday) =>
@@ -299,7 +310,7 @@ export default function ServerBackups({
                                                     key={name}
                                                     value={String(day)}
                                                 >
-                                                    {name}
+                                                    {t(name)}
                                                 </SelectItem>
                                             ))}
                                         </SelectContent>
@@ -309,7 +320,9 @@ export default function ServerBackups({
 
                             {form.frequency === 'monthly' && (
                                 <div className="grid gap-2">
-                                    <Label htmlFor="backup-day">Tanggal</Label>
+                                    <Label htmlFor="backup-day">
+                                        {t('Date')}
+                                    </Label>
                                     <Select
                                         value={String(form.day)}
                                         onValueChange={(day) =>
@@ -337,7 +350,7 @@ export default function ServerBackups({
                             )}
 
                             <div className="grid gap-2">
-                                <Label htmlFor="backup-hour">Jam</Label>
+                                <Label htmlFor="backup-hour">{t('Hour')}</Label>
                                 <Select
                                     value={String(form.hour)}
                                     onValueChange={(hour) =>
@@ -361,14 +374,15 @@ export default function ServerBackups({
                             </div>
                         </div>
                         <p className="-mt-3 text-xs text-muted-foreground">
-                            Jam mengikuti zona waktu server ({timezone}). Pilih
-                            jam sepi, misalnya dini hari: backup membaca seluruh
-                            disk akun dan memakai CPU untuk mengompres.
+                            {t(
+                                "The hour follows the server's timezone (:timezone). Pick a quiet hour, such as early morning: a backup reads the account's whole disk and uses CPU to compress it.",
+                                { timezone },
+                            )}
                         </p>
 
                         <div className="grid gap-2 sm:max-w-xs">
                             <Label htmlFor="backup-keep">
-                                Jumlah backup yang disimpan per akun
+                                {t('Number of backups to keep per account')}
                             </Label>
                             <Input
                                 id="backup-keep"
@@ -390,24 +404,27 @@ export default function ServerBackups({
                                 }
                             />
                             <p className="text-xs text-muted-foreground">
-                                Rotasi: setelah backup baru selesai, backup
-                                paling lama di luar jumlah ini dihapus otomatis.
-                                Misalnya 3 dengan jadwal harian berarti backup 3
-                                hari terakhir.
+                                {t(
+                                    'Rotation: once a new backup is done, the oldest backups beyond this number are deleted automatically. For example, 3 with a daily schedule keeps the backups of the last 3 days.',
+                                )}
                             </p>
                             <InputError message={errors.keep} />
                         </div>
 
                         <div className="grid gap-4">
-                            <p className="text-sm font-medium">Isi backup</p>
+                            <p className="text-sm font-medium">
+                                {t('Backup contents')}
+                            </p>
                             <BackupChoice
                                 id="backup-files"
                                 checked={form.files}
                                 onChange={(files) =>
                                     setForm({ ...form, files })
                                 }
-                                label="File website dan home"
-                                hint="Folder domains dan file lain di home, tanpa folder backups, trash, dan tmp."
+                                label={t('Website and home files')}
+                                hint={t(
+                                    'The domains folder and the other files in home, without the backups, trash and tmp folders.',
+                                )}
                             />
                             <BackupChoice
                                 id="backup-databases"
@@ -415,8 +432,10 @@ export default function ServerBackups({
                                 onChange={(databases) =>
                                     setForm({ ...form, databases })
                                 }
-                                label="Database"
-                                hint="Semua database MariaDB akun beserta user dan password-nya."
+                                label={t('Databases')}
+                                hint={t(
+                                    'Every MariaDB database of the account, with its users and their passwords.',
+                                )}
                             />
                             <BackupChoice
                                 id="backup-email"
@@ -424,8 +443,10 @@ export default function ServerBackups({
                                 onChange={(email) =>
                                     setForm({ ...form, email })
                                 }
-                                label="Email"
-                                hint="Isi semua akun email beserta akun dan password-nya."
+                                label={t('Email')}
+                                hint={t(
+                                    'The contents of every email account, with the accounts and their passwords.',
+                                )}
                             />
                             <InputError message={errors.items} />
                         </div>
@@ -441,44 +462,57 @@ export default function ServerBackups({
                     >
                         <p className="flex items-center gap-2 font-semibold">
                             <HardDrive className="size-4" />
-                            Dampak ke disk server
+                            {t('Impact on the server disk')}
                         </p>
                         <p className="text-muted-foreground">
-                            Setiap backup adalah salinan penuh, jadi disk server
-                            membengkak sekitar ukuran semua akun × jumlah backup
-                            yang disimpan. Satu putaran untuk{' '}
-                            {estimate.accounts} akun kira-kira{' '}
-                            <strong className="text-foreground">
-                                {formatBytes(estimate.per_run)}
-                            </strong>
-                            ; dengan {form.keep} backup disimpan, sekitar{' '}
-                            <strong className="text-foreground">
-                                {formatBytes(kept)}
-                            </strong>
-                            , ditambah satu putaran lagi sementara backup baru
-                            dibuat sebelum yang lama dihapus (
-                            {formatBytes(peak)} di puncaknya). Perkiraan memakai
-                            ukuran backup terakhir tiap akun, atau pemakaian
-                            disk dan database-nya kalau belum pernah dibackup.
+                            {t(
+                                'Every backup is a full copy, so the server disk grows by about the size of all accounts × the number of backups kept.',
+                            )}{' '}
+                            {tc(
+                                'One run for :count account takes about :size; with :backups kept, about :kept, plus one more run while the new backup is made before the old one is deleted (:peak at its peak).|One run for :count accounts takes about :size; with :backups kept, about :kept, plus one more run while the new backups are made before the old ones are deleted (:peak at its peak).',
+                                estimate.accounts,
+                                {
+                                    size: (
+                                        <strong className="text-foreground">
+                                            {formatBytes(estimate.per_run)}
+                                        </strong>
+                                    ),
+                                    backups: tc(
+                                        ':count backup|:count backups',
+                                        form.keep,
+                                    ),
+                                    kept: (
+                                        <strong className="text-foreground">
+                                            {formatBytes(kept)}
+                                        </strong>
+                                    ),
+                                    peak: formatBytes(peak),
+                                },
+                            )}{' '}
+                            {t(
+                                "The estimate uses each account's last backup size, or its disk and database usage if it was never backed up.",
+                            )}
                         </p>
                         {space && (
                             <p className="text-muted-foreground">
-                                Ruang kosong sekarang {formatBytes(space.free)}{' '}
-                                dari {formatBytes(space.total)}; backup yang
-                                tersimpan memakai {formatBytes(estimate.stored)}
-                                . RAYXO selalu menyisakan{' '}
-                                {formatBytes(space.reserve)} untuk website,
-                                email, dan database: sebelum setiap backup ruang
-                                kosong diperiksa, dan kalau tidak cukup backup
-                                dilewati dan admin dikabari lewat notifikasi.
+                                {t(
+                                    'Free space now: :free of :total; stored backups use :stored. RAYXO always leaves :reserve for websites, email and databases: the free space is checked before every backup, and when there is not enough, the backup is skipped and the admin is notified.',
+                                    {
+                                        free: formatBytes(space.free),
+                                        total: formatBytes(space.total),
+                                        stored: formatBytes(estimate.stored),
+                                        reserve: formatBytes(space.reserve),
+                                    },
+                                )}
                             </p>
                         )}
                         {tight && (
                             <p className="flex items-start gap-2 font-medium text-destructive">
                                 <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-                                Ruang disk kemungkinan tidak cukup untuk{' '}
-                                {form.keep} backup per akun. Kurangi jumlah yang
-                                disimpan, atau tambah disk server.
+                                {tc(
+                                    'The disk may not have room for :count backup per account. Keep fewer backups, or add disk space to the server.|The disk may not have room for :count backups per account. Keep fewer backups, or add disk space to the server.',
+                                    form.keep,
+                                )}
                             </p>
                         )}
                     </div>
@@ -488,19 +522,22 @@ export default function ServerBackups({
                     <div className="flex flex-wrap items-center gap-3">
                         <Button onClick={save} disabled={saving || !dirty}>
                             {saving && <Spinner />}
-                            Simpan
+                            {t('Save')}
                         </Button>
                         <Button
                             variant="outline"
                             disabled={running || estimate.accounts === 0}
                             onClick={() => setConfirmRun(true)}
                         >
-                            <Play /> Backup semua akun sekarang
+                            <Play /> {t('Back up all accounts now')}
                         </Button>
                         {schedule.enabled && next_run && (
                             <span className="flex items-center gap-2 text-sm text-muted-foreground">
                                 <CalendarClock className="size-4" />
-                                Backup berikutnya {next_run} ({timezone})
+                                {t('Next backup :time (:timezone)', {
+                                    time: next_run,
+                                    timezone,
+                                })}
                             </span>
                         )}
                     </div>
@@ -509,23 +546,33 @@ export default function ServerBackups({
 
             <Panel
                 flush
-                title="Riwayat backup otomatis"
-                description="Lima putaran terakhir, dari jadwal atau dijalankan admin."
+                title={t('Automatic backup history')}
+                description={t(
+                    'The last five runs, from the schedule or started by an admin.',
+                )}
             >
                 {runs.length === 0 ? (
                     <div className="flex flex-col items-center gap-2 px-6 pt-4 pb-10 text-center text-sm text-muted-foreground">
                         <History className="size-8" />
-                        Belum pernah berjalan.
+                        {t('Has not run yet.')}
                     </div>
                 ) : (
                     <div className="overflow-x-auto">
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Mulai</th>
-                                    <th className={tableStyles.th}>Dari</th>
-                                    <th className={tableStyles.th}>Status</th>
-                                    <th className={tableStyles.th}>Hasil</th>
+                                    <th className={tableStyles.th}>
+                                        {t('Started')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('From')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Status')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Result')}
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y">
@@ -545,8 +592,8 @@ export default function ServerBackups({
                                         </td>
                                         <td className={tableStyles.td}>
                                             {item.trigger === 'schedule'
-                                                ? 'Jadwal'
-                                                : 'Admin'}
+                                                ? t('Schedule')
+                                                : t('Admin')}
                                         </td>
                                         <td className={tableStyles.td}>
                                             <StatusBadge status={item.status} />
@@ -556,7 +603,24 @@ export default function ServerBackups({
                                         >
                                             {item.status === 'skipped'
                                                 ? item.message
-                                                : `${item.succeeded} dari ${item.accounts} akun berhasil${item.failed > 0 ? `, ${item.failed} gagal` : ''}`}
+                                                : item.failed > 0
+                                                  ? tc(
+                                                        ':succeeded of :count account backed up, :failed failed|:succeeded of :count accounts backed up, :failed failed',
+                                                        item.accounts,
+                                                        {
+                                                            succeeded:
+                                                                item.succeeded,
+                                                            failed: item.failed,
+                                                        },
+                                                    )
+                                                  : tc(
+                                                        ':succeeded of :count account backed up|:succeeded of :count accounts backed up',
+                                                        item.accounts,
+                                                        {
+                                                            succeeded:
+                                                                item.succeeded,
+                                                        },
+                                                    )}
                                         </td>
                                     </tr>
                                 ))}
@@ -594,21 +658,24 @@ export default function ServerBackups({
             <Dialog open={confirmRun} onOpenChange={setConfirmRun}>
                 <DialogContent className="rounded-2xl">
                     <DialogHeader>
-                        <DialogTitle>Backup semua akun sekarang?</DialogTitle>
+                        <DialogTitle>
+                            {t('Back up all accounts now?')}
+                        </DialogTitle>
                         <DialogDescription>
-                            {estimate.accounts} akun dibackup satu per satu
-                            dengan isi dan rotasi seperti pengaturan yang
-                            tersimpan. Butuh kira-kira{' '}
-                            {formatBytes(estimate.per_run)} ruang disk.
+                            {tc(
+                                ':count account is backed up with the contents and rotation of the saved settings. This needs about :size of disk space.|:count accounts are backed up one at a time, with the contents and rotation of the saved settings. This needs about :size of disk space.',
+                                estimate.accounts,
+                                { size: formatBytes(estimate.per_run) },
+                            )}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
-                            <Button variant="outline">Batal</Button>
+                            <Button variant="outline">{t('Cancel')}</Button>
                         </DialogClose>
                         <Button onClick={startRun} disabled={starting}>
                             {starting ? <Spinner /> : <Play />}
-                            Mulai backup
+                            {t('Start backup')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

@@ -6,6 +6,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { t } from '@/lib/i18n';
 import type { PackageOption } from '@/types';
 
 /** The select's value for "no package"; Radix items cannot be empty. */
@@ -50,7 +51,7 @@ export function PackageSelect({
                 </SelectTrigger>
                 <SelectContent className="rounded-xl">
                     <SelectItem value={noPackage}>
-                        Tanpa paket (tanpa batas)
+                        {t('No package (no limits)')}
                     </SelectItem>
                     {packages.map((option) => (
                         <SelectItem key={option.id} value={String(option.id)}>

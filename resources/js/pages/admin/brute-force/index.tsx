@@ -16,6 +16,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tk } from '@/lib/i18n';
 import {
     unban as unbanRoute,
     whitelist as whitelistRoute,
@@ -40,17 +42,19 @@ type Props = {
     error: string | null;
 };
 
-const jailLabels: Record<string, string> = {
-    sshd: 'SSH',
-    dovecot: 'Email (IMAP/POP)',
-    'postfix-sasl': 'Email (SMTP)',
-    'pure-ftpd': 'FTP',
-    'rayxo-panel': 'Login panel',
-    'wordpress-hard': 'WordPress',
+const jailLabels: Record<string, TranslationKey> = {
+    sshd: tk('SSH'),
+    dovecot: tk('Email (IMAP/POP)'),
+    'postfix-sasl': tk('Email (SMTP)'),
+    'pure-ftpd': tk('FTP'),
+    'rayxo-panel': tk('Panel login'),
+    'wordpress-hard': tk('WordPress'),
 };
 
 function jailLabel(name: string): string {
-    return jailLabels[name] ?? name;
+    const label: TranslationKey | undefined = jailLabels[name];
+
+    return label === undefined ? name : t(label);
 }
 
 /** Whether value looks like a plain IP address or a CIDR range. */
@@ -110,11 +114,13 @@ export default function BruteForceIndex({ report, error }: Props) {
 
     return (
         <>
-            <Head title="Brute-force" />
+            <Head title={t('Brute-force')} />
 
             <PageHeader
-                title="Monitor brute-force"
-                description="fail2ban memblokir alamat IP yang gagal login berkali-kali ke SSH, email, FTP dan panel. Di sini kamu lihat yang sedang diblokir, buka blokirnya, dan atur alamat yang tidak boleh diblokir."
+                title={t('Brute-force monitor')}
+                description={t(
+                    'fail2ban blocks IP addresses after repeated failed sign-ins to SSH, email, FTP and the panel. Here you see which ones are blocked, unblock them, and set the addresses that must never be blocked.',
+                )}
             />
 
             {error !== null && (
@@ -127,13 +133,15 @@ export default function BruteForceIndex({ report, error }: Props) {
             {report !== null && (
                 <>
                     <Panel
-                        title="IP yang sedang diblokir"
-                        description="Alamat yang fail2ban blokir saat ini. Buka blokir kalau itu kamu atau pengguna yang sah."
+                        title={t('Currently blocked IPs')}
+                        description={t(
+                            'Addresses fail2ban is blocking right now. Unblock one if it is you or a legitimate user.',
+                        )}
                         flush
                     >
                         {blocked.length === 0 ? (
                             <p className="px-4 py-6 text-sm text-muted-foreground">
-                                Tidak ada IP yang sedang diblokir.
+                                {t('No IPs are blocked right now.')}
                             </p>
                         ) : (
                             <div className="overflow-x-auto">
@@ -141,14 +149,14 @@ export default function BruteForceIndex({ report, error }: Props) {
                                     <thead className={tableStyles.head}>
                                         <tr>
                                             <th className={tableStyles.th}>
-                                                Alamat IP
+                                                {t('IP address')}
                                             </th>
                                             <th className={tableStyles.th}>
-                                                Layanan
+                                                {t('Blocked from')}
                                             </th>
                                             <th className={tableStyles.th}>
                                                 <span className="sr-only">
-                                                    Aksi
+                                                    {t('Actions')}
                                                 </span>
                                             </th>
                                         </tr>
@@ -177,7 +185,7 @@ export default function BruteForceIndex({ report, error }: Props) {
                                                     >
                                                         <Ban />
                                                         <span className="hidden sm:inline">
-                                                            Buka blokir
+                                                            {t('Unblock')}
                                                         </span>
                                                     </Button>
                                                 </td>
@@ -190,24 +198,28 @@ export default function BruteForceIndex({ report, error }: Props) {
                     </Panel>
 
                     <Panel
-                        title="Jail"
-                        description="Tiap jail memantau satu layanan. Angka gagal dihitung dalam jendela waktu fail2ban; setelah batasnya, alamat diblokir."
+                        title={t('Jails')}
+                        description={t(
+                            "Each jail watches one service. Failures are counted within fail2ban's time window; past the limit, the address is blocked.",
+                        )}
                         flush
                     >
                         <div className="overflow-x-auto">
                             <table className={tableStyles.table}>
                                 <thead className={tableStyles.head}>
                                     <tr>
-                                        <th className={tableStyles.th}>Jail</th>
-                                        <th
-                                            className={`${tableStyles.th} text-right`}
-                                        >
-                                            Gagal (sekarang / total)
+                                        <th className={tableStyles.th}>
+                                            {t('Jail')}
                                         </th>
                                         <th
                                             className={`${tableStyles.th} text-right`}
                                         >
-                                            Diblokir (sekarang / total)
+                                            {t('Failed (now / total)')}
+                                        </th>
+                                        <th
+                                            className={`${tableStyles.th} text-right`}
+                                        >
+                                            {t('Blocked (now / total)')}
                                         </th>
                                     </tr>
                                 </thead>
@@ -265,11 +277,13 @@ export default function BruteForceIndex({ report, error }: Props) {
             >
                 <DialogContent className="rounded-2xl">
                     <DialogHeader>
-                        <DialogTitle>Buka blokir {pendingUnban}?</DialogTitle>
+                        <DialogTitle>
+                            {t('Unblock :ip?', { ip: pendingUnban })}
+                        </DialogTitle>
                         <DialogDescription>
-                            Alamat ini bisa login lagi ke semua layanan. Kalau
-                            masih mencoba menebak password, fail2ban akan
-                            memblokirnya lagi.
+                            {t(
+                                'This address can sign in to every service again. If it keeps trying to guess passwords, fail2ban will block it again.',
+                            )}
                         </DialogDescription>
                     </DialogHeader>
                     {unbanError && (
@@ -282,12 +296,12 @@ export default function BruteForceIndex({ report, error }: Props) {
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button disabled={unbanning} onClick={runUnban}>
                             {unbanning && <Spinner />}
-                            Buka blokir
+                            {t('Unblock')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -321,12 +335,12 @@ function WhitelistEditor({ current }: { current: string[] }) {
         }
 
         if (!isIpOrCidr(value)) {
-            setAddError('Masukkan alamat IP atau rentang CIDR yang benar.');
+            setAddError(t('Enter a valid IP address or CIDR range.'));
             return;
         }
 
         if (entries.includes(value)) {
-            setAddError('Alamat itu sudah ada di whitelist.');
+            setAddError(t('That address is already on the whitelist.'));
             return;
         }
 
@@ -356,13 +370,15 @@ function WhitelistEditor({ current }: { current: string[] }) {
 
     return (
         <Panel
-            title="Whitelist"
-            description="Alamat yang tidak boleh diblokir fail2ban — tambahkan IP kantor atau rumahmu supaya tidak terkunci sendiri. Alamat loopback server selalu aman tanpa perlu dicantumkan."
+            title={t('Whitelist')}
+            description={t(
+                "Addresses fail2ban must never block — add your office or home IP so you don't lock yourself out. The server's loopback addresses are always safe without being listed.",
+            )}
         >
             <div className="flex flex-col gap-2 sm:flex-row">
                 <Input
                     value={draft}
-                    placeholder="203.0.113.7 atau 203.0.113.0/24"
+                    placeholder={t('203.0.113.7 or 203.0.113.0/24')}
                     inputMode="text"
                     autoComplete="off"
                     spellCheck={false}
@@ -380,7 +396,7 @@ function WhitelistEditor({ current }: { current: string[] }) {
                 />
                 <Button type="button" variant="secondary" onClick={add}>
                     <Plus />
-                    Tambah
+                    {t('Add')}
                 </Button>
             </div>
 
@@ -392,7 +408,7 @@ function WhitelistEditor({ current }: { current: string[] }) {
 
             {entries.length === 0 ? (
                 <p className="mt-4 text-sm text-muted-foreground">
-                    Belum ada alamat di whitelist.
+                    {t('No addresses on the whitelist yet.')}
                 </p>
             ) : (
                 <ul className="mt-4 divide-y rounded-lg border">
@@ -405,7 +421,7 @@ function WhitelistEditor({ current }: { current: string[] }) {
                             <Button
                                 size="sm"
                                 variant="ghost"
-                                aria-label={`Hapus ${entry}`}
+                                aria-label={t('Delete :name', { name: entry })}
                                 onClick={() => remove(entry)}
                             >
                                 <X />
@@ -426,11 +442,11 @@ function WhitelistEditor({ current }: { current: string[] }) {
             <div className="mt-4 flex items-center gap-3">
                 <Button disabled={!dirty || saving} onClick={save}>
                     {saving ? <Spinner /> : <ShieldCheck />}
-                    Simpan whitelist
+                    {t('Save whitelist')}
                 </Button>
                 {dirty && (
                     <span className="text-sm text-muted-foreground">
-                        Ada perubahan yang belum disimpan.
+                        {t('You have unsaved changes.')}
                     </span>
                 )}
             </div>

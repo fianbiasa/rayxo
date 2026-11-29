@@ -5,6 +5,7 @@ import { Pagination } from '@/components/pagination';
 import { Panel, tableStyles } from '@/components/panel';
 import { StatusBadge } from '@/components/status-badge';
 import { formatDateTime, taskActionLabel } from '@/lib/format';
+import { t, tc } from '@/lib/i18n';
 import type { Paginated } from '@/types';
 
 type TaskStatus = 'queued' | 'running' | 'success' | 'failed' | 'cancelled';
@@ -24,17 +25,19 @@ type TaskRow = {
 export default function TasksIndex({ tasks }: { tasks: Paginated<TaskRow> }) {
     return (
         <>
-            <Head title="Tasks" />
+            <Head title={t('Tasks')} />
 
             <PageHeader
-                title="Tasks"
-                description="Semua perubahan yang diminta panel ke agent server."
+                title={t('Tasks')}
+                description={t(
+                    "Every change the panel asked the server's agent to make.",
+                )}
             />
 
             <Panel
                 flush
-                title="Riwayat task"
-                description={`${tasks.total} task`}
+                title={t('Task history')}
+                description={tc(':count task|:count tasks', tasks.total)}
             >
                 {tasks.data.length === 0 ? (
                     <div className="flex flex-col items-center gap-3 px-6 pt-4 pb-10 text-center">
@@ -42,8 +45,9 @@ export default function TasksIndex({ tasks }: { tasks: Paginated<TaskRow> }) {
                             <ListChecks className="size-6" />
                         </span>
                         <p className="max-w-sm text-sm text-muted-foreground">
-                            Belum ada task. Task muncul di sini setiap kali
-                            akun, domain, atau layanan diubah.
+                            {t(
+                                'No tasks yet. Tasks show up here every time an account, domain or service is changed.',
+                            )}
                         </p>
                     </div>
                 ) : (
@@ -51,12 +55,24 @@ export default function TasksIndex({ tasks }: { tasks: Paginated<TaskRow> }) {
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Aksi</th>
-                                    <th className={tableStyles.th}>Status</th>
-                                    <th className={tableStyles.th}>Akun</th>
-                                    <th className={tableStyles.th}>Oleh</th>
-                                    <th className={tableStyles.th}>Dibuat</th>
-                                    <th className={tableStyles.th}>Selesai</th>
+                                    <th className={tableStyles.th}>
+                                        {t('Action')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Status')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Account')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('By')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Created')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Finished')}
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y">
@@ -98,7 +114,7 @@ export default function TasksIndex({ tasks }: { tasks: Paginated<TaskRow> }) {
                                         <td
                                             className={`${tableStyles.td} text-muted-foreground`}
                                         >
-                                            {task.actor ?? 'sistem'}
+                                            {task.actor ?? t('system')}
                                         </td>
                                         <td
                                             className={`${tableStyles.td} whitespace-nowrap text-muted-foreground`}

@@ -6,6 +6,7 @@ import { Panel } from '@/components/panel';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDateTime } from '@/lib/format';
+import { t, tc } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { index, restore, update } from '@/routes/admin/system-files';
 
@@ -24,37 +25,45 @@ function describe(id: string): { title: string; description: string } {
 
     if (php) {
         return {
-            title: `PHP ${php[1]}: semua website`,
-            description: `php.ini tambahan untuk pool PHP ${php[1]} semua akun (bukan untuk panel), dibaca setelah pengaturan sistem. Pool PHP ${php[1]} dinyalakan ulang saat disimpan.`,
+            title: t('PHP :version: all websites', { version: php[1] }),
+            description: t(
+                'Extra php.ini for the PHP :version pools of every account (not for the panel), read after the system settings. The PHP :version pools restart when it is saved.',
+                { version: php[1] },
+            ),
         };
     }
 
     return (
         {
             'nginx-http': {
-                title: 'Nginx: blok http',
-                description:
-                    'Tambahan untuk konfigurasi Nginx utama, misalnya gzip atau batas koneksi. Diuji dengan nginx -t sebelum dipakai.',
+                title: t('Nginx: http block'),
+                description: t(
+                    'Additions to the main Nginx configuration, such as gzip or connection limits. Tested with nginx -t before it is used.',
+                ),
             },
             'nginx-website': {
-                title: 'Nginx: semua website',
-                description:
-                    'Disisipkan ke server block setiap website, misalnya header atau location tambahan. Diuji dengan nginx -t.',
+                title: t('Nginx: all websites'),
+                description: t(
+                    "Inserted into every website's server block, such as extra headers or locations. Tested with nginx -t.",
+                ),
             },
             'apache-website': {
-                title: 'Apache: semua website',
-                description:
-                    'Disisipkan ke VirtualHost Apache setiap website. Diuji dengan apache2ctl configtest.',
+                title: t('Apache: all websites'),
+                description: t(
+                    "Inserted into every website's Apache VirtualHost. Tested with apache2ctl configtest.",
+                ),
             },
             mariadb: {
                 title: 'MariaDB',
-                description:
-                    'Opsi MariaDB di bagian seperti [mariadbd], misalnya max_connections. MariaDB di-restart; kalau gagal menyala, file lama dipasang lagi.',
+                description: t(
+                    'MariaDB options in sections such as [mariadbd], for example max_connections. MariaDB restarts; if it fails to start, the old file is put back.',
+                ),
             },
             'php-fpm-pool': {
-                title: 'Template pool PHP-FPM',
-                description:
-                    'pm, pm.max_children, pm.max_requests, dan pengaturan proses lain untuk pool setiap website. Semua website diterapkan ulang setelah disimpan.',
+                title: t('PHP-FPM pool template'),
+                description: t(
+                    "pm, pm.max_children, pm.max_requests and other process settings for every website's pool. Every website is set up again after it is saved.",
+                ),
             },
         }[id] ?? { title: id, description: '' }
     );
@@ -73,23 +82,26 @@ export default function SystemFilesIndex({
 }) {
     return (
         <>
-            <Head title="File Konfigurasi" />
+            <Head title={t('Config Files')} />
 
             <PageHeader
-                title="File Konfigurasi"
-                description="Tambahan konfigurasi Nginx, Apache, PHP, dan MariaDB milik RAYXO; setup.sh tidak pernah menimpanya. Setiap perubahan diuji dulu, dibatalkan otomatis kalau ditolak, dan versi sebelumnya disimpan."
+                title={t('Config Files')}
+                description={t(
+                    "RAYXO's own additions to the Nginx, Apache, PHP and MariaDB configuration; setup.sh never overwrites them. Every change is tested first, undone automatically if it is rejected, and the previous version is kept.",
+                )}
             />
 
             {files === null ? (
                 <Panel>
                     <p className="text-sm text-muted-foreground">
-                        Agent tidak bisa dihubungi, jadi file tidak bisa
-                        ditampilkan.
+                        {t(
+                            "The agent can't be reached, so the files can't be shown.",
+                        )}
                     </p>
                 </Panel>
             ) : (
                 <div className="grid gap-6 lg:grid-cols-[18rem_1fr]">
-                    <Panel flush title="File">
+                    <Panel flush title={t('Files')}>
                         <nav className="grid gap-1 px-3 pb-3">
                             {files.map((item) => (
                                 <Link
@@ -145,7 +157,7 @@ function Editor({ file }: { file: OpenFile }) {
                                 spellCheck={false}
                                 rows={20}
                                 className="w-full rounded-xl border bg-card p-3 font-mono text-sm leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                placeholder="Kosong: tidak ada tambahan."
+                                placeholder={t('Empty: no additions.')}
                             />
                             <InputError
                                 message={errors.content}
@@ -154,7 +166,7 @@ function Editor({ file }: { file: OpenFile }) {
                             <div>
                                 <Button type="submit" disabled={processing}>
                                     {processing ? <Spinner /> : <Check />}
-                                    Uji dan simpan
+                                    {t('Test and save')}
                                 </Button>
                             </div>
                         </>
@@ -164,12 +176,14 @@ function Editor({ file }: { file: OpenFile }) {
 
             <Panel
                 flush
-                title="Versi sebelumnya"
-                description="Sepuluh versi terakhir sebelum setiap perubahan."
+                title={t('Previous versions')}
+                description={t(
+                    'The last ten versions, each saved before a change.',
+                )}
             >
                 {file.backups.length === 0 ? (
                     <p className="px-6 pb-6 text-sm text-muted-foreground">
-                        Belum ada versi sebelumnya.
+                        {t('No previous versions yet.')}
                     </p>
                 ) : (
                     <ul className="divide-y">
@@ -181,7 +195,10 @@ function Editor({ file }: { file: OpenFile }) {
                                 <History className="size-4 text-muted-foreground" />
                                 <span>{formatDateTime(backup.created_at)}</span>
                                 <span className="text-muted-foreground">
-                                    {backup.size.toLocaleString('id-ID')} byte
+                                    {tc(
+                                        ':count byte|:count bytes',
+                                        backup.size,
+                                    )}
                                 </span>
                                 <Form
                                     {...restore.form()}
@@ -211,7 +228,7 @@ function Editor({ file }: { file: OpenFile }) {
                                                 size="sm"
                                                 disabled={processing}
                                             >
-                                                Pulihkan
+                                                {t('Restore')}
                                             </Button>
                                         </>
                                     )}

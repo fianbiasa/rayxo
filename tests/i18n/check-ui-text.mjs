@@ -12,14 +12,15 @@
 //  - "keys": every text given to t(), tc() and tk(), to check that
 //    lang/id.json translates it.
 //
-// Usage: node tests/i18n/check-ui-text.mjs (from the project's root).
+// Usage: node tests/i18n/check-ui-text.mjs [folder] (from the project's
+// root); the folder defaults to resources/js, the tests pass a fixture.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 
 const root = process.cwd();
-const sourceDir = path.join(root, 'resources/js');
+const sourceDir = path.join(root, process.argv[2] ?? 'resources/js');
 const generated = /^resources\/js\/(actions|routes|wayfinder)\//;
 
 /** Attributes whose value is shown to people. */

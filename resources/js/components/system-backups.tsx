@@ -32,6 +32,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { formatBytes, formatDateTime } from '@/lib/format';
+import { t } from '@/lib/i18n';
 import { restoreAll, scan } from '@/routes/admin/backups';
 import { fetchNewest } from '@/routes/admin/backups/remote';
 import {
@@ -95,20 +96,24 @@ export function SystemBackupPanel({ system }: { system: SystemBackups }) {
     return (
         <>
             <Panel
-                title="Backup sistem panel"
-                description="Database panel (akun, paket, domain, DNS, email, pengaturan), konfigurasi /etc/rayxo beserta kunci yang membuka data terenkripsi panel, kunci DKIM, dan file yang diunggah (lampiran tiket, logo). Ukurannya kecil. Dengan backup ini panel bisa dipulihkan di server baru. Isinya rahasia: di server hanya root yang bisa membacanya, jadi simpan unduhannya di tempat aman."
+                title={t('Panel system backup')}
+                description={t(
+                    "The panel's database (accounts, packages, domains, DNS, email, settings), the /etc/rayxo configuration with the key that opens the panel's encrypted data, the DKIM keys, and uploaded files (ticket attachments, logo). It is small. With this backup the panel can be restored on a new server. Its contents are secret: on the server only root can read it, so keep the download somewhere safe.",
+                )}
             >
                 <div className="grid gap-5">
                     <BackupChoice
                         id="system-enabled"
                         checked={form.enabled}
                         onChange={(enabled) => setForm({ ...form, enabled })}
-                        label="Backup sistem setiap hari"
-                        hint="Bawaan aktif. Dibuat sekali sehari oleh worker backup, terpisah dari backup akun."
+                        label={t('Daily system backup')}
+                        hint={t(
+                            'On by default. Made once a day by the backup worker, separately from account backups.',
+                        )}
                     />
                     <div className="grid gap-2 sm:max-w-xs">
                         <Label htmlFor="system-keep">
-                            Jumlah backup sistem yang disimpan
+                            {t('Number of system backups to keep')}
                         </Label>
                         <Input
                             id="system-keep"
@@ -135,7 +140,7 @@ export function SystemBackupPanel({ system }: { system: SystemBackups }) {
                     <div className="flex flex-wrap gap-3">
                         <Button onClick={save} disabled={saving || !dirty}>
                             {saving && <Spinner />}
-                            Simpan
+                            {t('Save')}
                         </Button>
                         <Button
                             variant="outline"
@@ -143,24 +148,34 @@ export function SystemBackupPanel({ system }: { system: SystemBackups }) {
                             disabled={starting || busy}
                         >
                             {starting ? <Spinner /> : <DatabaseBackup />}
-                            Backup sistem sekarang
+                            {t('Back up the system now')}
                         </Button>
                     </div>
                 </div>
             </Panel>
 
             {system.backups.length > 0 && (
-                <Panel flush title="Backup sistem tersimpan">
+                <Panel flush title={t('Saved system backups')}>
                     <div className="overflow-x-auto">
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>File</th>
-                                    <th className={tableStyles.th}>Dibuat</th>
-                                    <th className={tableStyles.th}>Ukuran</th>
-                                    <th className={tableStyles.th}>Status</th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        {t('File')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Created')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Size')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Status')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -233,7 +248,7 @@ export function SystemBackupPanel({ system }: { system: SystemBackups }) {
                                                                 }
                                                             >
                                                                 <Download />{' '}
-                                                                Unduh
+                                                                {t('Download')}
                                                             </a>
                                                         </Button>
                                                     )}
@@ -242,7 +257,12 @@ export function SystemBackupPanel({ system }: { system: SystemBackups }) {
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
-                                                        aria-label={`Hapus ${backup.name}`}
+                                                        aria-label={t(
+                                                            'Delete :name',
+                                                            {
+                                                                name: backup.name,
+                                                            },
+                                                        )}
                                                         onClick={() =>
                                                             setDeleting(backup)
                                                         }
@@ -266,14 +286,19 @@ export function SystemBackupPanel({ system }: { system: SystemBackups }) {
             >
                 <DialogContent className="rounded-2xl">
                     <DialogHeader>
-                        <DialogTitle>Hapus backup sistem?</DialogTitle>
+                        <DialogTitle>{t('Delete system backup?')}</DialogTitle>
                         <DialogDescription>
-                            {deleting?.name} dihapus permanen dari disk server.
+                            {t(
+                                ':name is deleted for good from the server disk.',
+                                {
+                                    name: deleting?.name,
+                                },
+                            )}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
-                            <Button variant="outline">Batal</Button>
+                            <Button variant="outline">{t('Cancel')}</Button>
                         </DialogClose>
                         <Button
                             variant="destructive"
@@ -285,7 +310,7 @@ export function SystemBackupPanel({ system }: { system: SystemBackups }) {
                                 })
                             }
                         >
-                            Hapus
+                            {t('Delete')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -302,6 +327,14 @@ function Command({ children }: { children: string }) {
         </pre>
     );
 }
+
+/** The installer's command that brings the panel back from a system backup. */
+const restoreSystemCommand =
+    'bash setup.sh --restore-system /root/rayxo-system-NAME.tar.gz';
+
+/** The commands that give copied account backups the owner the panel reads. */
+const backupOwnerCommands =
+    'chown root:rayxo /var/lib/rayxo/backups/*.tar.gz\nchmod 640 /var/lib/rayxo/backups/*.tar.gz';
 
 /**
  * How the panel comes back on a new server, and restoring every account
@@ -334,34 +367,28 @@ export function ServerRestorePanel({
 
     return (
         <Panel
-            title="Pindah ke server baru"
-            description="Kalau server ini rusak atau diganti, panel dan isinya bisa dipulihkan di server baru dari backup sistem dan backup akun. Simpan keduanya di luar server ini: unduh secara berkala, atau salin otomatis ke tujuan remote."
+            title={t('Move to a new server')}
+            description={t(
+                'If this server breaks or is replaced, the panel and everything in it can be restored on a new server from the system backup and the account backups. Keep both off this server: download them regularly, or copy them automatically to a remote destination.',
+            )}
         >
             <ol className="grid list-decimal gap-4 pl-5 text-sm">
                 <li className="grid gap-2">
-                    Di server baru (Ubuntu 24.04 yang masih bersih), salin
-                    backup sistem terbaru ke /root, lalu pasang RAYXO dengannya.
-                    Panel kembali dengan akun admin, reseller, paket, dan
-                    pengaturannya; akun hosting, domain, database, dan email
-                    dibuat lagi (masih kosong).
-                    <Command>
-                        {
-                            'bash setup.sh --restore-system /root/rayxo-system-NAMA.tar.gz'
-                        }
-                    </Command>
+                    {t(
+                        'On the new server (a clean Ubuntu 24.04), copy the newest system backup to /root, then install RAYXO with it. The panel comes back with its admin and reseller accounts, packages and settings; hosting accounts, domains, databases and email are created again (still empty).',
+                    )}
+                    <Command>{restoreSystemCommand}</Command>
                     <p className="text-muted-foreground">
-                        Backup sistem ada di tujuan remote? Pasang RAYXO biasa
-                        di server baru, atur tujuan remote yang sama, buka
-                        Telusuri isi remote, pilih folder server lama, lalu
-                        Ambil backup sistemnya. File itu masuk ke
-                        /var/lib/rayxo/backups/system; jalankan perintah di atas
-                        dengan path itu.
+                        {t(
+                            "Is the system backup on the remote destination? Install RAYXO as usual on the new server, set up the same remote destination, click Browse the remote, choose the old server's folder, then Fetch its system backup. The file goes to /var/lib/rayxo/backups/system; run the command above with that path.",
+                        )}
                     </p>
                 </li>
                 {remoteEnabled && (
                     <li className="grid gap-2">
-                        Ambil backup terbaru setiap akun dari tujuan remote
-                        (pengaturannya ikut kembali bersama backup sistem):
+                        {t(
+                            "Fetch the newest backup of every account from the remote destination (the destination's settings come back with the system backup):",
+                        )}
                         <div>
                             <Button
                                 variant="outline"
@@ -379,21 +406,21 @@ export function ServerRestorePanel({
                                 }}
                             >
                                 {fetching ? <Spinner /> : <CloudDownload />}
-                                Ambil backup terbaru dari remote
+                                {t('Fetch the newest backups from the remote')}
                             </Button>
                         </div>
                     </li>
                 )}
                 <li className="grid gap-2">
                     {remoteEnabled
-                        ? 'Backup akun yang tidak ada di remote: salin ke folder backup server baru, lalu jadikan milik root dan grup rayxo:'
-                        : 'Salin backup akun ke folder backup server baru, lalu jadikan milik root dan grup rayxo:'}
-                    <Command>
-                        {
-                            'chown root:rayxo /var/lib/rayxo/backups/*.tar.gz\nchmod 640 /var/lib/rayxo/backups/*.tar.gz'
-                        }
-                    </Command>
-                    lalu daftarkan file-file itu ke panel:
+                        ? t(
+                              "Account backups that are not on the remote: copy them to the new server's backup folder, then make them owned by root and the rayxo group:",
+                          )
+                        : t(
+                              "Copy the account backups to the new server's backup folder, then make them owned by root and the rayxo group:",
+                          )}
+                    <Command>{backupOwnerCommands}</Command>
+                    {t('then register those files with the panel:')}
                     <div>
                         <Button
                             variant="outline"
@@ -411,21 +438,20 @@ export function ServerRestorePanel({
                             }}
                         >
                             {scanning ? <Spinner /> : <FolderSearch />}
-                            Pindai folder backup
+                            {t('Scan the backup folder')}
                         </Button>
                     </div>
                 </li>
                 <li className="grid gap-2">
-                    Masuk ke panel di server baru dengan login admin lama, buka
-                    menu Backup, lalu pulihkan semua akun: tiap akun aktif
-                    mendapat file, email, dan isi database dari backup
-                    terbarunya.
+                    {t(
+                        'Sign in to the panel on the new server with the old admin login, open the Backups menu, then restore every account: each active account gets its files, email and database contents from its newest backup.',
+                    )}
                     <div>
                         <Button
                             variant="outline"
                             onClick={() => setConfirming(true)}
                         >
-                            <RotateCcw /> Pulihkan semua akun
+                            <RotateCcw /> {t('Restore all accounts')}
                         </Button>
                     </div>
                 </li>
@@ -434,22 +460,20 @@ export function ServerRestorePanel({
             <Dialog open={confirming} onOpenChange={setConfirming}>
                 <DialogContent className="rounded-2xl">
                     <DialogHeader>
-                        <DialogTitle>Pulihkan semua akun?</DialogTitle>
+                        <DialogTitle>{t('Restore all accounts?')}</DialogTitle>
                         <DialogDescription>
-                            Tiap akun aktif yang backup-nya ada di server ini
-                            dipulihkan dari backup terbarunya: file dan email di
-                            backup menggantikan versi sekarang, dan isi database
-                            diganti isi backup. Pakai ini setelah pindah ke
-                            server baru, bukan untuk server yang sedang dipakai.
+                            {t(
+                                "Every active account with a backup on this server is restored from its newest backup: files and email in the backup replace the current versions, and database contents are replaced with the backup's. Use this after moving to a new server, not on a server that is in use.",
+                            )}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
-                            <Button variant="outline">Batal</Button>
+                            <Button variant="outline">{t('Cancel')}</Button>
                         </DialogClose>
                         <Button onClick={restore} disabled={processing}>
                             {processing ? <Spinner /> : <Server />}
-                            Pulihkan semua
+                            {t('Restore all')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

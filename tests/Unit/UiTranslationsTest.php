@@ -15,69 +15,29 @@ use Symfony\Component\Process\Process;
 class UiTranslationsTest extends TestCase
 {
     /**
-     * Files whose text is still being moved to the translations, area by
-     * area. A file leaves the list once it is done, and the list ends empty.
-     *
-     * @var list<string>
-     */
-    private const PENDING = [
-        'resources/js/components/dns-template-panel.tsx',
-        'resources/js/components/package-form.tsx',
-        'resources/js/components/package-select.tsx',
-        'resources/js/components/remote-backups.tsx',
-        'resources/js/components/server-backups.tsx',
-        'resources/js/components/system-backups.tsx',
-        'resources/js/pages/admin/accounts/create.tsx',
-        'resources/js/pages/admin/accounts/index.tsx',
-        'resources/js/pages/admin/antivirus/index.tsx',
-        'resources/js/pages/admin/audit-logs/index.tsx',
-        'resources/js/pages/admin/backups/index.tsx',
-        'resources/js/pages/admin/brute-force/index.tsx',
-        'resources/js/pages/admin/dns/index.tsx',
-        'resources/js/pages/admin/dns/show.tsx',
-        'resources/js/pages/admin/firewall/index.tsx',
-        'resources/js/pages/admin/ip-addresses/index.tsx',
-        'resources/js/pages/admin/login-history/index.tsx',
-        'resources/js/pages/admin/mail-queue/index.tsx',
-        'resources/js/pages/admin/packages/create.tsx',
-        'resources/js/pages/admin/packages/edit.tsx',
-        'resources/js/pages/admin/packages/index.tsx',
-        'resources/js/pages/admin/processes/index.tsx',
-        'resources/js/pages/admin/reseller-packages/create.tsx',
-        'resources/js/pages/admin/reseller-packages/edit.tsx',
-        'resources/js/pages/admin/reseller-packages/index.tsx',
-        'resources/js/pages/admin/server-settings/index.tsx',
-        'resources/js/pages/admin/services/index.tsx',
-        'resources/js/pages/admin/statistics/index.tsx',
-        'resources/js/pages/admin/system-files/index.tsx',
-        'resources/js/pages/admin/tasks/index.tsx',
-        'resources/js/pages/admin/transfers/imports.tsx',
-        'resources/js/pages/admin/transfers/index.tsx',
-        'resources/js/pages/reseller/backups/index.tsx',
-        'resources/js/pages/reseller/branding.tsx',
-        'resources/js/pages/reseller/dns-template.tsx',
-    ];
-
-    /**
      * @var array{untranslated: list<array{file: string, line: int, rule: string, text: string}>, indonesian: list<array{file: string, line: int, text: string}>, module_level: list<array{file: string, line: int, text: string}>, keys: list<array{file: string, line: int, key: string}>}|null
      */
     private static ?array $report = null;
 
     public function test_every_text_of_the_ui_goes_through_the_translations()
     {
-        $findings = array_filter(
-            [...self::report()['untranslated'], ...self::report()['indonesian']],
-            fn (array $finding): bool => ! in_array($finding['file'], self::PENDING, true),
-        );
+        $findings = [...self::report()['untranslated'], ...self::report()['indonesian']];
 
+        $this->assertGreaterThan(1000, count(self::report()['keys']));
         $this->assertSame([], self::describe($findings), 'Write this text in English inside t(), tc() or tk(), and its translation in lang/id.json.');
     }
 
-    public function test_files_with_all_their_text_translated_leave_the_pending_list()
+    public function test_the_checker_finds_each_kind_of_text_that_skips_the_translations()
     {
-        $withFindings = array_column([...self::report()['untranslated'], ...self::report()['indonesian']], 'file');
+        $report = self::check('tests/i18n/fixtures');
 
-        $this->assertSame([], array_values(array_diff(self::PENDING, $withFindings)), 'These files are fully translated: remove them from PENDING.');
+        $this->assertSame(
+            ['Every minute', 'Save changes', 'Search a domain', 'Server status', 'Something broke', 'Working'],
+            self::sorted(array_column($report['untranslated'], 'text')),
+        );
+        $this->assertSame(['Akun ini tidak aktif'], array_column($report['indonesian'], 'text'));
+        $this->assertSame(["'Too early'"], array_column($report['module_level'], 'text'));
+        $this->assertSame(['Every hour', 'Idle', 'Saved', 'Too early'], self::sorted(array_column($report['keys'], 'key')));
     }
 
     public function test_text_is_never_translated_before_the_translations_load()
@@ -111,20 +71,35 @@ class UiTranslationsTest extends TestCase
     }
 
     /**
-     * The checker's report, read once for all the tests.
+     * The checker's report on the panel's code, read once for all the tests.
      *
      * @return array{untranslated: list<array{file: string, line: int, rule: string, text: string}>, indonesian: list<array{file: string, line: int, text: string}>, module_level: list<array{file: string, line: int, text: string}>, keys: list<array{file: string, line: int, key: string}>}
      */
     private static function report(): array
     {
-        if (self::$report === null) {
-            $process = new Process(['node', 'tests/i18n/check-ui-text.mjs'], dirname(__DIR__, 2));
-            $process->mustRun();
+        return self::$report ??= self::check('resources/js');
+    }
 
-            self::$report = json_decode($process->getOutput(), true, 512, JSON_THROW_ON_ERROR);
-        }
+    /**
+     * @return array{untranslated: list<array{file: string, line: int, rule: string, text: string}>, indonesian: list<array{file: string, line: int, text: string}>, module_level: list<array{file: string, line: int, text: string}>, keys: list<array{file: string, line: int, key: string}>}
+     */
+    private static function check(string $folder): array
+    {
+        $process = new Process(['node', 'tests/i18n/check-ui-text.mjs', $folder], dirname(__DIR__, 2));
+        $process->mustRun();
 
-        return self::$report;
+        return json_decode($process->getOutput(), true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param  list<string>  $texts
+     * @return list<string>
+     */
+    private static function sorted(array $texts): array
+    {
+        sort($texts);
+
+        return $texts;
     }
 
     /**

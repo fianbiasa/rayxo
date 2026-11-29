@@ -13,6 +13,7 @@ import { Panel } from '@/components/panel';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { t, tc } from '@/lib/i18n';
 import { index, reset as resetZone } from '@/routes/admin/dns';
 import { destroy, store, update } from '@/routes/admin/dns/records';
 import type { AccountStatus } from '@/types';
@@ -76,51 +77,62 @@ export default function AdminDnsZone({
             <div>
                 <Button asChild variant="ghost" size="sm">
                     <Link href={index()}>
-                        <ArrowLeft /> Semua zone
+                        <ArrowLeft /> {t('All zones')}
                     </Link>
                 </Button>
             </div>
 
             <PageHeader
                 title={zone.name}
-                description={`Zone milik akun ${zone.account}. Nameserver: ${nameservers.join(', ')}.`}
+                description={t(
+                    'Zone of the :account account. Nameservers: :nameservers.',
+                    {
+                        account: zone.account,
+                        nameservers: nameservers.join(', '),
+                    },
+                )}
                 actions={
                     <Button
                         size="lg"
                         onClick={() => openDialog({ type: 'create' })}
                         disabled={records.length >= max_records}
                     >
-                        <Plus /> Tambah record
+                        <Plus /> {t('Add record')}
                     </Button>
                 }
             />
 
             {zone.account_status !== 'active' && (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <StatusBadge status={zone.account_status} /> Akun ini tidak
-                    aktif; admin tetap bisa mengubah record selama akun
-                    di-suspend.
+                    <StatusBadge status={zone.account_status} />{' '}
+                    {t(
+                        'This account is not active; administrators can still edit its records while it is suspended.',
+                    )}
                 </p>
             )}
 
             <DnsSyncState sync={sync} />
 
             <Panel
-                title="Record"
-                description={`${records.length} dari ${max_records} record`}
+                title={t('Records')}
+                description={tc(
+                    ':used of :count record|:used of :count records',
+                    max_records,
+                    { used: records.length },
+                )}
                 action={
                     <Button
                         variant="outline"
                         onClick={() => openDialog({ type: 'reset' })}
                     >
-                        <RotateCcw /> Reset
+                        <RotateCcw /> {t('Reset')}
                     </Button>
                 }
                 flush
             >
                 {records.length === 0 ? (
                     <p className="px-6 pt-2 pb-8 text-sm text-muted-foreground">
-                        Zone ini belum punya record.
+                        {t('This zone has no records yet.')}
                     </p>
                 ) : (
                     <DnsRecordsTable
@@ -151,20 +163,22 @@ export default function AdminDnsZone({
                             }
                             title={
                                 action.type === 'edit'
-                                    ? 'Ubah record'
-                                    : 'Tambah record'
+                                    ? t('Edit record')
+                                    : t('Add record')
                             }
-                            description={
-                                <>
-                                    Di zone{' '}
+                            description={t('In the :zone zone of :account.', {
+                                zone: (
                                     <span className="font-mono">
                                         {zone.name}
-                                    </span>{' '}
-                                    milik {zone.account}.
-                                </>
-                            }
+                                    </span>
+                                ),
+                                account: zone.account,
+                            })}
                             suffix={`.${zone.name}`}
-                            nameHelp={`Kosongkan atau isi @ untuk ${zone.name} sendiri.`}
+                            nameHelp={t(
+                                'Leave it empty or enter @ for :zone itself.',
+                                { zone: zone.name },
+                            )}
                             types={types}
                             record={
                                 action.type === 'edit'
@@ -178,9 +192,15 @@ export default function AdminDnsZone({
                         <DnsConfirmForm
                             key={`delete-${action.record.id}`}
                             form={destroy.form(action.record.id)}
-                            title={`Hapus record ${action.record.type} ${action.record.name}?`}
-                            description={`Record ini hilang dari zone ${zone.name}.`}
-                            confirm="Hapus record"
+                            title={t('Delete :type record :name?', {
+                                type: action.record.type,
+                                name: action.record.name,
+                            })}
+                            description={t(
+                                'This record will be removed from the :zone zone.',
+                                { zone: zone.name },
+                            )}
+                            confirm={t('Delete record')}
                             onSuccess={closeDialog}
                         />
                     )}
@@ -188,9 +208,13 @@ export default function AdminDnsZone({
                         <DnsConfirmForm
                             key="reset"
                             form={resetZone.form(zone.id)}
-                            title={`Reset zone ${zone.name}?`}
-                            description="Semua record diganti dengan template dan record subdomain. Record yang ditambahkan sendiri hilang."
-                            confirm="Reset zone"
+                            title={t('Reset the :zone zone?', {
+                                zone: zone.name,
+                            })}
+                            description={t(
+                                'All records will be replaced with the template and the subdomain records. Records added by hand will be removed.',
+                            )}
+                            confirm={t('Reset zone')}
                             onSuccess={closeDialog}
                         />
                     )}

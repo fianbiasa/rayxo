@@ -12,6 +12,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDateTime } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tc, tk } from '@/lib/i18n';
 import { connect, store } from '@/routes/admin/transfers';
 import { index as importsIndex } from '@/routes/admin/transfers/imports';
 
@@ -44,13 +46,13 @@ type Props = {
     permissions: string[];
 };
 
-const statusLabels: Record<string, string> = {
-    queued: 'Antre',
-    backing_up: 'Backup di server asal',
-    downloading: 'Mengunduh',
-    restoring: 'Isinya dipulihkan',
-    completed: 'Selesai',
-    failed: 'Gagal',
+const statusLabels: Record<string, TranslationKey> = {
+    queued: tk('Queued'),
+    backing_up: tk('Backing up on the source server'),
+    downloading: tk('Downloading'),
+    restoring: tk('Restoring the contents'),
+    completed: tk('Completed'),
+    failed: tk('Failed'),
 };
 
 export default function Transfers({ transfers, going }: Props) {
@@ -107,28 +109,34 @@ export default function Transfers({ transfers, going }: Props) {
 
     return (
         <>
-            <Head title="Transfer" />
+            <Head title={t('Transfers')} />
 
             <PageHeader
-                title="Transfer"
-                description="Pindahkan akun hosting dari server RAYXO lain ke server ini."
+                title={t('Transfers')}
+                description={t(
+                    'Move hosting accounts from another RAYXO server to this server.',
+                )}
                 actions={
                     <Button variant="outline" asChild>
                         <Link href={importsIndex()}>
                             <FileArchive />
-                            Dari cPanel atau DirectAdmin
+                            {t('From cPanel or DirectAdmin')}
                         </Link>
                     </Button>
                 }
             />
 
             <Panel
-                title="Hubungkan ke server asal"
-                description="Di panel server asal, buat login key (Settings > Login key) milik admin atau reseller dengan izin: Lihat akun hosting, Buat backup akun hosting, serta Lihat dan unduh backup akun hosting. Server asal membuat backup tiap akun yang dipilih, server ini mengunduhnya lalu membuat akunnya lagi di sini. Akun di server asal tidak diubah; setelah selesai, arahkan DNS domain-domainnya ke server ini."
+                title={t('Connect to the source server')}
+                description={t(
+                    "On the source server's panel, create a login key (Account settings > Login keys) for an admin or reseller, with these permissions: View hosting accounts, Create hosting account backups, and View and download hosting account backups. The source server backs up each chosen account, and this server downloads the backups and creates the accounts again here. The accounts on the source server are not changed; once it is done, point the DNS of their domains to this server.",
+                )}
             >
                 <div className="grid gap-4 sm:max-w-xl">
                     <div className="grid gap-2">
-                        <Label htmlFor="transfer-url">Alamat panel asal</Label>
+                        <Label htmlFor="transfer-url">
+                            {t('Source panel address')}
+                        </Label>
                         <Input
                             id="transfer-url"
                             value={form.source_url}
@@ -138,13 +146,13 @@ export default function Transfers({ transfers, going }: Props) {
                                     source_url: event.target.value,
                                 })
                             }
-                            placeholder="https://server-lama.domain.com:2222"
+                            placeholder="https://old-server.domain.com:2222"
                             autoComplete="off"
                         />
                         <InputError message={errors.source_url} />
                     </div>
                     <div className="grid gap-2">
-                        <Label htmlFor="transfer-key">Login key</Label>
+                        <Label htmlFor="transfer-key">{t('Login key')}</Label>
                         <Input
                             id="transfer-key"
                             type="password"
@@ -167,8 +175,10 @@ export default function Transfers({ transfers, going }: Props) {
                         onChange={(verify_tls) =>
                             setForm({ ...form, verify_tls })
                         }
-                        label="Periksa sertifikat HTTPS panel asal"
-                        hint="Matikan hanya kalau panel asal memakai sertifikat self-signed."
+                        label={t("Verify the source panel's HTTPS certificate")}
+                        hint={t(
+                            'Turn this off only if the source panel uses a self-signed certificate.',
+                        )}
                     />
                     <div>
                         <Button
@@ -180,7 +190,7 @@ export default function Transfers({ transfers, going }: Props) {
                             }
                         >
                             {processing && !source ? <Spinner /> : <PlugZap />}
-                            Hubungkan
+                            {t('Connect')}
                         </Button>
                     </div>
                 </div>
@@ -189,8 +199,18 @@ export default function Transfers({ transfers, going }: Props) {
             {source && (
                 <Panel
                     flush
-                    title={`Akun di server asal (${source.accounts.length})`}
-                    description={`Masuk sebagai ${source.source.username} (${source.source.role === 'admin' ? 'admin' : 'reseller'}). Akun yang username-nya sudah dipakai di server ini tidak bisa dipindahkan. Paket dipilih dengan nama yang sama kalau ada di sini.`}
+                    title={t('Accounts on the source server (:count)', {
+                        count: source.accounts.length,
+                    })}
+                    description={`${
+                        source.source.role === 'admin'
+                            ? t('Signed in as :username (admin).', {
+                                  username: source.source.username,
+                              })
+                            : t('Signed in as :username (reseller).', {
+                                  username: source.source.username,
+                              })
+                    } ${t('Accounts whose username is already taken on this server cannot be moved. A package with the same name is chosen when there is one here.')}`}
                     action={
                         <Button
                             onClick={() =>
@@ -199,7 +219,10 @@ export default function Transfers({ transfers, going }: Props) {
                             disabled={processing || chosen.length === 0}
                         >
                             {processing ? <Spinner /> : <Send />}
-                            Pindahkan {chosen.length} akun
+                            {tc(
+                                'Move :count account|Move :count accounts',
+                                chosen.length,
+                            )}
                         </Button>
                     }
                 >
@@ -213,7 +236,7 @@ export default function Transfers({ transfers, going }: Props) {
                                 <tr>
                                     <th className={tableStyles.th}>
                                         <Checkbox
-                                            aria-label="Pilih semua"
+                                            aria-label={t('Select all')}
                                             checked={
                                                 free.length > 0 &&
                                                 chosen.length === free.length
@@ -230,10 +253,18 @@ export default function Transfers({ transfers, going }: Props) {
                                             }
                                         />
                                     </th>
-                                    <th className={tableStyles.th}>Akun</th>
-                                    <th className={tableStyles.th}>Domain</th>
-                                    <th className={tableStyles.th}>Paket</th>
-                                    <th className={tableStyles.th}>Status</th>
+                                    <th className={tableStyles.th}>
+                                        {t('Account')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Domain')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Package')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Status')}
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y">
@@ -244,7 +275,9 @@ export default function Transfers({ transfers, going }: Props) {
                                     >
                                         <td className={tableStyles.td}>
                                             <Checkbox
-                                                aria-label={`Pilih ${account.username}`}
+                                                aria-label={t('Select :name', {
+                                                    name: account.username,
+                                                })}
                                                 disabled={account.taken}
                                                 checked={chosen.includes(
                                                     account.username,
@@ -271,8 +304,9 @@ export default function Transfers({ transfers, going }: Props) {
                                             </div>
                                             {account.taken && (
                                                 <div className="text-xs text-destructive">
-                                                    Username sudah dipakai di
-                                                    sini
+                                                    {t(
+                                                        'Username already taken here',
+                                                    )}
                                                 </div>
                                             )}
                                         </td>
@@ -280,7 +314,7 @@ export default function Transfers({ transfers, going }: Props) {
                                             {account.domain ?? '–'}
                                         </td>
                                         <td className={tableStyles.td}>
-                                            {account.package ?? 'Tanpa paket'}
+                                            {account.package ?? t('No package')}
                                         </td>
                                         <td className={tableStyles.td}>
                                             <StatusBadge
@@ -297,23 +331,33 @@ export default function Transfers({ transfers, going }: Props) {
 
             <Panel
                 flush
-                title="Riwayat transfer"
-                description="Setelah akun dibuat di sini, domain, database, email, dan file-nya kembali di latar belakang; perkembangannya ada di menu Backup bagian Akun yang dibuat lagi dari backup."
+                title={t('Transfer history')}
+                description={t(
+                    'Once the account is created here, its domains, databases, email and files are restored in the background; follow the progress in the Backups menu, under Accounts recreated from backups.',
+                )}
             >
                 {transfers.length === 0 ? (
                     <div className="flex flex-col items-center gap-2 px-6 pt-4 pb-10 text-center text-sm text-muted-foreground">
                         <ArrowLeftRight className="size-8" />
-                        Belum ada akun yang dipindahkan.
+                        {t('No accounts moved yet.')}
                     </div>
                 ) : (
                     <div className="overflow-x-auto">
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Akun</th>
-                                    <th className={tableStyles.th}>Dari</th>
-                                    <th className={tableStyles.th}>Mulai</th>
-                                    <th className={tableStyles.th}>Status</th>
+                                    <th className={tableStyles.th}>
+                                        {t('Account')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('From')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Started')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Status')}
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y">
@@ -345,7 +389,14 @@ export default function Transfers({ transfers, going }: Props) {
                                                 label={
                                                     statusLabels[
                                                         transfer.status
-                                                    ]
+                                                    ] === undefined
+                                                        ? undefined
+                                                        : t(
+                                                              statusLabels[
+                                                                  transfer
+                                                                      .status
+                                                              ],
+                                                          )
                                                 }
                                             />
                                             {transfer.error && (
@@ -356,12 +407,14 @@ export default function Transfers({ transfers, going }: Props) {
                                             {transfer.skipped.length > 0 && (
                                                 <details className="mt-1 max-w-md text-xs text-muted-foreground">
                                                     <summary className="cursor-pointer">
-                                                        Tidak ikut (
-                                                        {
-                                                            transfer.skipped
-                                                                .length
-                                                        }
-                                                        )
+                                                        {t(
+                                                            'Not included (:count)',
+                                                            {
+                                                                count: transfer
+                                                                    .skipped
+                                                                    .length,
+                                                            },
+                                                        )}
                                                     </summary>
                                                     <ul className="mt-1 grid list-disc gap-1 pl-4">
                                                         {transfer.skipped.map(

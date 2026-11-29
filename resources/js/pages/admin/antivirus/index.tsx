@@ -19,6 +19,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDateTime } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tk } from '@/lib/i18n';
 import {
     deleteMethod as deleteQuarantine,
     restore as restoreQuarantine,
@@ -46,10 +48,10 @@ type QuarantineEntry = {
     source: string;
 };
 
-const sourceLabels: Record<string, string> = {
-    'on-demand': 'Manual',
-    scheduled: 'Terjadwal',
-    'on-access': 'On-access',
+const sourceLabels: Record<string, TranslationKey> = {
+    'on-demand': tk('Manual'),
+    scheduled: tk('Scheduled'),
+    'on-access': tk('On-access'),
 };
 
 export default function Antivirus({
@@ -61,11 +63,13 @@ export default function Antivirus({
 }) {
     return (
         <>
-            <Head title="Antivirus" />
+            <Head title={t('Antivirus')} />
 
             <PageHeader
-                title="Antivirus"
-                description="ClamAV: status dan mode pindai, pindai sesuai permintaan, dan karantina file terinfeksi yang ditemukan pindaian mana pun."
+                title={t('Antivirus')}
+                description={t(
+                    'ClamAV: status and scan modes, on-demand scans, and the quarantine of infected files found by any scan.',
+                )}
             />
 
             <StatusPanel status={status} />
@@ -86,20 +90,25 @@ function StatusPanel({ status }: { status: Status }) {
     return (
         <Panel
             title="ClamAV"
-            description="clamd memuat database signature besar ke memori, jadi mati sampai kamu nyalakan."
+            description={t(
+                'clamd loads a large signature database into memory, so it stays off until you turn it on.',
+            )}
         >
             <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge
                     status={status.enabled ? 'active' : 'neutral'}
-                    label={status.enabled ? 'Aktif' : 'Mati'}
+                    label={status.enabled ? t('Active') : t('Off')}
                 />
                 {status.enabled && !status.running && (
-                    <StatusBadge status="failed" label="clamd tidak berjalan" />
+                    <StatusBadge
+                        status="failed"
+                        label={t('clamd is not running')}
+                    />
                 )}
                 {status.enabled && !status.database && (
                     <StatusBadge
                         status="suspended"
-                        label="Database signature belum siap"
+                        label={t('Signature database not ready yet')}
                     />
                 )}
             </div>
@@ -119,13 +128,13 @@ function StatusPanel({ status }: { status: Status }) {
                         >
                             {processing && <Spinner />}
                             {status.enabled
-                                ? 'Matikan ClamAV'
-                                : 'Nyalakan ClamAV'}
+                                ? t('Turn off ClamAV')
+                                : t('Turn on ClamAV')}
                         </Button>
                         <p className="mt-2 text-xs text-muted-foreground">
-                            Mengaktifkan mengunduh database signature (~300 MB)
-                            dan menjalankan clamd (perlu ~1–2 GB RAM); bisa
-                            makan beberapa menit.
+                            {t(
+                                'Turning it on downloads the signature database (~300 MB) and starts clamd (needs ~1–2 GB of RAM); this can take a few minutes.',
+                            )}
                         </p>
                     </>
                 )}
@@ -134,20 +143,26 @@ function StatusPanel({ status }: { status: Status }) {
             {status.enabled && (
                 <div className="mt-5 space-y-3 border-t pt-5">
                     <SubToggle
-                        label="Scan lampiran email"
-                        description="Pindai lampiran masuk & keluar lewat Rspamd; email berisi virus ditolak."
+                        label={t('Scan email attachments')}
+                        description={t(
+                            'Scans incoming and outgoing attachments through Rspamd; email with a virus is rejected.',
+                        )}
                         field="email"
                         base={base}
                     />
                     <SubToggle
-                        label="Scan terjadwal"
-                        description="Pindai /home tiap hari; file terinfeksi dipindah ke karantina."
+                        label={t('Scheduled scan')}
+                        description={t(
+                            'Scans /home every day; infected files are moved to quarantine.',
+                        )}
                         field="scheduled"
                         base={base}
                     />
                     <SubToggle
-                        label="Scan on-access"
-                        description="Pindai tiap file yang dibuka di /home (clamonacc). Berat untuk server sibuk."
+                        label={t('On-access scan')}
+                        description={t(
+                            'Scans every file opened in /home (clamonacc). Heavy for a busy server.',
+                        )}
                         field="on_access"
                         base={base}
                     />
@@ -191,7 +206,7 @@ function SubToggle({
                         disabled={processing}
                     >
                         {processing && <Spinner />}
-                        {on ? 'Matikan' : 'Nyalakan'}
+                        {on ? t('Turn off') : t('Turn on')}
                     </Button>
                 </div>
             )}
@@ -202,8 +217,10 @@ function SubToggle({
 function ScanPanel() {
     return (
         <Panel
-            title="Scan sekarang"
-            description="Pindai sebuah path di /home. File terinfeksi langsung dipindah ke karantina."
+            title={t('Scan now')}
+            description={t(
+                'Scan a path in /home. Infected files are moved to quarantine right away.',
+            )}
         >
             <Form
                 {...clamavScan.form()}
@@ -213,7 +230,9 @@ function ScanPanel() {
                 {({ processing, errors }) => (
                     <>
                         <div className="space-y-1.5">
-                            <Label htmlFor="scan_path">Path (di /home)</Label>
+                            <Label htmlFor="scan_path">
+                                {t('Path (in /home)')}
+                            </Label>
                             <Input
                                 id="scan_path"
                                 name="path"
@@ -227,7 +246,7 @@ function ScanPanel() {
                             disabled={processing}
                         >
                             {processing && <Spinner />}
-                            Scan
+                            {t('Scan')}
                         </Button>
                         <InputError message={errors.path} />
                     </>
@@ -245,24 +264,34 @@ function QuarantinePanel({ entries }: { entries: QuarantineEntry[] }) {
 
     return (
         <Panel
-            title="Karantina"
-            description="File terinfeksi yang dipindahkan ke karantina oleh pindaian mana pun. Pulihkan ke tempat asal, atau hapus permanen."
+            title={t('Quarantine')}
+            description={t(
+                'Infected files moved to quarantine by any scan. Restore them to where they were, or delete them for good.',
+            )}
         >
             {entries.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                    Tidak ada file di karantina.
+                    {t('No files in quarantine.')}
                 </p>
             ) : (
                 <div className="overflow-x-auto">
                     <table className="w-full text-sm">
                         <thead>
                             <tr className="border-b text-left text-xs text-muted-foreground">
-                                <th className="py-2 pr-4 font-medium">File</th>
-                                <th className="py-2 pr-4 font-medium">Akun</th>
-                                <th className="py-2 pr-4 font-medium">Virus</th>
-                                <th className="py-2 pr-4 font-medium">Waktu</th>
                                 <th className="py-2 pr-4 font-medium">
-                                    Sumber
+                                    {t('File')}
+                                </th>
+                                <th className="py-2 pr-4 font-medium">
+                                    {t('Account')}
+                                </th>
+                                <th className="py-2 pr-4 font-medium">
+                                    {t('Virus')}
+                                </th>
+                                <th className="py-2 pr-4 font-medium">
+                                    {t('Time')}
+                                </th>
+                                <th className="py-2 pr-4 font-medium">
+                                    {t('Source')}
                                 </th>
                                 <th className="py-2" />
                             </tr>
@@ -276,7 +305,7 @@ function QuarantinePanel({ entries }: { entries: QuarantineEntry[] }) {
                                     <td className="py-2 pr-4 font-mono text-xs break-all">
                                         {entry.original_path || (
                                             <span className="text-muted-foreground italic">
-                                                asal tidak diketahui
+                                                {t('origin unknown')}
                                             </span>
                                         )}
                                     </td>
@@ -297,8 +326,14 @@ function QuarantinePanel({ entries }: { entries: QuarantineEntry[] }) {
                                         <StatusBadge
                                             status="neutral"
                                             label={
-                                                sourceLabels[entry.source] ??
-                                                entry.source
+                                                sourceLabels[entry.source] ===
+                                                undefined
+                                                    ? entry.source
+                                                    : t(
+                                                          sourceLabels[
+                                                              entry.source
+                                                          ],
+                                                      )
                                             }
                                         />
                                     </td>
@@ -316,7 +351,7 @@ function QuarantinePanel({ entries }: { entries: QuarantineEntry[] }) {
                                                 }
                                             >
                                                 <RotateCcw className="size-4" />
-                                                Pulihkan
+                                                {t('Restore')}
                                             </Button>
                                             <Button
                                                 variant="outline"
@@ -329,7 +364,7 @@ function QuarantinePanel({ entries }: { entries: QuarantineEntry[] }) {
                                                 }
                                             >
                                                 <Trash2 className="size-4" />
-                                                Hapus
+                                                {t('Delete')}
                                             </Button>
                                         </div>
                                     </td>
@@ -373,43 +408,51 @@ function ConfirmDialog({
                                 <DialogHeader>
                                     <DialogTitle>
                                         {isRestore
-                                            ? 'Pulihkan file ini?'
-                                            : 'Hapus permanen?'}
+                                            ? t('Restore this file?')
+                                            : t('Delete permanently?')}
                                     </DialogTitle>
                                     <DialogDescription>
-                                        {isRestore ? (
-                                            <>
-                                                File ini terdeteksi terinfeksi (
-                                                <span className="font-mono">
-                                                    {action.entry.virus}
-                                                </span>
-                                                ). Memulihkan akan
-                                                mengembalikannya ke{' '}
-                                                <span className="font-mono break-all">
-                                                    {action.entry.original_path}
-                                                </span>
-                                                . Lakukan hanya jika kamu yakin
-                                                ini false positive.
-                                            </>
-                                        ) : (
-                                            <>
-                                                File{' '}
-                                                <span className="font-mono break-all">
-                                                    {action.entry
-                                                        .original_path ||
-                                                        action.entry.id}
-                                                </span>{' '}
-                                                akan dihapus permanen dari
-                                                karantina. Tindakan ini tidak
-                                                bisa dibatalkan.
-                                            </>
-                                        )}
+                                        {isRestore
+                                            ? t(
+                                                  'This file was detected as infected (:virus). Restoring moves it back to :path. Do this only if you are sure it is a false positive.',
+                                                  {
+                                                      virus: (
+                                                          <span className="font-mono">
+                                                              {
+                                                                  action.entry
+                                                                      .virus
+                                                              }
+                                                          </span>
+                                                      ),
+                                                      path: (
+                                                          <span className="font-mono break-all">
+                                                              {
+                                                                  action.entry
+                                                                      .original_path
+                                                              }
+                                                          </span>
+                                                      ),
+                                                  },
+                                              )
+                                            : t(
+                                                  'The file :path will be deleted permanently from quarantine. This cannot be undone.',
+                                                  {
+                                                      path: (
+                                                          <span className="font-mono break-all">
+                                                              {action.entry
+                                                                  .original_path ||
+                                                                  action.entry
+                                                                      .id}
+                                                          </span>
+                                                      ),
+                                                  },
+                                              )}
                                     </DialogDescription>
                                 </DialogHeader>
                                 <DialogFooter>
                                     <DialogClose asChild>
                                         <Button type="button" variant="outline">
-                                            Batal
+                                            {t('Cancel')}
                                         </Button>
                                     </DialogClose>
                                     <Button
@@ -422,7 +465,7 @@ function ConfirmDialog({
                                         disabled={processing}
                                     >
                                         {processing && <Spinner />}
-                                        {isRestore ? 'Pulihkan' : 'Hapus'}
+                                        {isRestore ? t('Restore') : t('Delete')}
                                     </Button>
                                 </DialogFooter>
                             </>

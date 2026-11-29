@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { StatusBadge } from '@/components/status-badge';
 import { Spinner } from '@/components/ui/spinner';
 import type { Branding } from '@/lib/branding';
+import { t } from '@/lib/i18n';
 import { update } from '@/routes/reseller/branding';
 import { update as updateLoginDomain } from '@/routes/reseller/branding/login-domain';
 import { update as updateNameservers } from '@/routes/reseller/branding/nameservers';
@@ -44,16 +45,20 @@ export default function ResellerBranding({
 
     return (
         <>
-            <Head title="Branding" />
+            <Head title={t('Branding')} />
 
             <PageHeader
-                title="Branding"
-                description="Nama, warna, dan logo Anda menggantikan RAYXO di panel untuk Anda dan semua akun Anda."
+                title={t('Branding')}
+                description={t(
+                    'Your name, color and logo replace RAYXO in the panel, for you and all your accounts.',
+                )}
             />
 
             <Panel
-                title="Tampilan"
-                description="Kosongkan nama dan warna untuk memakai tampilan RAYXO."
+                title={t('Appearance')}
+                description={t(
+                    'Leave the name and color empty to use the RAYXO look.',
+                )}
             >
                 <Form
                     {...update.form()}
@@ -64,24 +69,26 @@ export default function ResellerBranding({
                     {({ processing, errors }) => (
                         <>
                             <div className="grid gap-2">
-                                <Label htmlFor="brand_name">Nama</Label>
+                                <Label htmlFor="brand_name">{t('Name')}</Label>
                                 <Input
                                     id="brand_name"
                                     name="brand_name"
                                     maxLength={40}
                                     autoComplete="off"
                                     defaultValue={branding.name ?? ''}
-                                    placeholder="mis. Webku Hosting"
+                                    placeholder={t('e.g. MyWeb Hosting')}
                                 />
                                 <InputError message={errors.brand_name} />
                             </div>
 
                             <div className="grid gap-2">
-                                <Label htmlFor="brand_color">Warna</Label>
+                                <Label htmlFor="brand_color">
+                                    {t('Color')}
+                                </Label>
                                 <div className="flex items-center gap-3">
                                     <input
                                         type="color"
-                                        aria-label="Pilih warna"
+                                        aria-label={t('Pick a color')}
                                         value={color || defaultColor}
                                         onChange={(event) =>
                                             setColor(event.target.value)
@@ -106,24 +113,25 @@ export default function ResellerBranding({
                                             size="sm"
                                             onClick={() => setColor('')}
                                         >
-                                            Warna RAYXO
+                                            {t('RAYXO color')}
                                         </Button>
                                     )}
                                 </div>
                                 <p className="text-xs text-muted-foreground">
-                                    Dipakai untuk tombol, tautan, dan menu yang
-                                    aktif.
+                                    {t(
+                                        'Used for buttons, links and the active menu item.',
+                                    )}
                                 </p>
                                 <InputError message={errors.brand_color} />
                             </div>
 
                             <div className="grid gap-2">
-                                <Label htmlFor="logo">Logo</Label>
+                                <Label htmlFor="logo">{t('Logo')}</Label>
                                 {branding.logo_url && (
                                     <div className="flex items-center gap-4">
                                         <img
                                             src={branding.logo_url}
-                                            alt="Logo sekarang"
+                                            alt={t('Current logo')}
                                             className="size-14 rounded-xl border bg-card object-contain p-1"
                                         />
                                         <div className="flex items-center gap-2">
@@ -140,7 +148,7 @@ export default function ResellerBranding({
                                                 htmlFor="remove_logo"
                                                 className="font-normal"
                                             >
-                                                Hapus logo
+                                                {t('Remove logo')}
                                             </Label>
                                             <input
                                                 type="hidden"
@@ -157,9 +165,9 @@ export default function ResellerBranding({
                                     accept="image/png,image/jpeg,image/webp"
                                 />
                                 <p className="text-xs text-muted-foreground">
-                                    PNG, JPEG, atau WebP, paling besar 512 KB
-                                    dan 2000 × 2000 piksel. Logo persegi tampil
-                                    paling rapi.
+                                    {t(
+                                        'PNG, JPEG or WebP, at most 512 KB and 2000 × 2000 pixels. A square logo looks best.',
+                                    )}
                                 </p>
                                 <InputError message={errors.logo} />
                             </div>
@@ -167,7 +175,7 @@ export default function ResellerBranding({
                             <div>
                                 <Button type="submit" disabled={processing}>
                                     {processing ? <Spinner /> : <Check />}
-                                    Simpan tampilan
+                                    {t('Save appearance')}
                                 </Button>
                             </div>
                         </>
@@ -176,8 +184,10 @@ export default function ResellerBranding({
             </Panel>
 
             <Panel
-                title="Domain login"
-                description="Anda dan pelanggan Anda bisa masuk ke panel lewat domain Anda sendiri, misalnya panel.domainanda.com, dengan sertifikat Let's Encrypt."
+                title={t('Login domain')}
+                description={t(
+                    "You and your customers can sign in to the panel at your own domain, such as panel.yourdomain.com, with a Let's Encrypt certificate.",
+                )}
             >
                 <div className="grid max-w-2xl gap-5">
                     {loginDomain && (
@@ -201,10 +211,10 @@ export default function ResellerBranding({
                                     }
                                     label={
                                         loginDomain.status === 'active'
-                                            ? 'Aktif'
+                                            ? t('Active')
                                             : loginDomain.status === 'failed'
-                                              ? 'Gagal'
-                                              : 'Disiapkan'
+                                              ? t('Failed')
+                                              : t('Setting up')
                                     }
                                 />
                             </div>
@@ -223,22 +233,26 @@ export default function ResellerBranding({
                         {({ processing, errors }) => (
                             <>
                                 <div className="grid gap-2">
-                                    <Label htmlFor="login_domain">Domain</Label>
+                                    <Label htmlFor="login_domain">
+                                        {t('Domain')}
+                                    </Label>
                                     <Input
                                         id="login_domain"
                                         name="login_domain"
                                         autoComplete="off"
                                         defaultValue={loginDomain?.domain ?? ''}
-                                        placeholder="panel.domainanda.com"
+                                        placeholder="panel.yourdomain.com"
                                         className="font-mono"
                                     />
                                     <p className="text-xs text-muted-foreground">
-                                        Arahkan record A domain ini ke{' '}
-                                        {serverIp ?? 'alamat server'} dulu,
-                                        tanpa proxy seperti Cloudflare, lalu
-                                        simpan. Passkey yang dibuat di alamat
-                                        panel lain tidak berlaku di domain ini;
-                                        kata sandi dan 2FA tetap berlaku.
+                                        {t(
+                                            "Point this domain's A record to :address first, without a proxy such as Cloudflare, then save. Passkeys created at another panel address don't work on this domain; passwords and 2FA still do.",
+                                            {
+                                                address:
+                                                    serverIp ??
+                                                    t("the server's address"),
+                                            },
+                                        )}
                                     </p>
                                     <InputError message={errors.login_domain} />
                                 </div>
@@ -246,8 +260,8 @@ export default function ResellerBranding({
                                     <Button type="submit" disabled={processing}>
                                         {processing ? <Spinner /> : <Check />}
                                         {loginDomain?.status === 'failed'
-                                            ? 'Coba lagi'
-                                            : 'Simpan domain'}
+                                            ? t('Try again')
+                                            : t('Save domain')}
                                     </Button>
                                 </div>
                             </>
@@ -265,7 +279,7 @@ export default function ResellerBranding({
                                     variant="outline"
                                     disabled={processing}
                                 >
-                                    <Trash2 /> Berhenti memakai domain ini
+                                    <Trash2 /> {t('Stop using this domain')}
                                 </Button>
                             )}
                         </Form>
@@ -274,8 +288,11 @@ export default function ResellerBranding({
             </Panel>
 
             <Panel
-                title="Nameserver"
-                description={`Nameserver yang tercantum di zone DNS semua akun Anda. Kosongkan untuk memakai nameserver panel: ${panelNameservers.join(', ')}.`}
+                title={t('Nameservers')}
+                description={t(
+                    "The nameservers listed in the DNS zones of all your accounts. Leave them empty to use the panel's nameservers: :nameservers.",
+                    { nameservers: panelNameservers.join(', ') },
+                )}
             >
                 <Form
                     {...updateNameservers.form()}
@@ -286,41 +303,48 @@ export default function ResellerBranding({
                         <>
                             <div className="grid gap-5 md:grid-cols-2">
                                 <div className="grid gap-2">
-                                    <Label htmlFor="ns1">Nameserver 1</Label>
+                                    <Label htmlFor="ns1">
+                                        {t('Nameserver 1')}
+                                    </Label>
                                     <Input
                                         id="ns1"
                                         name="ns1"
                                         autoComplete="off"
                                         defaultValue={nameservers[0] ?? ''}
-                                        placeholder="ns1.domainanda.com"
+                                        placeholder="ns1.yourdomain.com"
                                         className="font-mono"
                                     />
                                     <InputError message={errors.ns1} />
                                 </div>
                                 <div className="grid gap-2">
-                                    <Label htmlFor="ns2">Nameserver 2</Label>
+                                    <Label htmlFor="ns2">
+                                        {t('Nameserver 2')}
+                                    </Label>
                                     <Input
                                         id="ns2"
                                         name="ns2"
                                         autoComplete="off"
                                         defaultValue={nameservers[1] ?? ''}
-                                        placeholder="ns2.domainanda.com"
+                                        placeholder="ns2.yourdomain.com"
                                         className="font-mono"
                                     />
                                     <InputError message={errors.ns2} />
                                 </div>
                             </div>
                             <p className="text-sm text-muted-foreground">
-                                Daftarkan nama-nama ini sebagai nameserver (glue
-                                record) di registrar domain Anda
-                                {serverIp ? `, dengan alamat ${serverIp}` : ''},
-                                supaya domain pelanggan yang memakainya bisa
-                                ditemukan.
+                                {serverIp
+                                    ? t(
+                                          'Register these names as nameservers (glue records) at your domain registrar, with the address :address, so that customer domains using them can be found.',
+                                          { address: serverIp },
+                                      )
+                                    : t(
+                                          'Register these names as nameservers (glue records) at your domain registrar, so that customer domains using them can be found.',
+                                      )}
                             </p>
                             <div>
                                 <Button type="submit" disabled={processing}>
                                     {processing ? <Spinner /> : <Check />}
-                                    Simpan nameserver
+                                    {t('Save nameservers')}
                                 </Button>
                             </div>
                         </>

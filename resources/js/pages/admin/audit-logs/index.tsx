@@ -4,6 +4,7 @@ import { PageHeader } from '@/components/page-header';
 import { Pagination } from '@/components/pagination';
 import { Panel, tableStyles } from '@/components/panel';
 import { auditActionLabel, formatDateTime } from '@/lib/format';
+import { t, tc } from '@/lib/i18n';
 import type { Paginated } from '@/types';
 
 type AuditLogRow = {
@@ -25,21 +26,27 @@ export default function AuditLogsIndex({
 }) {
     return (
         <>
-            <Head title="Audit Log" />
+            <Head title={t('Audit Log')} />
 
             <PageHeader
-                title="Audit Log"
-                description="Siapa melakukan apa, kapan, dan dari mana. Catatan tidak bisa diubah."
+                title={t('Audit Log')}
+                description={t(
+                    "Who did what, when and from where. Entries can't be changed.",
+                )}
             />
 
-            <Panel flush title="Catatan" description={`${logs.total} catatan`}>
+            <Panel
+                flush
+                title={t('Entries')}
+                description={tc(':count entry|:count entries', logs.total)}
+            >
                 {logs.data.length === 0 ? (
                     <div className="flex flex-col items-center gap-3 px-6 pt-4 pb-10 text-center">
                         <span className="flex size-14 items-center justify-center rounded-full bg-accent text-accent-foreground">
                             <ScrollText className="size-6" />
                         </span>
                         <p className="text-sm text-muted-foreground">
-                            Belum ada catatan.
+                            {t('No entries yet.')}
                         </p>
                     </div>
                 ) : (
@@ -47,14 +54,24 @@ export default function AuditLogsIndex({
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Waktu</th>
-                                    <th className={tableStyles.th}>Aksi</th>
-                                    <th className={tableStyles.th}>Oleh</th>
-                                    <th className={tableStyles.th}>Objek</th>
                                     <th className={tableStyles.th}>
-                                        Alamat IP
+                                        {t('Time')}
                                     </th>
-                                    <th className={tableStyles.th}>Detail</th>
+                                    <th className={tableStyles.th}>
+                                        {t('Action')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('By')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Target')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('IP address')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Details')}
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y">
@@ -80,8 +97,12 @@ export default function AuditLogsIndex({
                                             {log.actor ?? '—'}
                                             {log.impersonator && (
                                                 <p className="text-xs text-muted-foreground">
-                                                    oleh {log.impersonator}{' '}
-                                                    (masuk sebagai)
+                                                    {t(
+                                                        'by :name (via sign in as)',
+                                                        {
+                                                            name: log.impersonator,
+                                                        },
+                                                    )}
                                                 </p>
                                             )}
                                         </td>

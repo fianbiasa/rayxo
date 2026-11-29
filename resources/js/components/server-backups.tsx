@@ -42,6 +42,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { formatBytes, formatDateTime } from '@/lib/format';
+import { t, tc } from '@/lib/i18n';
 import { backupRoutes } from '@/lib/scoped-routes';
 import type { AccountScope } from '@/lib/scoped-routes';
 import type { Paginated } from '@/types';
@@ -100,9 +101,10 @@ export type ServerBackupsProps = {
 /** What a backup holds, in a few words. */
 function contents(backup: ServerBackup): string {
     const parts = [
-        backup.files && 'file',
-        backup.email && 'email',
-        backup.databases > 0 && `${backup.databases} database`,
+        backup.files && t('files'),
+        backup.email && t('email'),
+        backup.databases > 0 &&
+            tc(':count database|:count databases', backup.databases),
     ].filter(Boolean);
 
     return parts.length > 0 ? parts.join(', ') : '–';
@@ -140,18 +142,23 @@ export function BackupNowPanel({
 
     return (
         <Panel
-            title="Backup satu akun sekarang"
-            description={`Backup lengkap (file, database, email) di luar jadwal, disimpan di disk server. Tiap akun menyimpan ${manualKeep} backup manual terbaru; yang lebih lama dihapus otomatis saat backup baru selesai.`}
+            title={t('Back up one account now')}
+            description={tc(
+                'A full backup (files, databases, email) outside the schedule, kept on the server disk. Each account keeps its newest :count manual backup; older ones are deleted automatically when a new backup is done.|A full backup (files, databases, email) outside the schedule, kept on the server disk. Each account keeps its newest :count manual backups; older ones are deleted automatically when a new backup is done.',
+                manualKeep,
+            )}
         >
             <div className="grid gap-2 sm:max-w-md">
-                <Label htmlFor="backup-now-username">Username akun</Label>
+                <Label htmlFor="backup-now-username">
+                    {t('Account username')}
+                </Label>
                 <div className="flex gap-2">
                     <Input
                         id="backup-now-username"
                         list="backup-now-accounts"
                         value={username}
                         onChange={(event) => setUsername(event.target.value)}
-                        placeholder="Ketik username"
+                        placeholder={t('Type a username')}
                         autoComplete="off"
                         maxLength={32}
                     />
@@ -165,7 +172,7 @@ export function BackupNowPanel({
                         disabled={processing || username.trim() === ''}
                     >
                         {processing ? <Spinner /> : <Archive />}
-                        Backup
+                        {t('Back up')}
                     </Button>
                 </div>
                 <InputError message={error} />
@@ -187,17 +194,19 @@ export function AccountRestoresPanel({
     return (
         <Panel
             flush
-            title="Akun yang dibuat lagi dari backup"
-            description="Seminggu terakhir. Akun dibuat lebih dulu, lalu domain, database, email, dan file-nya kembali."
+            title={t('Accounts recreated from backups')}
+            description={t(
+                'The last week. The account is created first, then its domains, databases, email and files come back.',
+            )}
         >
             <div className="overflow-x-auto">
                 <table className={tableStyles.table}>
                     <thead className={tableStyles.head}>
                         <tr>
-                            <th className={tableStyles.th}>Akun</th>
-                            <th className={tableStyles.th}>Mulai</th>
-                            <th className={tableStyles.th}>Status</th>
-                            <th className={tableStyles.th}>Catatan</th>
+                            <th className={tableStyles.th}>{t('Account')}</th>
+                            <th className={tableStyles.th}>{t('Started')}</th>
+                            <th className={tableStyles.th}>{t('Status')}</th>
+                            <th className={tableStyles.th}>{t('Notes')}</th>
                         </tr>
                     </thead>
                     <tbody className="divide-y">
@@ -228,7 +237,10 @@ export function AccountRestoresPanel({
                                         <ul className="grid gap-0.5">
                                             {restore.skipped.map((item) => (
                                                 <li key={item}>
-                                                    Tidak kembali: {item}
+                                                    {t(
+                                                        'Not brought back: :item',
+                                                        { item },
+                                                    )}
                                                 </li>
                                             ))}
                                         </ul>
@@ -272,8 +284,10 @@ export function ServerBackupsPanel({
         <>
             <Panel
                 flush
-                title="Backup tersimpan"
-                description="Unduh untuk menyimpannya di luar server. Pulihkan mengembalikan isi backup ke akunnya; untuk akun yang sudah dihapus, Pulihkan membuat akunnya lagi."
+                title={t('Saved backups')}
+                description={t(
+                    "Download a backup to keep it off the server. Restore puts a backup's contents back into its account; for an account that was deleted, Restore creates the account again.",
+                )}
                 action={
                     <Form
                         {...routes.index.form()}
@@ -286,14 +300,14 @@ export function ServerBackupsPanel({
                                 type="search"
                                 name="search"
                                 defaultValue={filters.search}
-                                placeholder="Cari username"
-                                aria-label="Cari backup"
+                                placeholder={t('Search by username')}
+                                aria-label={t('Search backups')}
                                 maxLength={100}
                                 className="h-10 pl-10"
                             />
                         </div>
                         <Button type="submit" variant="outline">
-                            Cari
+                            {t('Search')}
                         </Button>
                     </Form>
                 }
@@ -302,21 +316,35 @@ export function ServerBackupsPanel({
                     <div className="flex flex-col items-center gap-2 px-6 pt-4 pb-10 text-center text-sm text-muted-foreground">
                         <Archive className="size-8" />
                         {filters.search
-                            ? `Tidak ada backup akun yang cocok dengan "${filters.search}".`
-                            : 'Belum ada backup.'}
+                            ? t('No account backup matches ":search".', {
+                                  search: filters.search,
+                              })
+                            : t('No backups yet.')}
                     </div>
                 ) : (
                     <div className="overflow-x-auto">
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Akun</th>
-                                    <th className={tableStyles.th}>Dibuat</th>
-                                    <th className={tableStyles.th}>Isi</th>
-                                    <th className={tableStyles.th}>Ukuran</th>
-                                    <th className={tableStyles.th}>Status</th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        {t('Account')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Created')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Contents')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Size')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Status')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -332,10 +360,10 @@ export function ServerBackupsPanel({
                                             </div>
                                             <div className="text-xs text-muted-foreground">
                                                 {!backup.account_exists
-                                                    ? 'Akun sudah dihapus'
+                                                    ? t('Account was deleted')
                                                     : backup.automatic
-                                                      ? 'Otomatis'
-                                                      : 'Manual'}
+                                                      ? t('Automatic')
+                                                      : t('Manual')}
                                             </div>
                                         </td>
                                         <td
@@ -368,8 +396,10 @@ export function ServerBackupsPanel({
                                             )}
                                             {backup.skipped > 0 && (
                                                 <p className="mt-1 max-w-xs text-xs text-muted-foreground">
-                                                    {backup.skipped} file tidak
-                                                    terbaca dan dilewati.
+                                                    {tc(
+                                                        ':count file could not be read and was skipped.|:count files could not be read and were skipped.',
+                                                        backup.skipped,
+                                                    )}
                                                 </p>
                                             )}
                                             <RemoteCopyNote copy={backup} />
@@ -406,7 +436,9 @@ export function ServerBackupsPanel({
                                                                     }
                                                                 >
                                                                     <Download />{' '}
-                                                                    Unduh
+                                                                    {t(
+                                                                        'Download',
+                                                                    )}
                                                                 </a>
                                                             </Button>
                                                             <Button
@@ -423,7 +455,7 @@ export function ServerBackupsPanel({
                                                                 ) : (
                                                                     <UserPlus />
                                                                 )}{' '}
-                                                                Pulihkan
+                                                                {t('Restore')}
                                                             </Button>
                                                         </>
                                                     )}
@@ -433,7 +465,12 @@ export function ServerBackupsPanel({
                                                         <Button
                                                             variant="ghost"
                                                             size="sm"
-                                                            aria-label={`Hapus ${backup.name}`}
+                                                            aria-label={t(
+                                                                'Delete :name',
+                                                                {
+                                                                    name: backup.name,
+                                                                },
+                                                            )}
                                                             onClick={() =>
                                                                 setDeleting(
                                                                     backup,
@@ -464,10 +501,14 @@ export function ServerBackupsPanel({
                     onClose={() => setRestoring(null)}
                 >
                     <p className="rounded-xl border bg-muted/40 px-4 py-3 text-sm">
-                        Dipulihkan ke akun{' '}
-                        <strong>{restoring?.username}</strong>. Restore berjalan
-                        di worker backup; kalau ada backup yang sedang berjalan,
-                        restore menunggu giliran.
+                        {t(
+                            'Restored into the account :username. The restore runs in the backup worker; if a backup is running, the restore waits its turn.',
+                            {
+                                username: (
+                                    <strong>{restoring?.username}</strong>
+                                ),
+                            },
+                        )}
                     </p>
                 </BackupRestoreDialog>
             ) : (
@@ -485,14 +526,19 @@ export function ServerBackupsPanel({
             >
                 <DialogContent className="rounded-2xl">
                     <DialogHeader>
-                        <DialogTitle>Hapus backup?</DialogTitle>
+                        <DialogTitle>{t('Delete backup?')}</DialogTitle>
                         <DialogDescription>
-                            {deleting?.name} dihapus permanen dari disk server.
+                            {t(
+                                ':name is deleted for good from the server disk.',
+                                {
+                                    name: deleting?.name,
+                                },
+                            )}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
-                            <Button variant="outline">Batal</Button>
+                            <Button variant="outline">{t('Cancel')}</Button>
                         </DialogClose>
                         <Button
                             variant="destructive"
@@ -504,7 +550,7 @@ export function ServerBackupsPanel({
                                 })
                             }
                         >
-                            Hapus
+                            {t('Delete')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -572,7 +618,11 @@ function RestoreAccountDialog({
         <Dialog open onOpenChange={(open) => !open && onClose()}>
             <DialogContent className="rounded-2xl sm:max-w-lg">
                 <DialogHeader>
-                    <DialogTitle>Buat lagi akun {backup.username}</DialogTitle>
+                    <DialogTitle>
+                        {t('Recreate account :username', {
+                            username: backup.username,
+                        })}
+                    </DialogTitle>
                     <DialogDescription className="font-mono text-xs">
                         {backup.name}
                     </DialogDescription>
@@ -591,24 +641,27 @@ function RestoreAccountDialog({
                 ) : (
                     <div className="grid gap-4">
                         <p className="rounded-xl border bg-muted/40 px-4 py-3 text-sm">
-                            Akun ini sudah dihapus. Akun dibuat lagi dengan
-                            username yang sama untuk{' '}
-                            <strong>{account.owner}</strong>, lalu domain (
-                            {account.domains.length}), database (
-                            {'databases' in inspected
-                                ? inspected.databases.length
-                                : 0}
-                            ), akun email (
-                            {'mailboxes' in inspected
-                                ? inspected.mailboxes.length
-                                : 0}
-                            ), forwarder, cron job, file, dan isi email kembali.
-                            Akun FTP, SSH key, redirect, dan record DNS buatan
-                            sendiri perlu diatur lagi.
+                            {t(
+                                'This account was deleted. It is created again with the same username under :owner, then its domains (:domains), databases (:databases), email accounts (:mailboxes), forwarders, cron jobs, files and email contents come back. FTP accounts, SSH keys, redirects and custom DNS records have to be set up again.',
+                                {
+                                    owner: <strong>{account.owner}</strong>,
+                                    domains: account.domains.length,
+                                    databases:
+                                        'databases' in inspected
+                                            ? inspected.databases.length
+                                            : 0,
+                                    mailboxes:
+                                        'mailboxes' in inspected
+                                            ? inspected.mailboxes.length
+                                            : 0,
+                                },
+                            )}
                         </p>
 
                         <div className="grid gap-2">
-                            <Label htmlFor="restore-account-email">Email</Label>
+                            <Label htmlFor="restore-account-email">
+                                {t('Email')}
+                            </Label>
                             <Input
                                 id="restore-account-email"
                                 type="email"
@@ -626,7 +679,7 @@ function RestoreAccountDialog({
 
                         <div className="grid gap-2">
                             <Label htmlFor="restore-account-password">
-                                Password panel
+                                {t('Panel password')}
                             </Label>
                             <GeneratedPasswordInput
                                 id="restore-account-password"
@@ -637,8 +690,10 @@ function RestoreAccountDialog({
                                 required={!account.has_password}
                                 placeholder={
                                     account.has_password
-                                        ? 'Kosongkan untuk memakai password lama'
-                                        : 'Password baru'
+                                        ? t(
+                                              'Leave empty to keep the old password',
+                                          )
+                                        : t('New panel password')
                                 }
                                 invalid={!!errors.password}
                             />
@@ -647,7 +702,7 @@ function RestoreAccountDialog({
 
                         <div className="grid gap-2">
                             <Label htmlFor="restore-account-package">
-                                Paket
+                                {t('Package')}
                             </Label>
                             <Select
                                 value={form.package}
@@ -660,7 +715,7 @@ function RestoreAccountDialog({
                                 </SelectTrigger>
                                 <SelectContent className="rounded-xl">
                                     <SelectItem value="none">
-                                        Tanpa paket
+                                        {t('No package')}
                                     </SelectItem>
                                     {account.packages.map((item) => (
                                         <SelectItem
@@ -673,10 +728,14 @@ function RestoreAccountDialog({
                                 </SelectContent>
                             </Select>
                             <p className="text-xs text-muted-foreground">
-                                Pastikan paketnya cukup untuk isi backup
-                                {backup.size !== null &&
-                                    ` (${formatBytes(backup.size)} terkompres)`}
-                                ; yang melewati batas paket tidak ikut kembali.
+                                {backup.size !== null
+                                    ? t(
+                                          'Make sure the package is big enough for the backup (:size compressed); anything over the package limits does not come back.',
+                                          { size: formatBytes(backup.size) },
+                                      )
+                                    : t(
+                                          'Make sure the package is big enough for the backup; anything over the package limits does not come back.',
+                                      )}
                             </p>
                             <InputError
                                 message={errors.package_id ?? errors.domain}
@@ -689,11 +748,11 @@ function RestoreAccountDialog({
 
                 <DialogFooter className="gap-2">
                     <DialogClose asChild>
-                        <Button variant="outline">Batal</Button>
+                        <Button variant="outline">{t('Cancel')}</Button>
                     </DialogClose>
                     <Button onClick={submit} disabled={!account || processing}>
                         {processing ? <Spinner /> : <UserPlus />}
-                        Buat akun lagi
+                        {t('Recreate account')}
                     </Button>
                 </DialogFooter>
             </DialogContent>

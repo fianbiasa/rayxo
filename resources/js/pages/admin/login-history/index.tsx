@@ -15,6 +15,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { formatDateTime, formatRelative } from '@/lib/format';
+import { t, tc, tk } from '@/lib/i18n';
 import type { AccountScope } from '@/lib/scoped-routes';
 import { index as adminLoginHistory } from '@/routes/admin/login-history';
 import { index as resellerLoginHistory } from '@/routes/reseller/login-history';
@@ -34,8 +35,8 @@ type LoginRow = {
 };
 
 const resultOptions = [
-    { value: 'succeeded', label: 'Berhasil' },
-    { value: 'failed', label: 'Gagal' },
+    { value: 'succeeded', label: tk('Succeeded') },
+    { value: 'failed', label: tk('Failed') },
 ];
 
 /**
@@ -57,21 +58,25 @@ export default function LoginHistoryIndex({
 
     return (
         <>
-            <Head title="Riwayat Login" />
+            <Head title={t('Login History')} />
 
             <PageHeader
-                title="Riwayat Login"
+                title={t('Login History')}
                 description={
                     scope === 'admin'
-                        ? 'Login ke panel dari semua akun, termasuk yang gagal dan percobaan dengan nama yang tidak terdaftar.'
-                        : 'Login ke panel dari akun-akun Anda, termasuk yang gagal.'
+                        ? t(
+                              "Logins to the panel from every account, including failed ones and attempts with names that aren't registered.",
+                          )
+                        : t(
+                              'Logins to the panel from your accounts, including failed ones.',
+                          )
                 }
             />
 
             <Panel
                 flush
-                title="Login"
-                description={`${logins.total} catatan`}
+                title={t('Logins')}
+                description={tc(':count entry|:count entries', logins.total)}
                 action={
                     <Form
                         {...route.form()}
@@ -83,19 +88,21 @@ export default function LoginHistoryIndex({
                         )}
                         <Select value={result} onValueChange={setResult}>
                             <SelectTrigger
-                                aria-label="Filter hasil"
+                                aria-label={t('Filter by result')}
                                 className="h-10 w-36 rounded-xl bg-card"
                             >
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent className="rounded-xl">
-                                <SelectItem value="all">Semua hasil</SelectItem>
+                                <SelectItem value="all">
+                                    {t('All results')}
+                                </SelectItem>
                                 {resultOptions.map((option) => (
                                     <SelectItem
                                         key={option.value}
                                         value={option.value}
                                     >
-                                        {option.label}
+                                        {t(option.label)}
                                     </SelectItem>
                                 ))}
                             </SelectContent>
@@ -106,14 +113,16 @@ export default function LoginHistoryIndex({
                                 type="search"
                                 name="search"
                                 defaultValue={filters.search}
-                                placeholder="Cari username atau alamat IP"
-                                aria-label="Cari login"
+                                placeholder={t(
+                                    'Search by username or IP address',
+                                )}
+                                aria-label={t('Search logins')}
                                 maxLength={100}
                                 className="h-10 pl-10"
                             />
                         </div>
                         <Button type="submit" variant="outline">
-                            Cari
+                            {t('Search')}
                         </Button>
                     </Form>
                 }
@@ -125,8 +134,8 @@ export default function LoginHistoryIndex({
                         </span>
                         <p className="text-sm text-muted-foreground">
                             {isFiltered
-                                ? 'Tidak ada login yang cocok dengan filter ini.'
-                                : 'Belum ada login yang tercatat.'}
+                                ? t('No logins match this filter.')
+                                : t('No logins recorded yet.')}
                         </p>
                     </div>
                 ) : (
@@ -134,14 +143,20 @@ export default function LoginHistoryIndex({
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Waktu</th>
-                                    <th className={tableStyles.th}>Akun</th>
-                                    <th className={tableStyles.th}>Hasil</th>
                                     <th className={tableStyles.th}>
-                                        Perangkat
+                                        {t('Time')}
                                     </th>
                                     <th className={tableStyles.th}>
-                                        Alamat IP
+                                        {t('Account')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Result')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Device')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('IP address')}
                                     </th>
                                 </tr>
                             </thead>
@@ -170,12 +185,12 @@ export default function LoginHistoryIndex({
                                                         {login.attempted}
                                                     </span>
                                                     <p className="text-xs text-muted-foreground">
-                                                        tidak terdaftar
+                                                        {t('not registered')}
                                                     </p>
                                                 </>
                                             ) : (
                                                 <span className="text-muted-foreground">
-                                                    Akun sudah dihapus
+                                                    {t('Account was deleted')}
                                                 </span>
                                             )}
                                         </td>
@@ -188,8 +203,8 @@ export default function LoginHistoryIndex({
                                                 }
                                                 label={
                                                     login.succeeded
-                                                        ? 'Berhasil'
-                                                        : 'Gagal'
+                                                        ? t('Succeeded')
+                                                        : t('Failed')
                                                 }
                                             />
                                         </td>

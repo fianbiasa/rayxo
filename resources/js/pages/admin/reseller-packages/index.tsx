@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Spinner } from '@/components/ui/spinner';
 import { formatMegabytes } from '@/lib/format';
+import { t, tc } from '@/lib/i18n';
 import { create, destroy, edit } from '@/routes/admin/reseller-packages';
 import type { ResellerPackage } from '@/types';
 
@@ -30,19 +31,27 @@ function keyLimits(pkg: ResellerPackage): string {
     const { accounts, disk_mb, domains } = pkg.limits;
 
     return [
-        accounts === null ? 'Akun tanpa batas' : `${accounts} akun`,
+        accounts === null
+            ? t('Unlimited accounts')
+            : tc(':count account|:count accounts', accounts),
         disk_mb === null
-            ? 'Disk tanpa batas'
-            : `${formatMegabytes(disk_mb)} disk`,
-        domains === null ? 'Domain tanpa batas' : `${domains} domain`,
+            ? t('Unlimited disk')
+            : t(':size disk', { size: formatMegabytes(disk_mb) }),
+        domains === null
+            ? t('Unlimited domains')
+            : tc(':count domain|:count domains', domains),
         pkg.resources.cpu_percent !== null &&
-            `CPU maks ${pkg.resources.cpu_percent}%/akun`,
+            t('Max :percent% CPU/account', {
+                percent: pkg.resources.cpu_percent,
+            }),
         pkg.resources.memory_mb !== null &&
-            `RAM maks ${formatMegabytes(pkg.resources.memory_mb)}/akun`,
-        pkg.ssl ? 'SSL' : 'Tanpa SSL',
+            t('Max :size RAM/account', {
+                size: formatMegabytes(pkg.resources.memory_mb),
+            }),
+        pkg.ssl ? 'SSL' : t('No SSL'),
         pkg.cgi && 'CGI',
         pkg.ssh && 'SSH',
-        pkg.oversell && 'Overselling',
+        pkg.oversell && t('Overselling'),
     ]
         .filter(Boolean)
         .join(' · ');
@@ -58,16 +67,18 @@ export default function ResellerPackagesIndex({
 
     return (
         <>
-            <Head title="Paket reseller" />
+            <Head title={t('Reseller packages')} />
 
             <PageHeader
-                title="Paket reseller"
-                description="Jatah reseller: berapa akun yang boleh dibuat dan berapa kuota yang boleh dibagikan ke semua akunnya."
+                title={t('Reseller packages')}
+                description={t(
+                    'Reseller allowances: how many accounts a reseller may create and how much quota it may give out to all its accounts.',
+                )}
                 actions={
                     <Button asChild size="lg">
                         <Link href={create()}>
                             <Plus />
-                            Buat paket reseller
+                            {t('Create a reseller package')}
                         </Link>
                     </Button>
                 }
@@ -75,8 +86,11 @@ export default function ResellerPackagesIndex({
 
             <Panel
                 flush
-                title="Daftar paket reseller"
-                description={`${packages.length} paket`}
+                title={t('Reseller package list')}
+                description={tc(
+                    ':count package|:count packages',
+                    packages.length,
+                )}
             >
                 {packages.length === 0 ? (
                     <div className="flex flex-col items-center gap-3 px-6 pt-4 pb-10 text-center">
@@ -84,12 +98,13 @@ export default function ResellerPackagesIndex({
                             <Boxes className="size-6" />
                         </span>
                         <p className="max-w-sm text-sm text-muted-foreground">
-                            Belum ada paket reseller. Tanpa paket, reseller
-                            boleh membuat akun dan membagikan kuota tanpa batas.
+                            {t(
+                                'No reseller packages yet. Without a package, a reseller may create accounts and give out quota without limits.',
+                            )}
                         </p>
                         <Button asChild variant="outline">
                             <Link href={create()}>
-                                <Plus /> Buat paket reseller
+                                <Plus /> {t('Create a reseller package')}
                             </Link>
                         </Button>
                     </div>
@@ -98,11 +113,19 @@ export default function ResellerPackagesIndex({
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Paket</th>
-                                    <th className={tableStyles.th}>Jatah</th>
-                                    <th className={tableStyles.th}>Reseller</th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        {t('Package')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Allowance')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Reseller')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -130,7 +153,10 @@ export default function ResellerPackagesIndex({
                                         <td
                                             className={`${tableStyles.td} whitespace-nowrap text-muted-foreground`}
                                         >
-                                            {pkg.resellers_count} reseller
+                                            {tc(
+                                                ':count reseller|:count resellers',
+                                                pkg.resellers_count,
+                                            )}
                                         </td>
                                         <td className={tableStyles.td}>
                                             <div className="flex justify-end">
@@ -141,7 +167,12 @@ export default function ResellerPackagesIndex({
                                                         <Button
                                                             variant="ghost"
                                                             size="icon"
-                                                            aria-label={`Aksi untuk paket ${pkg.name}`}
+                                                            aria-label={t(
+                                                                'Actions for package :name',
+                                                                {
+                                                                    name: pkg.name,
+                                                                },
+                                                            )}
                                                         >
                                                             <MoreHorizontal className="size-5" />
                                                         </Button>
@@ -158,7 +189,8 @@ export default function ResellerPackagesIndex({
                                                                     pkg.id,
                                                                 )}
                                                             >
-                                                                <Pencil /> Ubah
+                                                                <Pencil />{' '}
+                                                                {t('Edit')}
                                                             </Link>
                                                         </DropdownMenuItem>
                                                         <DropdownMenuItem
@@ -176,16 +208,16 @@ export default function ResellerPackagesIndex({
                                                                 );
                                                             }}
                                                         >
-                                                            <Trash2 /> Hapus
+                                                            <Trash2 />{' '}
+                                                            {t('Delete')}
                                                         </DropdownMenuItem>
                                                         {pkg.resellers_count >
                                                             0 && (
                                                             <p className="px-2 pb-1.5 text-xs text-muted-foreground">
-                                                                Masih dipakai{' '}
-                                                                {
-                                                                    pkg.resellers_count
-                                                                }{' '}
-                                                                reseller.
+                                                                {tc(
+                                                                    'Still used by :count reseller.|Still used by :count resellers.',
+                                                                    pkg.resellers_count,
+                                                                )}
                                                             </p>
                                                         )}
                                                     </DropdownMenuContent>
@@ -214,13 +246,15 @@ export default function ResellerPackagesIndex({
                                 <>
                                     <DialogHeader>
                                         <DialogTitle>
-                                            Hapus paket reseller {deleting.name}
-                                            ?
+                                            {t(
+                                                'Delete reseller package :name?',
+                                                { name: deleting.name },
+                                            )}
                                         </DialogTitle>
                                         <DialogDescription>
-                                            Paket ini tidak bisa dipilih lagi
-                                            untuk reseller. Tidak ada reseller
-                                            yang memakainya.
+                                            {t(
+                                                'This package can no longer be chosen for resellers. No reseller uses it.',
+                                            )}
                                         </DialogDescription>
                                     </DialogHeader>
                                     <InputError message={errors.package} />
@@ -230,7 +264,7 @@ export default function ResellerPackagesIndex({
                                                 type="button"
                                                 variant="secondary"
                                             >
-                                                Batal
+                                                {t('Cancel')}
                                             </Button>
                                         </DialogClose>
                                         <Button
@@ -239,7 +273,7 @@ export default function ResellerPackagesIndex({
                                             disabled={processing}
                                         >
                                             {processing && <Spinner />}
-                                            Hapus paket
+                                            {t('Delete package')}
                                         </Button>
                                     </DialogFooter>
                                 </>
