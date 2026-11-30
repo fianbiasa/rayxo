@@ -53,16 +53,16 @@ func readDirectAdmin(stream io.Reader, in *inspector) error {
 
 // addDirectAdminHome copies the home of a DirectAdmin backup: domains/,
 // imap/ and the archive of the rest.
-func (b *BackupWriter) addDirectAdminHome(stream io.Reader, rules []HomeRule, copied *HomeCopied, dropped *droppedNames) error {
+func (c *homeCopier) addDirectAdminHome(stream io.Reader, dropped *droppedNames) error {
 	return walkTar(stream, dropped, func(name string, header *tar.Header, content io.Reader) error {
 		top, rest, _ := strings.Cut(name, "/")
 
 		switch {
 		case top == "domains" || top == "imap":
-			return b.addHomeEntry(rules, name, header, content, copied)
+			return c.entry(name, header, content, false)
 		case top == directAdminMeta && directAdminHomeArchive(rest, header):
 			return eachNested(content, dropped, func(inner string, header *tar.Header, content io.Reader) error {
-				return b.addHomeEntry(rules, inner, header, content, copied)
+				return c.entry(inner, header, content, true)
 			})
 		}
 
@@ -104,16 +104,16 @@ func directAdminDump(name string, header *tar.Header) (string, bool) {
 }
 
 // directAdminMetaFile reports whether rest (under backup/) is one of the
-// small files the panel reads: user.conf, crontab.conf and the
-// <database>.conf files, and per domain its settings, pointers,
-// subdomains, mailboxes (passwd, quota), forwarders (aliases), catch-all
-// (email.conf) and automatic replies.
+// small files the panel reads: user.conf, what the account used
+// (user.usage), crontab.conf and the <database>.conf files, and per domain
+// its settings, pointers, subdomains, mailboxes (passwd, quota),
+// forwarders (aliases), catch-all (email.conf) and automatic replies.
 func directAdminMetaFile(rest string) bool {
 	parts := strings.Split(rest, "/")
 
 	switch len(parts) {
 	case 1:
-		return strings.HasSuffix(parts[0], ".conf")
+		return strings.HasSuffix(parts[0], ".conf") || parts[0] == "user.usage"
 	case 2:
 		return slices.Contains([]string{"domain.conf", "domain.pointers", "subdomain.list", "domain.subdomains.docroot.override"}, parts[1])
 	case 3:

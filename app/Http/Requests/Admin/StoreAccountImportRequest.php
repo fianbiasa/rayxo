@@ -6,6 +6,7 @@ use App\Enums\Role;
 use App\Models\Package;
 use App\Models\User;
 use App\Rules\ValidUsername;
+use App\Services\PhpVersionService;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -37,8 +38,17 @@ class StoreAccountImportRequest extends FormRequest
             'email' => ['nullable', 'string', 'lowercase', 'email', 'max:255', Rule::unique(User::class)->whereIn('role', [Role::Admin->value, Role::Reseller->value])],
             'password' => ['required', 'string', Password::default()],
             'package_id' => ['nullable', 'integer', Rule::in(Package::query()->handedOutBy($actor)->pluck('id')->all())],
+            // The version behind each PHP option of a DirectAdmin server
+            // (php1_release ... php4_release of its options.conf).
+            'php_versions' => ['nullable', 'array:'.implode(',', self::PHP_OPTIONS)],
+            'php_versions.*' => ['nullable', 'string', Rule::in(app(PhpVersionService::class)->available())],
         ];
     }
+
+    /**
+     * The PHP options a DirectAdmin server has.
+     */
+    public const PHP_OPTIONS = ['1', '2', '3', '4'];
 
     /**
      * @return array<string, string>

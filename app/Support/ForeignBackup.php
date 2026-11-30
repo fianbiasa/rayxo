@@ -6,6 +6,7 @@ use App\Enums\DomainType;
 use App\Rules\CronSchedule;
 use App\Rules\ValidDomain;
 use App\Services\BackupService;
+use Illuminate\Support\Number;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -31,9 +32,18 @@ abstract class ForeignBackup
     private const LOCAL_PART = '/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/D';
 
     /**
+     * How many groups of left out files, and .htaccess files changed, the
+     * notes of a conversion name one by one.
+     */
+    private const LISTED = 20;
+
+    /**
      * @param  array<string, string>  $files  The small files read, by their name in the backup.
      * @param  list<array{name: string, size: int}>  $dumps
-     * @param  list<array{name: string, type: string, bytes: int}>  $home
+     * @param  list<array{name: string, type: string, bytes: int, target: string|null}>  $home
+     * @param  list<array{name: string, type: string, bytes: int, target: string|null}>  $folders  The folders of the websites of a DirectAdmin home: domains/<name> and what each holds right inside it, with what a link links to.
+     * @param  list<string>  $webFolders  The folders in domains/<name>, up to three deep, that hold a home page.
+     * @param  array{entries: int, bytes: int, disk: int}  $size  All the files and folders of the home, the size of its files, and about the disk space they take.
      */
     final protected function __construct(
         public readonly string $top,
@@ -41,6 +51,9 @@ abstract class ForeignBackup
         protected readonly array $files,
         protected readonly array $dumps,
         protected readonly array $home,
+        protected readonly array $folders,
+        protected readonly array $webFolders,
+        public readonly array $size,
     ) {}
 
     /**
@@ -67,14 +80,23 @@ abstract class ForeignBackup
             }
         }
 
-        $home = [];
-        foreach ((array) ($inspection['home'] ?? []) as $entry) {
-            if (is_array($entry) && is_string($entry['name'] ?? null)) {
-                $home[] = ['name' => $entry['name'], 'type' => (string) ($entry['type'] ?? ''), 'bytes' => (int) ($entry['bytes'] ?? 0)];
-            }
-        }
+        $entries = function (mixed $list): array {
+            $entries = [];
 
-        return new $class($inspection['top'], $user, $files, $dumps, $home);
+            foreach ((array) $list as $entry) {
+                if (is_array($entry) && is_string($entry['name'] ?? null)) {
+                    $target = $entry['target'] ?? null;
+                    $entries[] = ['name' => $entry['name'], 'type' => (string) ($entry['type'] ?? ''), 'bytes' => (int) ($entry['bytes'] ?? 0), 'target' => is_string($target) ? $target : null];
+                }
+            }
+
+            return $entries;
+        };
+
+        $webFolders = array_values(array_filter((array) ($inspection['web_folders'] ?? []), 'is_string'));
+        $size = ['entries' => (int) ($inspection['entries'] ?? 0), 'bytes' => (int) ($inspection['bytes'] ?? 0), 'disk' => (int) ($inspection['disk'] ?? 0)];
+
+        return new $class($inspection['top'], $user, $files, $dumps, $entries($inspection['home'] ?? []), $entries($inspection['folders'] ?? []), $webFolders, $size);
     }
 
     /**
@@ -104,13 +126,14 @@ abstract class ForeignBackup
      * The websites, with the folder each had relative to the home (null
      * for a parked domain or pointer). The main domain comes first.
      *
-     * @param  list<string>  $phpVersions
+     * @param  list<string>  $phpVersions  The PHP versions this server has.
+     * @param  array<int|string, string>  $phpOptions  The version behind each PHP option of the panel, where it has options rather than versions.
      * @param  list<string>  $notes
      * @return list<array{name: string, type: string, parent: string|null, pointer_mode: string|null, php_version: string|null, docroot: string|null, is_primary: bool}>
      *
      * @throws ValidationException
      */
-    abstract protected function domains(array $phpVersions, array &$notes): array;
+    abstract protected function domains(array $phpVersions, array $phpOptions, array &$notes): array;
 
     /**
      * The mailboxes, with the hash of their password and their quota in
@@ -171,16 +194,17 @@ abstract class ForeignBackup
      * name here), where the parts of the home go, and what was left out.
      *
      * @param  list<string>  $phpVersions  The PHP versions this server has.
-     * @return array{manifest: array<string, mixed>, settings: array<string, mixed>, databases: list<array{from: string, to: string}>, rules: list<array{from: string, to: string, mail: bool}>, notes: list<string>}
+     * @param  array<int|string, string>  $phpOptions  The version behind each PHP option of the panel, where it has options rather than versions (DirectAdmin).
+     * @return array{manifest: array<string, mixed>, settings: array<string, mixed>, databases: list<array{from: string, to: string}>, rules: list<array{from: string, to: string, mail: bool}>, notes: list<string>, disk: int}
      *
      * @throws ValidationException
      */
-    public function plan(string $username, array $phpVersions): array
+    public function plan(string $username, array $phpVersions, array $phpOptions = []): array
     {
         $notes = [];
-        $domains = $this->domains($phpVersions, $notes);
+        $domains = $this->domains($phpVersions, $phpOptions, $notes);
         $mailDomains = array_column(array_filter($domains, fn (array $domain): bool => $domain['type'] === DomainType::Domain->value), 'name');
-        [$rules, $docroots] = $this->websiteRules($domains, $username, $notes);
+        [$rules, $docroots, $roots] = $this->websiteRules($domains, $username, $notes);
         $databases = $this->databases($username, $notes);
         $mailboxes = $this->mailboxes($mailDomains, $notes);
 
@@ -208,7 +232,15 @@ abstract class ForeignBackup
             'settings' => [
                 'format' => BackupService::FORMAT,
                 'account' => ['name' => $this->user, 'email' => $this->contactEmail(), 'password_hash' => null, 'package' => null, 'owner' => null],
-                'domains' => array_map(fn (array $domain): array => array_diff_key($domain, ['docroot' => true]), $domains),
+                'domains' => array_map(fn (array $domain): array => [
+                    'name' => $domain['name'],
+                    'type' => $domain['type'],
+                    'parent' => $domain['parent'],
+                    'pointer_mode' => $domain['pointer_mode'],
+                    'php_version' => $domain['php_version'],
+                    'document_root' => $roots[$domain['name']] ?? null,
+                    'is_primary' => $domain['is_primary'],
+                ], $domains),
                 'databases' => array_column($databases, 'to'),
                 'database_users' => $users,
                 'mailboxes' => $mailboxes,
@@ -218,42 +250,151 @@ abstract class ForeignBackup
             'databases' => $databases,
             'rules' => $rules,
             'notes' => $notes,
+            'disk' => $this->diskNeeded($rules),
         ];
     }
 
     /**
-     * Notes added to the plan's once the backup is converted, for the home
-     * entries the agent left out because their names could lead out of the
-     * home (not valid UTF-8, a traversal, or absolute). The names come quoted
-     * from the agent so odd bytes are safe to show; the count may be higher
-     * than the names listed.
+     * Notes added to the plan's once the backup is converted, from what the
+     * agent says it left out or changed (backup.import_convert): every group
+     * of files of the home that no website, mailbox or folder of the import
+     * took, the largest first; in one note, what was left out on purpose;
+     * entries whose names could lead out of the home (quoted by the agent,
+     * so odd bytes are safe to show); hard links copied as files of their
+     * own; and the .htaccess files whose PHP settings moved to .user.ini.
      *
      * @param  array<string, mixed>  $converted  The agent's backup.import_convert result.
      * @return list<string>
      */
-    public static function droppedNotes(array $converted): array
+    public function conversionNotes(array $converted): array
     {
-        $count = (int) ($converted['refused'] ?? 0);
+        $notes = [];
+        $refused = (int) ($converted['refused'] ?? 0);
 
-        if ($count < 1) {
-            return [];
+        if ($refused > 0) {
+            $names = array_values(array_filter((array) ($converted['refused_names'] ?? []), 'is_string'));
+            $list = implode(', ', array_slice($names, 0, 5)).($refused > 5 ? ', …' : '');
+            $notes[] = self::note('Some files of the home were left out because their names cannot be used here: :names.', ['names' => $list]);
         }
 
-        $names = array_values(array_filter((array) ($converted['refused_names'] ?? []), 'is_string'));
-        $list = implode(', ', array_slice($names, 0, 5)).($count > 5 ? ', …' : '');
+        $groups = array_values(array_filter((array) ($converted['left_out'] ?? []), fn (mixed $group): bool => is_array($group) && is_string($group['reason'] ?? null)));
+        $omitted = array_values(array_filter($groups, fn (array $group): bool => $group['reason'] === 'omitted'));
+        $unexpected = array_values(array_filter($groups, fn (array $group): bool => ! in_array($group['reason'], ['omitted', 'cache'], true)));
 
-        return [self::note('Some files of the home were left out because their names cannot be used here: :names.', ['names' => $list])];
+        foreach (array_slice($unexpected, 0, self::LISTED) as $group) {
+            $replace = [
+                'path' => (string) ($group['path'] ?? '') !== '' ? (string) $group['path'] : __('other files'),
+                'size' => Number::fileSize((int) ($group['bytes'] ?? 0), maxPrecision: 1),
+                'count' => (int) ($group['entries'] ?? 0),
+            ];
+
+            $notes[] = match ($group['reason']) {
+                'type' => self::note(':path: :count entries are left out because they are not files, folders or links (such as devices or pipes).', $replace),
+                'link' => self::note(':path: :count hard links are left out because the files they link to are not in the backup.', $replace),
+                'name' => self::note(':path is left out (:size in :count files): its place here is a folder of the panel.', $replace),
+                default => self::note(':path is left out (:size in :count files): no website, mailbox or folder of the import takes it.', $replace),
+            };
+        }
+
+        if (count($unexpected) > self::LISTED) {
+            $rest = array_slice($unexpected, self::LISTED);
+            $notes[] = self::note('More files are left out: :size in :count files.', [
+                'size' => Number::fileSize(array_sum(array_map(fn (array $group): int => (int) ($group['bytes'] ?? 0), $rest)), maxPrecision: 1),
+                'count' => array_sum(array_map(fn (array $group): int => (int) ($group['entries'] ?? 0), $rest)),
+            ]);
+        }
+
+        if ($omitted !== []) {
+            $paths = array_map(fn (array $group): string => (string) ($group['path'] ?? '') !== '' ? (string) $group['path'] : __('other files'), $omitted);
+            $notes[] = self::note('Left out on purpose, as the old panel\'s own files or the mail of what is not made here: :paths (:size in :count files).', [
+                'paths' => implode(', ', array_slice($paths, 0, 8)).(count($paths) > 8 ? ', …' : ''),
+                'size' => Number::fileSize(array_sum(array_map(fn (array $group): int => (int) ($group['bytes'] ?? 0), $omitted)), maxPrecision: 1),
+                'count' => array_sum(array_map(fn (array $group): int => (int) ($group['entries'] ?? 0), $omitted)),
+            ]);
+        }
+
+        if (($links = (int) ($converted['links'] ?? 0)) > 0) {
+            $notes[] = self::note('Hard links copied as files of their own: :count (:size).', ['count' => $links, 'size' => Number::fileSize((int) ($converted['link_bytes'] ?? 0), maxPrecision: 1)]);
+        }
+
+        $changes = array_values(array_filter((array) ($converted['htaccess'] ?? []), fn (mixed $change): bool => is_array($change) && is_string($change['path'] ?? null)));
+
+        foreach (array_slice($changes, 0, self::LISTED) as $change) {
+            $moved = array_values(array_filter((array) ($change['moved'] ?? []), 'is_string'));
+            $guarded = array_values(array_filter((array) ($change['guarded'] ?? []), 'is_string'));
+
+            if ($moved !== []) {
+                $notes[] = self::note('PHP settings of :path moved to .user.ini in its folder, because PHP-FPM ignores php_value and php_flag in .htaccess: :settings.', ['path' => $change['path'], 'settings' => implode(', ', $moved)]);
+            }
+
+            if ($guarded !== []) {
+                $notes[] = self::note('PHP settings of :path that cannot move to .user.ini now only apply with mod_php, which this server does not run: :settings. Set them again in the PHP settings of the website.', ['path' => $change['path'], 'settings' => implode(', ', $guarded)]);
+            }
+        }
+
+        if (($changed = (int) ($converted['htaccess_count'] ?? 0)) > count($changes) || count($changes) > self::LISTED) {
+            $notes[] = self::note('.htaccess files whose PHP settings moved to .user.ini: :count in all.', ['count' => max($changed, count($changes))]);
+        }
+
+        return $notes;
     }
 
     /**
-     * Where the folder of each website goes. A folder two websites share
-     * goes to the first. Also returns each folder's full path then and now.
+     * The size of the dumps of the databases, in bytes.
+     */
+    public function dumpBytes(): int
+    {
+        return array_sum(array_column($this->dumps, 'size'));
+    }
+
+    /**
+     * What the old panel counted for the account (disk space in MB, files
+     * and folders), when its backup says.
+     *
+     * @return array{disk_mb: float, files: int}|null
+     */
+    public function usage(): ?array
+    {
+        return null;
+    }
+
+    /**
+     * About the disk space the account needs here, in bytes, before the
+     * backup is converted: what the files of the home take, less the
+     * folders the rules leave out whole, and the dumps of the databases,
+     * which a restore unpacks in the home before it loads them.
+     *
+     * @param  list<array{from: string, to: string, mail: bool}>  $rules
+     */
+    private function diskNeeded(array $rules): int
+    {
+        $sizes = array_column([...$this->home, ...$this->folders], 'bytes', 'name');
+        $omitted = 0;
+
+        foreach ($rules as $rule) {
+            $inside = array_filter($rules, fn (array $other): bool => str_starts_with($other['from'], $rule['from'].'/'));
+
+            if ($rule['to'] === '' && $inside === []) {
+                $omitted += $sizes[$rule['from']] ?? 0;
+            }
+        }
+
+        return max(0, $this->size['disk'] - $omitted) + $this->dumpBytes();
+    }
+
+    /**
+     * Where the folder of each website goes: here into
+     * domains/<name>/public_html, as no other panel lays its websites out
+     * as this one does. A folder two websites share goes to the first.
+     * Returns the rules, each folder's full path then and now (for cron
+     * jobs), and the folder each website is served from when it is not its
+     * own (none here).
      *
      * @param  list<array{name: string, type: string, docroot: string|null}>  $domains
      * @param  list<string>  $notes
-     * @return array{0: list<array{from: string, to: string, mail: bool}>, 1: array<string, string>}
+     * @return array{0: list<array{from: string, to: string, mail: bool}>, 1: array<string, string>, 2: array<string, string>}
      */
-    private function websiteRules(array $domains, string $username, array &$notes): array
+    protected function websiteRules(array $domains, string $username, array &$notes): array
     {
         $rules = [];
         $docroots = [];
@@ -273,12 +414,13 @@ abstract class ForeignBackup
             $rules[] = ['from' => $domain['docroot'], 'to' => 'domains/'.$domain['name'].'/public_html', 'mail' => false];
         }
 
-        return [$rules, $docroots];
+        return [$rules, $docroots, []];
     }
 
     /**
      * The other files and folders at the top of the home stay where they
-     * are, but for the panel's own and those of the panel here.
+     * are, but for the panel's own and those of the panel here, which are
+     * left out on purpose.
      *
      * @param  list<string>  $taken  Paths other rules move.
      * @param  list<string>  $notes
@@ -290,19 +432,28 @@ abstract class ForeignBackup
 
         foreach ($this->home as $entry) {
             $name = $entry['name'];
+            $omit = ['from' => $name, 'to' => '', 'mail' => false];
 
-            if (in_array($name, $taken, true) || in_array($name, $this->ownFiles(), true)) {
+            if (in_array($name, $taken, true)) {
+                continue;
+            }
+
+            if (in_array($name, $this->ownFiles(), true)) {
+                $rules[] = $omit;
+
                 continue;
             }
 
             if (in_array($name, self::RESERVED, true)) {
                 $notes[] = self::note('The folder :name of the old home is left out: the panel uses that name.', ['name' => $name]);
+                $rules[] = $omit;
 
                 continue;
             }
 
             if ($name === '.ssh') {
                 $notes[] = self::note('SSH keys (.ssh) are left out: add them again in the panel.');
+                $rules[] = $omit;
 
                 continue;
             }

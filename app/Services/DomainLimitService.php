@@ -205,12 +205,16 @@ class DomainLimitService
 
     /**
      * The folder the disk limit of a website counts, relative to the home:
-     * domains/<domain> for a website in its own folder, else its document
-     * root.
+     * domains/<domain> for a website served from its own folder or one
+     * inside it (such as the public folder of an app there), else its
+     * document root.
      */
     public static function folder(Domain $website): string
     {
-        return $website->document_root ?? "domains/{$website->name}";
+        $own = "domains/{$website->name}";
+        $root = $website->document_root;
+
+        return $root === null || str_starts_with($root, $own.'/') ? $own : $root;
     }
 
     /**

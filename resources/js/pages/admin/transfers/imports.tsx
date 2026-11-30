@@ -45,8 +45,13 @@ type Props = {
     going: boolean;
     files: { items: BackupFile[]; error: string | null };
     packages: { id: number; name: string }[];
+    /** The PHP versions this server has. */
+    php_versions: string[];
     folder: string;
 };
+
+/** The PHP options of a DirectAdmin server (php1_release to php4_release). */
+const phpOptions = ['1', '2', '3', '4'] as const;
 
 const statusLabels: Record<string, TranslationKey> = {
     queued: tk('Queued'),
@@ -65,6 +70,7 @@ export default function AccountImports({
     going,
     files,
     packages,
+    php_versions,
     folder,
 }: Props) {
     const [form, setForm] = useState({
@@ -73,6 +79,7 @@ export default function AccountImports({
         email: '',
         password: '',
         package: 'none',
+        php: {} as Record<string, string>,
     });
     const [processing, setProcessing] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
@@ -99,6 +106,11 @@ export default function AccountImports({
                 password: form.password,
                 package_id:
                     form.package === 'none' ? null : Number(form.package),
+                php_versions: Object.fromEntries(
+                    Object.entries(form.php).filter(
+                        ([, version]) => version !== 'none',
+                    ),
+                ),
             },
             {
                 preserveScroll: true,
@@ -334,10 +346,82 @@ export default function AccountImports({
                         </Select>
                         <p className="text-xs text-muted-foreground">
                             {t(
-                                'Make sure the package covers the number of domains, databases and email accounts on the source panel.',
+                                'Make sure the package covers the number of domains, databases and email accounts on the source panel, and its disk space and files: the import stops before restoring an account that does not fit.',
                             )}
                         </p>
                         <InputError message={errors.package_id} />
+                    </div>
+
+                    <div className="grid gap-2">
+                        <Label>
+                            {t('PHP versions of the DirectAdmin server')}
+                        </Label>
+                        <p className="text-xs text-muted-foreground">
+                            {t(
+                                'A DirectAdmin backup names the PHP option each website ran, not its version. Choose the version of each option as in :file of the DirectAdmin server (php1_release to php4_release); websites on an option left on Default get the default version. Not needed for cPanel.',
+                                {
+                                    file: (
+                                        <code className="font-mono text-xs">
+                                            /usr/local/directadmin/custombuild/options.conf
+                                        </code>
+                                    ),
+                                },
+                            )}
+                        </p>
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            {phpOptions.map((option) => (
+                                <div key={option} className="grid gap-1">
+                                    <Label
+                                        htmlFor={`import-php-${option}`}
+                                        className="text-xs text-muted-foreground"
+                                    >
+                                        {t('Option :option', { option })}
+                                    </Label>
+                                    <Select
+                                        value={form.php[option] ?? 'none'}
+                                        onValueChange={(version) =>
+                                            setForm({
+                                                ...form,
+                                                php: {
+                                                    ...form.php,
+                                                    [option]: version,
+                                                },
+                                            })
+                                        }
+                                    >
+                                        <SelectTrigger
+                                            id={`import-php-${option}`}
+                                        >
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent className="rounded-xl">
+                                            <SelectItem value="none">
+                                                {t('Default')}
+                                            </SelectItem>
+                                            {php_versions.map((version) => (
+                                                <SelectItem
+                                                    key={version}
+                                                    value={version}
+                                                >
+                                                    PHP {version}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                            ))}
+                        </div>
+                        <InputError
+                            message={
+                                errors.php_versions ??
+                                phpOptions
+                                    .map(
+                                        (option) =>
+                                            errors[`php_versions.${option}`],
+                                    )
+                                    .find(Boolean)
+                            }
+                        />
                     </div>
 
                     <div>

@@ -330,6 +330,7 @@ class BackupService
                 'parent' => $domain->parent?->name,
                 'pointer_mode' => $domain->pointer_mode?->value,
                 'php_version' => $domain->php_version,
+                'document_root' => $domain->document_root,
                 'is_primary' => $domain->is_primary,
             ])->all(),
             'databases' => $this->activeDatabases($account),

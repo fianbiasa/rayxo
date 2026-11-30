@@ -9,6 +9,7 @@ use App\Models\Package;
 use App\Models\User;
 use App\Services\AccountImportService;
 use App\Services\AccountRestoreService;
+use App\Services\PhpVersionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -24,6 +25,7 @@ class AccountImportController extends Controller
     public function __construct(
         private AccountImportService $imports,
         private AccountRestoreService $restores,
+        private PhpVersionService $phpVersions,
     ) {}
 
     /**
@@ -66,6 +68,7 @@ class AccountImportController extends Controller
                 }
             },
             'packages' => Package::query()->handedOutBy($actor)->orderBy('name')->get(['id', 'name']),
+            'php_versions' => $this->phpVersions->available(),
             'folder' => (string) config('hosting.backups.dir'),
         ]);
     }
@@ -84,6 +87,7 @@ class AccountImportController extends Controller
             'email' => $request->input('email'),
             'password' => $request->string('password')->toString(),
             'package_id' => $request->filled('package_id') ? $request->integer('package_id') : null,
+            'php_versions' => array_filter((array) $request->validated('php_versions', []), fn (mixed $version): bool => is_string($version) && $version !== ''),
         ], $actor);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Importing the backup. This page shows how it goes.')]);

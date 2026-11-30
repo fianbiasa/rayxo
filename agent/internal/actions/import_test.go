@@ -489,6 +489,83 @@ func TestADirectAdminBackupBecomesARayxoBackupThatRestores(t *testing.T) {
 	}
 }
 
+// TestADirectAdminAppBesidePublicHtmlComesBack is the import that lost the
+// apps of a DirectAdmin account: with domains/ kept as it is, the app beside
+// public_html restores, with its .htaccess working under PHP-FPM and its
+// hard links as files, and everything the conversion read is accounted for.
+func TestADirectAdminAppBesidePublicHtmlComesBack(t *testing.T) {
+	useZstd(t)
+
+	env := newServerBackupEnv(t)
+
+	backup := tarOf(t, []archiveEntry{
+		{name: "backup", dir: true},
+		{name: "backup/user.conf", content: "username=budi\ndomain=budi.test\n"},
+		{name: "domains", dir: true},
+		{name: "domains/budi.test", dir: true},
+		{name: "domains/budi.test/public_html", dir: true},
+		{name: "domains/budi.test/public_html/index.php", content: "<?php require __DIR__.'/../laravel/vendor/autoload.php';"},
+		{name: "domains/budi.test/public_html/.htaccess", content: "php_value memory_limit 256M\n"},
+		{name: "domains/budi.test/laravel/vendor/autoload.php", content: "<?php // autoload"},
+		{name: "domains/budi.test/logs/access.log", content: "old log"},
+	})
+
+	// A hard link, which tarOf cannot write, before the end of the archive.
+	var stream bytes.Buffer
+
+	stream.Write(backup[:len(backup)-1024])
+
+	writer := tar.NewWriter(&stream)
+	if err := writer.WriteHeader(&tar.Header{Name: "domains/budi.test/laravel/vendor/copy.php", Typeflag: tar.TypeLink, Linkname: "domains/budi.test/laravel/vendor/autoload.php"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	writeBackupFile(t, filepath.Join(env.dir, "user.admin.budi.tar.zst"), compressed(t, stream.Bytes(), "zstd"))
+
+	inspection := env.inspectImport(t, "user.admin.budi.tar.zst")
+
+	result, err := env.convertImport(t, map[string]any{
+		"kind": files.KindDirectAdmin, "source": "user.admin.budi.tar.zst", "top": "", "databases": []map[string]string{},
+		"rules": []files.HomeRule{{From: "domains", To: "domains"}, {From: "domains/budi.test/logs", To: ""}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if result["read"].(float64) != float64(inspection.Entries) || result["read_bytes"].(float64) != float64(inspection.Bytes) {
+		t.Errorf("read %v entries, %v bytes; the inspection saw %d, %d", result["read"], result["read_bytes"], inspection.Entries, inspection.Bytes)
+	}
+
+	if result["links"].(float64) != 1 || result["dropped"].(float64) != 1 || result["htaccess_count"].(float64) != 1 || result["created"].(float64) != 1 {
+		t.Errorf("result = %v", result)
+	}
+
+	if _, err := callBackup(env.methods, "backup.server_restore", map[string]any{"username": "budi", "name": "budi-imported.tar.gz", "files": true}); err != nil {
+		t.Fatal(err)
+	}
+
+	site := filepath.Join(env.home, "domains/budi.test")
+
+	for name, want := range map[string]string{
+		"laravel/vendor/autoload.php": "<?php // autoload",
+		"laravel/vendor/copy.php":     "<?php // autoload",
+		"public_html/.htaccess":       "# Moved to .user.ini by the RAYXO import: php_value memory_limit 256M\n",
+		"public_html/.user.ini":       "\n; Moved from .htaccess by the RAYXO import: PHP-FPM does not read php_value and php_flag there.\nmemory_limit = 256M\n",
+	} {
+		if got := readHome(t, filepath.Join(site, name)); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+
+	if _, err := os.Stat(filepath.Join(site, "logs")); !os.IsNotExist(err) {
+		t.Errorf("DirectAdmin's logs are left out: %v", err)
+	}
+}
+
 func TestAnImportThatFailsLeavesNothing(t *testing.T) {
 	env := newServerBackupEnv(t)
 	writeBackupFile(t, filepath.Join(env.dir, "cpmove-budi.tar.gz"), compressed(t, tarOf(t, cpanelBackupEntries()), "gzip"))

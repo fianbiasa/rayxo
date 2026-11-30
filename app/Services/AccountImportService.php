@@ -8,11 +8,13 @@ use App\Enums\Role;
 use App\Jobs\ImportAccount;
 use App\Models\AccountImport;
 use App\Models\Domain;
+use App\Models\Package;
 use App\Models\ServerBackup;
 use App\Models\User;
 use App\Rules\ValidUsername;
 use App\Support\ForeignBackup;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Number;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -73,9 +75,10 @@ class AccountImportService
     /**
      * Queue the import of a backup of another panel in the folder. Without
      * a username the account keeps the one it had there, and without an
-     * email address its contact address there.
+     * email address its contact address there. php_versions names the PHP
+     * version behind each PHP option of a DirectAdmin server.
      *
-     * @param  array{file: string, username?: string|null, email?: string|null, password: string, package_id?: int|null}  $data
+     * @param  array{file: string, username?: string|null, email?: string|null, password: string, package_id?: int|null, php_versions?: array<int|string, string>|null}  $data
      *
      * @throws ValidationException
      */
@@ -99,6 +102,7 @@ class AccountImportService
             'email' => ($data['email'] ?? null) ?: null,
             'password_hash' => Hash::make($data['password']),
             'package_id' => $data['package_id'] ?? null,
+            'php_versions' => ($data['php_versions'] ?? null) ?: null,
             'status' => AccountImport::STATUS_QUEUED,
         ])->save();
 
@@ -136,8 +140,14 @@ class AccountImportService
             $import->forceFill(['username' => $username, 'source' => $backup->kind(), 'source_user' => $backup->user])->save();
 
             $this->ensureFree($username, $import->email ?? $backup->contactEmail());
-            $plan = $backup->plan($username, $this->phpVersions->available());
+            $plan = $backup->plan($username, $this->phpVersions->available(), $import->php_versions ?? []);
             $this->ensureDomainFree($plan['settings']['domains'][0]['name']);
+
+            // A package too small for the account is refused before hours of
+            // converting, and a restore that would run out of quota halfway.
+            $package = $import->package_id === null ? null : Package::query()->find($import->package_id);
+            $this->ensureFits($package, $plan['disk'], null);
+            $notes = [...$plan['notes'], ...$this->usageNotes($backup, $package)];
 
             $this->step($import, AccountImport::STATUS_CONVERTING);
             $name = $username.'-'.now()->format('Y-m-d-His').'-'.$backup->kind().'.tar.gz';
@@ -152,9 +162,16 @@ class AccountImportService
                 'rules' => $plan['rules'],
             ]);
 
+            $this->ensureAccountedFor($backup, $converted, $name);
+
             $server = $this->backups->register($name, (int) ($converted['size'] ?? 0), $converted, $actor);
-            $notes = [...$plan['notes'], ...ForeignBackup::droppedNotes($converted)];
+            $notes = [...$notes, ...$backup->conversionNotes($converted)];
             $import->forceFill(['server_backup_id' => $server->id, 'notes' => $notes])->save();
+
+            if (array_key_exists('read', $converted)) {
+                $files = (int) ($converted['entries'] ?? 0) + (int) ($converted['created'] ?? 0) + count($plan['databases']);
+                $this->ensureFits($package, (int) ($converted['disk'] ?? 0) + $backup->dumpBytes(), $files, $server);
+            }
 
             $account = $this->restores->restore($server, [
                 'email' => $import->email,
@@ -226,6 +243,117 @@ class AccountImportService
         if (Domain::query()->where('name', $domain)->exists()) {
             throw ValidationException::withMessages(['domain' => __('The domain :domain is on this server already.', ['domain' => $domain])]);
         }
+    }
+
+    /**
+     * Refuse a package whose disk quota is below disk bytes or whose inode
+     * quota is below files (unchecked when null): the restore would stop
+     * halfway, once the account's quota is full. A converted backup (kept)
+     * stays, so it can be restored on a larger package.
+     *
+     * @throws ValidationException
+     */
+    private function ensureFits(?Package $package, int $disk, ?int $files, ?ServerBackup $kept = null): void
+    {
+        if ($package === null) {
+            return;
+        }
+
+        $problems = [];
+
+        if ($package->disk_mb !== null && $disk > $package->disk_mb * 1048576) {
+            $problems[] = __('The account needs about :needed of disk space here, but the package :package allows :allowed.', [
+                'needed' => Number::fileSize($disk, maxPrecision: 1),
+                'package' => $package->name,
+                'allowed' => Number::fileSize($package->disk_mb * 1048576, maxPrecision: 1),
+            ]);
+        }
+
+        if ($files !== null && $package->inodes !== null && $files > $package->inodes) {
+            $problems[] = __('The account has :needed files and folders, but the package :package allows :allowed.', [
+                'needed' => Number::format($files),
+                'package' => $package->name,
+                'allowed' => Number::format($package->inodes),
+            ]);
+        }
+
+        if ($problems === []) {
+            return;
+        }
+
+        $problems[] = $kept === null
+            ? __('Choose a larger package and import again.')
+            : __('The converted backup :name is kept: restore it on a larger package in Backups, or import again.', ['name' => $kept->name]);
+
+        throw ValidationException::withMessages(['package_id' => implode(' ', $problems)]);
+    }
+
+    /**
+     * A note when the old panel counted more for the account than the
+     * package allows, though the files the import brings fit: the old
+     * panel's own files, logs and mail caches stay behind.
+     *
+     * @return list<string>
+     */
+    private function usageNotes(ForeignBackup $backup, ?Package $package): array
+    {
+        $usage = $backup->usage();
+
+        if ($usage === null || $package === null) {
+            return [];
+        }
+
+        $over = ($package->disk_mb !== null && $usage['disk_mb'] > $package->disk_mb) || ($package->inodes !== null && $usage['files'] > $package->inodes);
+
+        if (! $over) {
+            return [];
+        }
+
+        return [__(':panel counted :disk and :files files for the account, more than the package :package allows; the files the import brings take less, and are checked again before the restore.', [
+            'panel' => $backup->panel(),
+            'disk' => Number::fileSize((int) round($usage['disk_mb'] * 1048576), maxPrecision: 1),
+            'files' => Number::format($usage['files']),
+            'package' => $package->name,
+        ])];
+    }
+
+    /**
+     * Refuse a conversion that did not read the home of the backup as it
+     * was read at first: the agent accounts for every entry it read, and
+     * when those are not the entries of the first reading, files may be
+     * missing (a damaged backup, or one that changed meanwhile). The
+     * converted file is deleted then. An agent that does not account says
+     * nothing, and nothing is checked.
+     *
+     * @param  array<string, mixed>  $converted
+     *
+     * @throws ValidationException
+     */
+    private function ensureAccountedFor(ForeignBackup $backup, array $converted, string $name): void
+    {
+        if (! array_key_exists('read', $converted)) {
+            return;
+        }
+
+        $read = (int) $converted['read'];
+        $bytes = (int) ($converted['read_bytes'] ?? 0);
+
+        if ($read === $backup->size['entries'] && $bytes === $backup->size['bytes']) {
+            return;
+        }
+
+        try {
+            $this->agent->call('backup.server_delete', ['names' => [$name]], 60);
+        } catch (AgentException) {
+            // The import fails either way; a file left behind shows in the folder.
+        }
+
+        throw ValidationException::withMessages(['import' => __('The backup read differently the second time: :first files and folders (:first_size) at first, :second (:second_size) now. It may be damaged, or it changed during the import: copy it here again and import it again.', [
+            'first' => Number::format($backup->size['entries']),
+            'first_size' => Number::fileSize($backup->size['bytes'], maxPrecision: 1),
+            'second' => Number::format($read),
+            'second_size' => Number::fileSize($bytes, maxPrecision: 1),
+        ])]);
     }
 
     /**
