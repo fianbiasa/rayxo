@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { useNavigation } from '@/hooks/use-navigation';
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 /** Remembers, per browser, whether the viewer collapsed the dock. */
@@ -46,8 +47,8 @@ export function AppDock() {
             <div className="pointer-events-none sticky bottom-3 z-30 hidden justify-center px-4 pb-3 lg:flex">
                 <button
                     type="button"
-                    aria-label="Tampilkan dock"
-                    title="Tampilkan dock"
+                    aria-label={t('Show dock')}
+                    title={t('Show dock')}
                     onClick={() => setDockHidden(false)}
                     className={cn(
                         'pointer-events-auto flex size-8 items-center justify-center rounded-full border bg-card/85 text-muted-foreground backdrop-blur-xl transition-colors hover:text-foreground',
@@ -62,7 +63,7 @@ export function AppDock() {
 
     return (
         <nav
-            aria-label="Dock"
+            aria-label={t('Dock')}
             className="pointer-events-none sticky bottom-3 z-30 hidden justify-center px-4 pb-3 lg:flex"
         >
             <ul
@@ -104,8 +105,8 @@ export function AppDock() {
                 <li>
                     <button
                         type="button"
-                        aria-label="Sembunyikan dock"
-                        title="Sembunyikan dock"
+                        aria-label={t('Hide dock')}
+                        title={t('Hide dock')}
                         onClick={() => setDockHidden(true)}
                         className="flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                     >

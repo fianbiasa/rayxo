@@ -10,6 +10,7 @@ import {
 import { Panel } from '@/components/panel';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { t } from '@/lib/i18n';
 import type { RouteFormDefinition } from '@/wayfinder';
 
 type Action =
@@ -84,7 +85,7 @@ export function DnsTemplatePanel({
                                         openDialog({ type: 'create' })
                                     }
                                 >
-                                    <Plus /> Tambah record
+                                    <Plus /> {t('Add record')}
                                 </Button>
                             </>
                         )}
@@ -93,8 +94,9 @@ export function DnsTemplatePanel({
             >
                 {template.length === 0 ? (
                     <p className="px-6 pt-2 pb-8 text-sm text-muted-foreground">
-                        Template kosong: zone baru tidak punya record selain
-                        nameserver.
+                        {t(
+                            'The template is empty: new zones have no records other than the nameservers.',
+                        )}
                     </p>
                 ) : (
                     <DnsRecordsTable
@@ -133,13 +135,19 @@ export function DnsTemplatePanel({
                                 }
                                 title={
                                     action.type === 'edit'
-                                        ? 'Ubah record template'
-                                        : 'Tambah record template'
+                                        ? t('Edit template record')
+                                        : t('Add template record')
                                 }
-                                description="Berlaku untuk zone baru dan zone yang di-reset."
+                                description={t(
+                                    'Applies to new zones and zones that are reset.',
+                                )}
                                 suffix=".{domain}"
-                                nameHelp="Kosongkan atau isi @ untuk domain itu sendiri."
-                                contentHelp="Pakai {domain} untuk nama domain dan {ip} untuk alamat IP server."
+                                nameHelp={t(
+                                    'Leave it empty or enter @ for the domain itself.',
+                                )}
+                                contentHelp={t(
+                                    "Use {domain} for the domain name and {ip} for the server's IP address.",
+                                )}
                                 types={types}
                                 record={
                                     action.type === 'edit'
@@ -153,9 +161,17 @@ export function DnsTemplatePanel({
                             <DnsConfirmForm
                                 key={`delete-${action.record.id}`}
                                 form={routes.destroy.form(action.record.id)}
-                                title={`Hapus ${action.record.type} ${action.record.name} dari template?`}
-                                description="Zone baru tidak lagi mendapat record ini. Zone yang sudah ada tidak berubah."
-                                confirm="Hapus dari template"
+                                title={t(
+                                    'Delete :type record :name from the template?',
+                                    {
+                                        type: action.record.type,
+                                        name: action.record.name,
+                                    },
+                                )}
+                                description={t(
+                                    'New zones will no longer get this record. Existing zones will not change.',
+                                )}
+                                confirm={t('Delete from the template')}
                                 onSuccess={closeDialog}
                             />
                         )}

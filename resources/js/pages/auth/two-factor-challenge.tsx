@@ -11,6 +11,8 @@ import {
 } from '@/components/ui/input-otp';
 import { Spinner } from '@/components/ui/spinner';
 import { OTP_MAX_LENGTH } from '@/hooks/use-two-factor-auth';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tk } from '@/lib/i18n';
 import { store } from '@/routes/two-factor/login';
 
 export default function TwoFactorChallenge() {
@@ -18,24 +20,26 @@ export default function TwoFactorChallenge() {
     const [code, setCode] = useState<string>('');
 
     const authConfigContent = useMemo<{
-        title: string;
-        description: string;
-        toggleText: string;
+        title: TranslationKey;
+        description: TranslationKey;
+        toggleText: TranslationKey;
     }>(() => {
         if (showRecoveryInput) {
             return {
-                title: 'Kode pemulihan',
-                description:
-                    'Konfirmasi akses ke akun kamu dengan memasukkan salah satu kode pemulihan darurat.',
-                toggleText: 'masuk dengan kode autentikasi',
+                title: tk('Recovery code'),
+                description: tk(
+                    'Confirm access to your account by entering one of your emergency recovery codes.',
+                ),
+                toggleText: tk('sign in with an authentication code'),
             };
         }
 
         return {
-            title: 'Kode autentikasi',
-            description:
-                'Masukkan kode autentikasi dari aplikasi autentikator kamu.',
-            toggleText: 'masuk dengan kode pemulihan',
+            title: tk('Authentication code'),
+            description: tk(
+                'Enter the authentication code from your authenticator app.',
+            ),
+            toggleText: tk('sign in with a recovery code'),
         };
     }, [showRecoveryInput]);
 
@@ -52,7 +56,7 @@ export default function TwoFactorChallenge() {
 
     return (
         <>
-            <Head title="Autentikasi dua faktor" />
+            <Head title={t('Two-factor authentication')} />
 
             <div>
                 <Form
@@ -68,7 +72,7 @@ export default function TwoFactorChallenge() {
                                     <Input
                                         name="recovery_code"
                                         type="text"
-                                        placeholder="Masukkan kode pemulihan"
+                                        placeholder={t('Enter a recovery code')}
                                         className="font-mono"
                                         autoFocus={showRecoveryInput}
                                         required
@@ -112,20 +116,23 @@ export default function TwoFactorChallenge() {
                                 disabled={processing}
                             >
                                 {processing && <Spinner />}
-                                Lanjutkan
+                                {t('Continue')}
                             </Button>
 
                             <div className="text-center text-sm text-muted-foreground">
-                                <span>atau kamu bisa </span>
-                                <button
-                                    type="button"
-                                    className="cursor-pointer font-semibold text-primary underline-offset-4 transition-colors hover:underline"
-                                    onClick={() =>
-                                        toggleRecoveryMode(clearErrors)
-                                    }
-                                >
-                                    {authConfigContent.toggleText}
-                                </button>
+                                {t('or you can :action', {
+                                    action: (
+                                        <button
+                                            type="button"
+                                            className="cursor-pointer font-semibold text-primary underline-offset-4 transition-colors hover:underline"
+                                            onClick={() =>
+                                                toggleRecoveryMode(clearErrors)
+                                            }
+                                        >
+                                            {t(authConfigContent.toggleText)}
+                                        </button>
+                                    ),
+                                })}
                             </div>
                         </>
                     )}

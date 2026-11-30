@@ -19,6 +19,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { formatBytes, formatRelative } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { intlLocale, t, tc, tk } from '@/lib/i18n';
 import { kill } from '@/routes/admin/processes';
 
 type Process = {
@@ -58,22 +60,27 @@ type Props = {
     signals: Signal[];
 };
 
-const signalLabels: Record<Signal, { title: string; description: string }> = {
+const signalLabels: Record<
+    Signal,
+    { title: TranslationKey; description: TranslationKey }
+> = {
     TERM: {
-        title: 'Hentikan',
-        description:
-            'Proses diminta berhenti (SIGTERM), sehingga bisa menyimpan pekerjaannya dulu.',
+        title: tk('Terminate'),
+        description: tk(
+            'The process is asked to stop (SIGTERM), so it can save its work first.',
+        ),
     },
     KILL: {
-        title: 'Paksa hentikan',
-        description:
-            'Proses langsung dihentikan (SIGKILL) tanpa kesempatan menyimpan apa pun. Pakai kalau Hentikan tidak berhasil.',
+        title: tk('Kill'),
+        description: tk(
+            "The process is stopped at once (SIGKILL), with no chance to save anything. Use it when Terminate doesn't work.",
+        ),
     },
 };
 
 function percent(part: number, whole: number): string {
     return whole > 0
-        ? `${((part / whole) * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%`
+        ? `${((part / whole) * 100).toLocaleString(intlLocale(), { maximumFractionDigits: 1 })}%`
         : '';
 }
 
@@ -154,11 +161,13 @@ export default function Processes({ snapshot, signals }: Props) {
 
     return (
         <>
-            <Head title="Proses" />
+            <Head title={t('Processes')} />
 
             <PageHeader
-                title="Proses"
-                description="Proses yang berjalan di server, yang paling sibuk di atas. CPU diukur selama setengah detik, dalam persen satu CPU."
+                title={t('Processes')}
+                description={t(
+                    'Processes running on the server, busiest first. CPU is measured over half a second, as a percentage of one CPU.',
+                )}
                 actions={
                     <div className="flex items-center gap-4">
                         <div className="flex items-center gap-2">
@@ -170,7 +179,7 @@ export default function Processes({ snapshot, signals }: Props) {
                                 }
                             />
                             <Label htmlFor="auto-refresh">
-                                Perbarui otomatis
+                                {t('Auto-refresh')}
                             </Label>
                         </div>
                         <Button
@@ -183,7 +192,7 @@ export default function Processes({ snapshot, signals }: Props) {
                                     refreshing ? 'animate-spin' : undefined
                                 }
                             />
-                            Perbarui
+                            {t('Refresh')}
                         </Button>
                     </div>
                 }
@@ -198,18 +207,30 @@ export default function Processes({ snapshot, signals }: Props) {
             {result && (
                 <>
                     <Panel
-                        title="Pemakaian per user"
-                        description={`${result.total.toLocaleString('id-ID')} proses, ${result.cpus} CPU (100% = satu CPU penuh), RAM ${formatBytes(result.memory_total)}.`}
+                        title={t('Usage per user')}
+                        description={t(
+                            ':processes, :cpus (100% = one full CPU), :memory RAM.',
+                            {
+                                processes: tc(
+                                    ':count process|:count processes',
+                                    result.total,
+                                ),
+                                cpus: tc(':count CPU|:count CPUs', result.cpus),
+                                memory: formatBytes(result.memory_total),
+                            },
+                        )}
                         flush
                     >
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>User</th>
+                                    <th className={tableStyles.th}>
+                                        {t('System user')}
+                                    </th>
                                     <th
                                         className={`${tableStyles.th} text-right`}
                                     >
-                                        Proses
+                                        {t('Processes')}
                                     </th>
                                     <th
                                         className={`${tableStyles.th} text-right`}
@@ -250,7 +271,10 @@ export default function Processes({ snapshot, signals }: Props) {
                                         <td
                                             className={`${tableStyles.td} text-right font-mono`}
                                         >
-                                            {usage.cpu.toLocaleString('id-ID')}%
+                                            {usage.cpu.toLocaleString(
+                                                intlLocale(),
+                                            )}
+                                            %
                                         </td>
                                         <td
                                             className={`${tableStyles.td} text-right font-mono whitespace-nowrap`}
@@ -270,10 +294,13 @@ export default function Processes({ snapshot, signals }: Props) {
                     </Panel>
 
                     <Panel
-                        title="Semua proses"
+                        title={t('All processes')}
                         description={
                             result.truncated
-                                ? `${result.processes.length} proses tersibuk dari ${result.total}.`
+                                ? t('The :shown busiest of :total processes.', {
+                                      shown: result.processes.length,
+                                      total: result.total,
+                                  })
                                 : undefined
                         }
                         action={
@@ -284,8 +311,10 @@ export default function Processes({ snapshot, signals }: Props) {
                                     onChange={(event) =>
                                         setSearch(event.target.value)
                                     }
-                                    placeholder="Cari user, perintah, atau PID"
-                                    aria-label="Cari proses"
+                                    placeholder={t(
+                                        'Search by user, command or PID',
+                                    )}
+                                    aria-label={t('Search processes')}
                                     className="pl-9"
                                 />
                             </div>
@@ -297,7 +326,9 @@ export default function Processes({ snapshot, signals }: Props) {
                                 <thead className={tableStyles.head}>
                                     <tr>
                                         <th className={tableStyles.th}>PID</th>
-                                        <th className={tableStyles.th}>User</th>
+                                        <th className={tableStyles.th}>
+                                            {t('System user')}
+                                        </th>
                                         <th
                                             className={`${tableStyles.th} text-right`}
                                         >
@@ -309,10 +340,10 @@ export default function Processes({ snapshot, signals }: Props) {
                                             RAM
                                         </th>
                                         <th className={tableStyles.th}>
-                                            Mulai
+                                            {t('Started')}
                                         </th>
                                         <th className={tableStyles.th}>
-                                            Perintah
+                                            {t('Command')}
                                         </th>
                                         <th className={tableStyles.th} />
                                     </tr>
@@ -337,7 +368,7 @@ export default function Processes({ snapshot, signals }: Props) {
                                                 className={`${tableStyles.td} text-right font-mono text-xs`}
                                             >
                                                 {process.cpu.toLocaleString(
-                                                    'id-ID',
+                                                    intlLocale(),
                                                 )}
                                                 %
                                             </td>
@@ -370,7 +401,12 @@ export default function Processes({ snapshot, signals }: Props) {
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
-                                                        aria-label={`Hentikan proses ${process.pid}`}
+                                                        aria-label={t(
+                                                            'Stop process :pid',
+                                                            {
+                                                                pid: process.pid,
+                                                            },
+                                                        )}
                                                         onClick={() => {
                                                             setError(null);
                                                             setPending({
@@ -390,7 +426,7 @@ export default function Processes({ snapshot, signals }: Props) {
                         </div>
                         {processes.length === 0 && (
                             <p className="px-6 py-6 text-sm text-muted-foreground">
-                                Tidak ada proses yang cocok.
+                                {t('No matching processes.')}
                             </p>
                         )}
                     </Panel>
@@ -410,8 +446,10 @@ export default function Processes({ snapshot, signals }: Props) {
                         <>
                             <DialogHeader>
                                 <DialogTitle className="flex items-center gap-2">
-                                    <Cpu className="size-5" /> Hentikan proses{' '}
-                                    {pending.process.pid}?
+                                    <Cpu className="size-5" />{' '}
+                                    {t('Stop process :pid?', {
+                                        pid: pending.process.pid,
+                                    })}
                                 </DialogTitle>
                                 <DialogDescription className="break-all">
                                     {pending.process.user}:{' '}
@@ -440,22 +478,22 @@ export default function Processes({ snapshot, signals }: Props) {
                                         />
                                         <span className="grid gap-0.5">
                                             <span className="font-semibold">
-                                                {signalLabels[signal].title}
+                                                {t(signalLabels[signal].title)}
                                             </span>
                                             <span className="text-sm text-muted-foreground">
-                                                {
+                                                {t(
                                                     signalLabels[signal]
-                                                        .description
-                                                }
+                                                        .description,
+                                                )}
                                             </span>
                                         </span>
                                     </label>
                                 ))}
                             </div>
                             <p className="text-sm text-muted-foreground">
-                                Menghentikan layanan server (Nginx, MariaDB,
-                                PHP-FPM, dan lainnya) membuat website terputus
-                                sampai layanan itu jalan lagi.
+                                {t(
+                                    'Stopping a server service (Nginx, MariaDB, PHP-FPM and others) cuts websites off until that service runs again.',
+                                )}
                             </p>
                             {error && (
                                 <Alert variant="destructive">
@@ -465,7 +503,7 @@ export default function Processes({ snapshot, signals }: Props) {
                             <DialogFooter className="gap-2">
                                 <DialogClose asChild>
                                     <Button type="button" variant="secondary">
-                                        Batal
+                                        {t('Cancel')}
                                     </Button>
                                 </DialogClose>
                                 <Button
@@ -474,7 +512,7 @@ export default function Processes({ snapshot, signals }: Props) {
                                     onClick={send}
                                 >
                                     {processing && <Spinner />}
-                                    {signalLabels[pending.signal].title}
+                                    {t(signalLabels[pending.signal].title)}
                                 </Button>
                             </DialogFooter>
                         </>

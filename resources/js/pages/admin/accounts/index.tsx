@@ -49,7 +49,9 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { useInitials } from '@/hooks/use-initials';
 import { cn } from '@/lib/utils';
-import { formatDateTime, formatDiskUsage, roleLabels } from '@/lib/format';
+import { formatDateTime, formatDiskUsage, roleLabel } from '@/lib/format';
+import { t, tc, tk } from '@/lib/i18n';
+import type { TranslationKey } from '@/lib/i18n';
 import { accountRoutes } from '@/lib/scoped-routes';
 import type { AccountScope } from '@/lib/scoped-routes';
 import { update as updateOwner } from '@/routes/admin/accounts/owner';
@@ -142,20 +144,20 @@ type Props = {
 type AccountSort = 'newest' | 'oldest' | 'username' | 'disk';
 
 /** The orders the list can be sorted in. */
-const sortOptions: { value: AccountSort; label: string }[] = [
-    { value: 'newest', label: 'Terbaru' },
-    { value: 'oldest', label: 'Terlama' },
-    { value: 'username', label: 'Username A–Z' },
-    { value: 'disk', label: 'Disk terbesar' },
+const sortOptions: { value: AccountSort; label: TranslationKey }[] = [
+    { value: 'newest', label: tk('Newest') },
+    { value: 'oldest', label: tk('Oldest') },
+    { value: 'username', label: tk('Username A–Z') },
+    { value: 'disk', label: tk('Most disk used') },
 ];
 
 /** The statuses the list can be narrowed to, as the status badges name them. */
-const statusFilters: { value: AccountStatus; label: string }[] = [
-    { value: 'active', label: 'Aktif' },
-    { value: 'suspended', label: 'Suspend' },
-    { value: 'pending', label: 'Disiapkan' },
-    { value: 'failed', label: 'Gagal' },
-    { value: 'deleting', label: 'Dihapus' },
+const statusFilters: { value: AccountStatus; label: TranslationKey }[] = [
+    { value: 'active', label: tk('Active') },
+    { value: 'suspended', label: tk('Suspended') },
+    { value: 'pending', label: tk('Setting up') },
+    { value: 'failed', label: tk('Failed') },
+    { value: 'deleting', label: tk('Deleting') },
 ];
 
 const filterTriggerClass = 'h-10 w-36 rounded-xl bg-card';
@@ -262,20 +264,24 @@ export default function AccountsIndex({
 
     return (
         <>
-            <Head title="Accounts" />
+            <Head title={t('Accounts')} />
 
             <PageHeader
-                title="Accounts"
+                title={t('Accounts')}
                 description={
                     isAdmin
-                        ? 'Akun panel: akun hosting beserta user Linux-nya di server, reseller, dan administrator.'
-                        : 'Akun hosting milik Anda, dibatasi paket reseller Anda.'
+                        ? t(
+                              'Panel accounts: hosting accounts with their Linux users on the server, resellers, and administrators.',
+                          )
+                        : t(
+                              'Your hosting accounts, limited by your reseller package.',
+                          )
                 }
                 actions={
                     <Button asChild size="lg">
                         <Link href={routes.create()}>
                             <Plus />
-                            Buat akun
+                            {t('Create account')}
                         </Link>
                     </Button>
                 }
@@ -283,8 +289,11 @@ export default function AccountsIndex({
 
             <Panel
                 flush
-                title="Daftar akun"
-                description={`${accounts.total} akun`}
+                title={t('Account list')}
+                description={tc(
+                    ':count account|:count accounts',
+                    accounts.total,
+                )}
                 action={
                     <Form
                         {...routes.index.form()}
@@ -308,7 +317,7 @@ export default function AccountsIndex({
                             }
                         >
                             <SelectTrigger
-                                aria-label="Urutkan"
+                                aria-label={t('Sort')}
                                 className={filterTriggerClass}
                             >
                                 <SelectValue />
@@ -319,7 +328,7 @@ export default function AccountsIndex({
                                         key={option.value}
                                         value={option.value}
                                     >
-                                        {option.label}
+                                        {t(option.label)}
                                     </SelectItem>
                                 ))}
                             </SelectContent>
@@ -337,20 +346,20 @@ export default function AccountsIndex({
                                 onValueChange={setRoleFilter}
                             >
                                 <SelectTrigger
-                                    aria-label="Filter peran"
+                                    aria-label={t('Filter by role')}
                                     className={filterTriggerClass}
                                 >
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent className="rounded-xl">
                                     <SelectItem value="all">
-                                        Semua peran
+                                        {t('All roles')}
                                     </SelectItem>
                                     {(
                                         ['user', 'reseller', 'admin'] as Role[]
                                     ).map((role) => (
                                         <SelectItem key={role} value={role}>
-                                            {roleLabels[role]}
+                                            {roleLabel(role)}
                                         </SelectItem>
                                     ))}
                                 </SelectContent>
@@ -362,14 +371,14 @@ export default function AccountsIndex({
                                 onValueChange={setOwnerFilter}
                             >
                                 <SelectTrigger
-                                    aria-label="Filter pemilik"
+                                    aria-label={t('Filter by owner')}
                                     className={filterTriggerClass}
                                 >
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent className="rounded-xl">
                                     <SelectItem value="all">
-                                        Semua pemilik
+                                        {t('All owners')}
                                     </SelectItem>
                                     {owners.map((owner) => (
                                         <SelectItem
@@ -401,21 +410,21 @@ export default function AccountsIndex({
                             onValueChange={setStatusFilter}
                         >
                             <SelectTrigger
-                                aria-label="Filter status"
+                                aria-label={t('Filter by status')}
                                 className={filterTriggerClass}
                             >
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent className="rounded-xl">
                                 <SelectItem value="all">
-                                    Semua status
+                                    {t('All statuses')}
                                 </SelectItem>
                                 {statusFilters.map((option) => (
                                     <SelectItem
                                         key={option.value}
                                         value={option.value}
                                     >
-                                        {option.label}
+                                        {t(option.label)}
                                     </SelectItem>
                                 ))}
                             </SelectContent>
@@ -425,13 +434,15 @@ export default function AccountsIndex({
                             onValueChange={setPackageFilter}
                         >
                             <SelectTrigger
-                                aria-label="Filter paket"
+                                aria-label={t('Filter by package')}
                                 className={filterTriggerClass}
                             >
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent className="rounded-xl">
-                                <SelectItem value="all">Semua paket</SelectItem>
+                                <SelectItem value="all">
+                                    {t('All packages')}
+                                </SelectItem>
                                 {packages.map((option) => (
                                     <SelectItem
                                         key={option.id}
@@ -448,14 +459,16 @@ export default function AccountsIndex({
                                 type="search"
                                 name="search"
                                 defaultValue={filters.search}
-                                placeholder="Cari username, nama, atau email"
-                                aria-label="Cari akun"
+                                placeholder={t(
+                                    'Search by username, name or email',
+                                )}
+                                aria-label={t('Search accounts')}
                                 maxLength={100}
                                 className="h-10 pl-10"
                             />
                         </div>
                         <Button type="submit" variant="outline">
-                            Cari
+                            {t('Search')}
                         </Button>
                     </Form>
                 }
@@ -467,10 +480,14 @@ export default function AccountsIndex({
                         </span>
                         <p className="max-w-sm text-sm text-muted-foreground">
                             {filters.search
-                                ? `Tidak ada akun yang cocok dengan "${filters.search}".`
+                                ? t('No accounts match ":query".', {
+                                      query: filters.search,
+                                  })
                                 : isFiltered
-                                  ? 'Tidak ada akun yang cocok dengan filter ini.'
-                                  : 'Belum ada akun. Buat akun pertama untuk memulai.'}
+                                  ? t('No accounts match these filters.')
+                                  : t(
+                                        'No accounts yet. Create the first account to get started.',
+                                    )}
                         </p>
                     </div>
                 ) : (
@@ -487,7 +504,9 @@ export default function AccountsIndex({
                                 <tr>
                                     <th className={`${tableStyles.th} w-10`}>
                                         <Checkbox
-                                            aria-label="Pilih semua akun di halaman ini"
+                                            aria-label={t(
+                                                'Select all accounts on this page',
+                                            )}
                                             checked={
                                                 allSelected
                                                     ? true
@@ -501,24 +520,38 @@ export default function AccountsIndex({
                                             disabled={selectable.length === 0}
                                         />
                                     </th>
-                                    <th className={tableStyles.th}>Akun</th>
-                                    <th className={tableStyles.th}>Domain</th>
-                                    <th className={tableStyles.th}>Paket</th>
-                                    <th className={tableStyles.th}>Disk</th>
-                                    {isAdmin && (
-                                        <th className={tableStyles.th}>
-                                            Peran
-                                        </th>
-                                    )}
-                                    <th className={tableStyles.th}>Status</th>
-                                    {isAdmin && (
-                                        <th className={tableStyles.th}>
-                                            Pemilik
-                                        </th>
-                                    )}
-                                    <th className={tableStyles.th}>Dibuat</th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        {t('Account')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Domain')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Package')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Disk')}
+                                    </th>
+                                    {isAdmin && (
+                                        <th className={tableStyles.th}>
+                                            {t('Account role')}
+                                        </th>
+                                    )}
+                                    <th className={tableStyles.th}>
+                                        {t('Status')}
+                                    </th>
+                                    {isAdmin && (
+                                        <th className={tableStyles.th}>
+                                            {t('Owner')}
+                                        </th>
+                                    )}
+                                    <th className={tableStyles.th}>
+                                        {t('Created')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -530,7 +563,9 @@ export default function AccountsIndex({
                                     >
                                         <td className={tableStyles.td}>
                                             <Checkbox
-                                                aria-label={`Pilih ${account.username}`}
+                                                aria-label={t('Select :name', {
+                                                    name: account.username,
+                                                })}
                                                 checked={selectedIds.includes(
                                                     account.id,
                                                 )}
@@ -584,11 +619,13 @@ export default function AccountsIndex({
                                             {account.role === 'reseller' ? (
                                                 <>
                                                     {account.reseller_package ??
-                                                        'Tanpa batas'}
+                                                        t('Unlimited')}
                                                     <p className="text-xs text-muted-foreground">
-                                                        {account.owned_accounts ??
-                                                            0}{' '}
-                                                        akun
+                                                        {tc(
+                                                            ':count account|:count accounts',
+                                                            account.owned_accounts ??
+                                                                0,
+                                                        )}
                                                     </p>
                                                 </>
                                             ) : (
@@ -614,7 +651,7 @@ export default function AccountsIndex({
                                         </td>
                                         {isAdmin && (
                                             <td className={tableStyles.td}>
-                                                {roleLabels[account.role]}
+                                                {roleLabel(account.role)}
                                             </td>
                                         )}
                                         <td className={tableStyles.td}>
@@ -784,18 +821,19 @@ function ChangePackageForm({
                 <>
                     <DialogHeader>
                         <DialogTitle>
-                            Ganti paket {account.username}
+                            {t('Change the package of :username', {
+                                username: account.username,
+                            })}
                         </DialogTitle>
                         <DialogDescription>
-                            Batas paket baru langsung berlaku. Kalau akun ini
-                            sudah memakai lebih dari batas paket barunya, yang
-                            sudah ada tetap jalan, tapi akun tidak bisa menambah
-                            lagi.
+                            {t(
+                                "The new package's limits apply right away. If this account already uses more than they allow, what it has keeps working, but it cannot add more.",
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="package_id">Paket</Label>
+                        <Label htmlFor="package_id">{t('Package')}</Label>
                         <PackageSelect
                             id="package_id"
                             packages={packages}
@@ -810,12 +848,12 @@ function ChangePackageForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing && <Spinner />}
-                            Simpan paket
+                            {t('Save package')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -855,7 +893,7 @@ function ChangeAddressesForm({
         {
             name: 'ipv4_address_id',
             label: 'IPv4',
-            none: 'Alamat server',
+            none: t("The server's address"),
             value: ipv4,
             onChange: setIpv4,
             options: addresses.filter((option) => option.version === 4),
@@ -863,7 +901,7 @@ function ChangeAddressesForm({
         {
             name: 'ipv6_address_id',
             label: 'IPv6',
-            none: 'Semua alamat IPv6 server',
+            none: t("All of the server's IPv6 addresses"),
             value: ipv6,
             onChange: setIpv6,
             options: addresses.filter((option) => option.version === 6),
@@ -880,12 +918,15 @@ function ChangeAddressesForm({
             {({ processing, errors }) => (
                 <>
                     <DialogHeader>
-                        <DialogTitle>Alamat IP {account.username}</DialogTitle>
+                        <DialogTitle>
+                            {t('IP addresses of :username', {
+                                username: account.username,
+                            })}
+                        </DialogTitle>
                         <DialogDescription>
-                            Website akun ini dilayani di alamat yang dipilih
-                            saja, dan record DNS website-nya (domain, www,
-                            subdomain) ikut pindah. Email tetap di alamat
-                            server.
+                            {t(
+                                "This account's websites are served only on the chosen addresses, and their DNS records (domain, www, subdomains) move with them. Email stays on the server's address.",
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -923,10 +964,13 @@ function ChangeAddressesForm({
                                             key={option.id}
                                             value={String(option.id)}
                                         >
-                                            {option.address}
                                             {option.dedicated
-                                                ? ' (dedicated)'
-                                                : ' (shared)'}
+                                                ? t(':address (dedicated)', {
+                                                      address: option.address,
+                                                  })
+                                                : t(':address (shared)', {
+                                                      address: option.address,
+                                                  })}
                                         </SelectItem>
                                     ))}
                                 </SelectContent>
@@ -937,20 +981,21 @@ function ChangeAddressesForm({
 
                     {addresses.length === 0 && (
                         <p className="text-sm text-muted-foreground">
-                            Belum ada alamat IP yang bisa diberikan ke akun ini.
-                            Tambahkan dulu di menu Alamat IP.
+                            {t(
+                                'No IP addresses can be given to this account yet. Add one first in the IP addresses menu.',
+                            )}
                         </p>
                     )}
 
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing && <Spinner />}
-                            Simpan alamat
+                            {t('Save addresses')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -976,29 +1021,44 @@ function AccountActionForm({
     const copy = {
         suspend: {
             form: routes.suspend.form(account.id),
-            title: `Suspend ${username}?`,
+            title: t('Suspend :username?', { username }),
             description: isReseller
-                ? `${username} akan dikeluarkan dan tidak bisa masuk lagi. Akun-akun hosting miliknya tetap berjalan; suspend akun-akun itu terpisah kalau perlu.`
-                : `${username} akan dikeluarkan dan tidak bisa masuk lagi. Semua website-nya menampilkan halaman "tidak tersedia" dan akunnya dikunci di server.`,
-            confirm: 'Suspend akun',
+                ? t(
+                      ':username will be signed out and can no longer sign in. The hosting accounts it owns keep running; suspend them separately if needed.',
+                      { username },
+                  )
+                : t(
+                      ':username will be signed out and can no longer sign in. All its websites show an "unavailable" page and the account is locked on the server.',
+                      { username },
+                  ),
+            confirm: t('Suspend the account'),
             variant: 'destructive' as const,
         },
         unsuspend: {
             form: routes.unsuspend.form(account.id),
-            title: `Buka suspend ${username}?`,
+            title: t('Unsuspend :username?', { username }),
             description: isReseller
-                ? `${username} bisa masuk lagi.`
-                : `${username} bisa masuk lagi, website-nya aktif kembali, dan kuncinya di server dibuka.`,
-            confirm: 'Buka suspend',
+                ? t(':username can sign in again.', { username })
+                : t(
+                      ':username can sign in again, its websites come back online, and its lock on the server is lifted.',
+                      { username },
+                  ),
+            confirm: t('Unsuspend'),
             variant: 'default' as const,
         },
         delete: {
             form: routes.destroy.form(account.id),
-            title: `Hapus ${username}?`,
+            title: t('Delete :name?', { name: username }),
             description: isReseller
-                ? `Reseller ${username} beserta paket-paketnya dihapus dari panel. Reseller harus sudah tidak punya akun hosting; pindahkan atau hapus akun-akunnya dulu.`
-                : `Akun ${username} beserta semua file dan website-nya dihapus dari server. Tindakan ini tidak bisa dibatalkan.`,
-            confirm: 'Hapus akun',
+                ? t(
+                      'Reseller :username and its packages are deleted from the panel. The reseller must have no hosting accounts left; move or delete them first.',
+                      { username },
+                  )
+                : t(
+                      'Account :username and all its files and websites are deleted from the server. This cannot be undone.',
+                      { username },
+                  ),
+            confirm: t('Delete account'),
             variant: 'destructive' as const,
         },
     }[type];
@@ -1021,12 +1081,14 @@ function AccountActionForm({
 
                     {type === 'suspend' && (
                         <div className="grid gap-2">
-                            <Label htmlFor="reason">Alasan (opsional)</Label>
+                            <Label htmlFor="reason">
+                                {t('Reason (optional)')}
+                            </Label>
                             <Input
                                 id="reason"
                                 name="reason"
                                 maxLength={255}
-                                placeholder="mis. Tagihan belum dibayar"
+                                placeholder={t('e.g. Unpaid invoice')}
                                 autoComplete="off"
                             />
                             <InputError message={errors.reason} />
@@ -1038,7 +1100,7 @@ function AccountActionForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button
@@ -1098,7 +1160,9 @@ function RowActions({
                     <Button
                         variant="ghost"
                         size="icon"
-                        aria-label={`Aksi untuk ${account.username}`}
+                        aria-label={t('Actions for :name', {
+                            name: account.username,
+                        })}
                     >
                         <MoreHorizontal className="size-5" />
                     </Button>
@@ -1111,14 +1175,14 @@ function RowActions({
                         <DropdownMenuItem
                             onSelect={() => onAction('login-as', account)}
                         >
-                            <LogIn /> Masuk sebagai
+                            <LogIn /> {t('Sign in as')}
                         </DropdownMenuItem>
                     )}
                     {canChangePackage && (
                         <DropdownMenuItem
                             onSelect={() => onAction('package', account)}
                         >
-                            <Package /> Ganti paket
+                            <Package /> {t('Change package')}
                         </DropdownMenuItem>
                     )}
                     {canChangeResellerPackage && (
@@ -1127,35 +1191,35 @@ function RowActions({
                                 onAction('reseller-package', account)
                             }
                         >
-                            <Boxes /> Ganti paket reseller
+                            <Boxes /> {t('Change reseller package')}
                         </DropdownMenuItem>
                     )}
                     {canChangePackage && (
                         <DropdownMenuItem
                             onSelect={() => onAction('addresses', account)}
                         >
-                            <Network /> Alamat IP
+                            <Network /> {t('IP addresses')}
                         </DropdownMenuItem>
                     )}
                     {canTransfer && (
                         <DropdownMenuItem
                             onSelect={() => onAction('transfer', account)}
                         >
-                            <ArrowRightLeft /> Pindah pemilik
+                            <ArrowRightLeft /> {t('Change owner')}
                         </DropdownMenuItem>
                     )}
                     {canSuspend && (
                         <DropdownMenuItem
                             onSelect={() => onAction('suspend', account)}
                         >
-                            <ShieldOff /> Suspend
+                            <ShieldOff /> {t('Suspend')}
                         </DropdownMenuItem>
                     )}
                     {canUnsuspend && (
                         <DropdownMenuItem
                             onSelect={() => onAction('unsuspend', account)}
                         >
-                            <ShieldCheck /> Buka suspend
+                            <ShieldCheck /> {t('Unsuspend')}
                         </DropdownMenuItem>
                     )}
                     {canDelete && (
@@ -1163,7 +1227,7 @@ function RowActions({
                             variant="destructive"
                             onSelect={() => onAction('delete', account)}
                         >
-                            <Trash2 /> Hapus akun
+                            <Trash2 /> {t('Delete account')}
                         </DropdownMenuItem>
                     )}
                 </DropdownMenuContent>
@@ -1185,38 +1249,38 @@ function BulkBar({
     return (
         <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-6 py-3">
             <span className="mr-auto text-sm font-semibold">
-                {count} akun dipilih
+                {tc(':count account selected|:count accounts selected', count)}
             </span>
             <Button
                 variant="outline"
                 size="sm"
                 onClick={() => onAction('package')}
             >
-                <Package /> Ganti paket
+                <Package /> {t('Change package')}
             </Button>
             <Button
                 variant="outline"
                 size="sm"
                 onClick={() => onAction('suspend')}
             >
-                <ShieldOff /> Suspend
+                <ShieldOff /> {t('Suspend')}
             </Button>
             <Button
                 variant="outline"
                 size="sm"
                 onClick={() => onAction('unsuspend')}
             >
-                <ShieldCheck /> Buka suspend
+                <ShieldCheck /> {t('Unsuspend')}
             </Button>
             <Button
                 variant="destructive"
                 size="sm"
                 onClick={() => onAction('delete')}
             >
-                <Trash2 /> Hapus
+                <Trash2 /> {t('Delete')}
             </Button>
             <Button variant="ghost" size="sm" onClick={onClear}>
-                Batal pilih
+                {t('Clear selection')}
             </Button>
         </div>
     );
@@ -1238,39 +1302,55 @@ function BulkActionForm({
 }) {
     const [confirmation, setConfirmation] = useState('');
     const count = ids.length;
+    // The word to type before a bulk delete, in the panel's language.
+    const confirmationWord = t('DELETE');
 
     const copy = {
         package: {
-            title: `Ganti paket ${count} akun?`,
-            description:
-                'Batas paket baru langsung berlaku. Akun yang sudah memakai lebih dari batasnya tetap jalan, tapi tidak bisa menambah lagi.',
-            confirm: 'Simpan paket',
+            title: tc(
+                'Change the package of :count account?|Change the package of :count accounts?',
+                count,
+            ),
+            description: t(
+                "The new package's limits apply right away. Accounts that already use more than their limits keep working, but cannot add more.",
+            ),
+            confirm: t('Save package'),
             variant: 'default' as const,
         },
         suspend: {
-            title: `Suspend ${count} akun?`,
-            description:
-                'Akun-akun ini dikeluarkan dan tidak bisa masuk lagi, website-nya menampilkan halaman "tidak tersedia", dan akunnya dikunci di server. Akun yang tidak aktif dilewati.',
-            confirm: 'Suspend akun',
+            title: tc(
+                'Suspend :count account?|Suspend :count accounts?',
+                count,
+            ),
+            description: t(
+                'These accounts are signed out and can no longer sign in, their websites show an "unavailable" page, and the accounts are locked on the server. Accounts that are not active are skipped.',
+            ),
+            confirm: tc('Suspend account|Suspend accounts', count),
             variant: 'destructive' as const,
         },
         unsuspend: {
-            title: `Buka suspend ${count} akun?`,
-            description:
-                'Akun-akun ini bisa masuk lagi dan website-nya aktif kembali. Akun yang tidak di-suspend dilewati.',
-            confirm: 'Buka suspend',
+            title: tc(
+                'Unsuspend :count account?|Unsuspend :count accounts?',
+                count,
+            ),
+            description: t(
+                'These accounts can sign in again and their websites come back online. Accounts that are not suspended are skipped.',
+            ),
+            confirm: t('Unsuspend'),
             variant: 'default' as const,
         },
         delete: {
-            title: `Hapus ${count} akun?`,
-            description:
-                'Akun-akun ini beserta semua file, website, database dan email-nya dihapus dari server. Tindakan ini tidak bisa dibatalkan.',
-            confirm: 'Hapus akun',
+            title: tc('Delete :count account?|Delete :count accounts?', count),
+            description: t(
+                'These accounts and all their files, websites, databases and email are deleted from the server. This cannot be undone.',
+            ),
+            confirm: tc('Delete account|Delete accounts', count),
             variant: 'destructive' as const,
         },
     }[type];
 
-    const isConfirmed = type !== 'delete' || confirmation.trim() === 'HAPUS';
+    const isConfirmed =
+        type !== 'delete' || confirmation.trim() === confirmationWord;
 
     return (
         <Form
@@ -1296,13 +1376,13 @@ function BulkActionForm({
                     {type === 'suspend' && (
                         <div className="grid gap-2">
                             <Label htmlFor="bulk-reason">
-                                Alasan (opsional)
+                                {t('Reason (optional)')}
                             </Label>
                             <Input
                                 id="bulk-reason"
                                 name="reason"
                                 maxLength={255}
-                                placeholder="mis. Tagihan belum dibayar"
+                                placeholder={t('e.g. Unpaid invoice')}
                                 autoComplete="off"
                             />
                             <InputError message={errors.reason} />
@@ -1311,7 +1391,7 @@ function BulkActionForm({
 
                     {type === 'package' && (
                         <div className="grid gap-2">
-                            <Label htmlFor="bulk-package">Paket</Label>
+                            <Label htmlFor="bulk-package">{t('Package')}</Label>
                             <PackageSelect
                                 id="bulk-package"
                                 packages={packages}
@@ -1325,8 +1405,13 @@ function BulkActionForm({
                     {type === 'delete' && (
                         <div className="grid gap-2">
                             <Label htmlFor="bulk-confirmation">
-                                Ketik <span className="font-mono">HAPUS</span>{' '}
-                                untuk mengonfirmasi
+                                {t('Type :word to confirm', {
+                                    word: (
+                                        <span className="font-mono">
+                                            {confirmationWord}
+                                        </span>
+                                    ),
+                                })}
                             </Label>
                             <Input
                                 id="bulk-confirmation"
@@ -1345,7 +1430,7 @@ function BulkActionForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button
@@ -1380,13 +1465,15 @@ function LoginAsForm({
                 <>
                     <DialogHeader>
                         <DialogTitle>
-                            Masuk sebagai {account.username}?
+                            {t('Sign in as :username?', {
+                                username: account.username,
+                            })}
                         </DialogTitle>
                         <DialogDescription>
-                            Anda melihat dan mengelola panel persis seperti{' '}
-                            {account.username}. Semua yang Anda lakukan tercatat
-                            di audit log atas nama Anda. Kata sandi, email, dan
-                            2FA {account.username} tidak bisa diubah dari sana.
+                            {t(
+                                'You see and manage the panel exactly as :username does. Everything you do is recorded in the audit log under your name. The password, email and 2FA of :username cannot be changed from there.',
+                                { username: account.username },
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -1395,12 +1482,14 @@ function LoginAsForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing ? <Spinner /> : <LogIn />}
-                            Masuk sebagai {account.username}
+                            {t('Sign in as :username', {
+                                username: account.username,
+                            })}
                         </Button>
                     </DialogFooter>
                 </>
@@ -1446,17 +1535,19 @@ function TransferForm({
                 <>
                     <DialogHeader>
                         <DialogTitle>
-                            Pindahkan {account.username} ke pemilik lain
+                            {t('Move :username to another owner', {
+                                username: account.username,
+                            })}
                         </DialogTitle>
                         <DialogDescription>
-                            Akun ini dikelola pemilik barunya, dengan salah satu
-                            paket milik pemilik itu. Website dan datanya tidak
-                            berubah. Jatah reseller tujuan tetap berlaku.
+                            {t(
+                                "This account is then managed by its new owner, on one of that owner's packages. Its websites and data do not change. The receiving reseller's allowance still applies.",
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="owner_id">Pemilik baru</Label>
+                        <Label htmlFor="owner_id">{t('New owner')}</Label>
                         <input type="hidden" name="owner_id" value={ownerId} />
                         <Select value={ownerId} onValueChange={setOwnerId}>
                             <SelectTrigger
@@ -1465,7 +1556,9 @@ function TransferForm({
                                     errors.owner_id ? true : undefined
                                 }
                             >
-                                <SelectValue placeholder="Pilih pemilik" />
+                                <SelectValue
+                                    placeholder={t('Choose an owner')}
+                                />
                             </SelectTrigger>
                             <SelectContent className="rounded-xl">
                                 {choices.map((choice) => (
@@ -1474,7 +1567,7 @@ function TransferForm({
                                         value={String(choice.id)}
                                     >
                                         {choice.username} ·{' '}
-                                        {roleLabels[choice.role]}
+                                        {roleLabel(choice.role)}
                                     </SelectItem>
                                 ))}
                             </SelectContent>
@@ -1483,7 +1576,7 @@ function TransferForm({
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="transfer-package">Paket</Label>
+                        <Label htmlFor="transfer-package">{t('Package')}</Label>
                         <PackageSelect
                             key={ownerId}
                             id="transfer-package"
@@ -1499,7 +1592,7 @@ function TransferForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button
@@ -1507,7 +1600,7 @@ function TransferForm({
                             disabled={processing || ownerId === ''}
                         >
                             {processing && <Spinner />}
-                            Pindahkan akun
+                            {t('Move account')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -1537,19 +1630,20 @@ function ResellerPackageForm({
                 <>
                     <DialogHeader>
                         <DialogTitle>
-                            Ganti paket reseller {account.username}
+                            {t('Change the reseller package of :username', {
+                                username: account.username,
+                            })}
                         </DialogTitle>
                         <DialogDescription>
-                            Jatah baru langsung berlaku. Kalau reseller ini
-                            sudah membagikan lebih dari jatah barunya,
-                            akun-akunnya tetap jalan, tapi ia tidak bisa
-                            menambah lagi.
+                            {t(
+                                'The new allowance applies right away. If this reseller has already handed out more than its new allowance, its accounts keep working, but it cannot add more.',
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
                     <div className="grid gap-2">
                         <Label htmlFor="reseller_package_id">
-                            Paket reseller
+                            {t('Reseller package')}
                         </Label>
                         <PackageSelect
                             id="reseller_package_id"
@@ -1564,12 +1658,12 @@ function ResellerPackageForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing && <Spinner />}
-                            Simpan paket reseller
+                            {t('Save reseller package')}
                         </Button>
                     </DialogFooter>
                 </>

@@ -204,7 +204,7 @@ class NotificationTest extends TestCase
         $verified = NotificationChannel::factory()->for($this->account)->create(['events' => ['ssl_failed']]);
         $unverified = NotificationChannel::factory()->for($this->reseller)->unverified()->create(['events' => ['ssl_failed']]);
 
-        $count = app(NotificationService::class)->aboutAccount($this->account, NotificationEvents::SSL_FAILED, 'SSL', 'Body', 'verify:alert');
+        $count = app(NotificationService::class)->aboutAccount($this->account, NotificationEvents::SSL_FAILED, fn (): array => ['SSL', 'Body'], 'verify:alert');
 
         $this->assertSame(1, $count);
         Queue::assertPushed(DeliverAlert::class, fn (DeliverAlert $job): bool => $job->channelId === $verified->id);
@@ -242,10 +242,47 @@ class NotificationTest extends TestCase
 
         $notifications = app(NotificationService::class);
 
-        $this->assertSame(3, $notifications->aboutAccount($this->account, NotificationEvents::QUOTA_EXCEEDED, 'Full', 'Body', 'test:1'));
-        $this->assertSame(0, $notifications->aboutAccount($this->account, NotificationEvents::QUOTA_EXCEEDED, 'Full', 'Body', 'test:1'));
+        $this->assertSame(3, $notifications->aboutAccount($this->account, NotificationEvents::QUOTA_EXCEEDED, fn (): array => ['Full', 'Body'], 'test:1'));
+        $this->assertSame(0, $notifications->aboutAccount($this->account, NotificationEvents::QUOTA_EXCEEDED, fn (): array => ['Full', 'Body'], 'test:1'));
 
         Queue::assertPushed(DeliverAlert::class, 3);
+    }
+
+    public function test_each_recipient_gets_an_alert_in_its_own_language()
+    {
+        $this->account->forceFill(['locale' => 'id'])->save();
+        $this->admin->forceFill(['locale' => 'en'])->save();
+        $accountChannel = NotificationChannel::factory()->for($this->account)->create(['events' => ['ssl_failed']]);
+        $adminChannel = NotificationChannel::factory()->for($this->admin)->create(['events' => ['ssl_failed']]);
+
+        app(NotificationService::class)->aboutAccount(
+            $this->account,
+            NotificationEvents::SSL_FAILED,
+            fn (): array => [__('No certificate for :domain', ['domain' => 'example.com']), __('Test alert')],
+            'test:language',
+        );
+
+        Queue::assertPushed(DeliverAlert::class, fn (DeliverAlert $job): bool => $job->channelId === $accountChannel->id
+            && $job->subject === 'Sertifikat untuk example.com gagal dibuat'
+            && $job->body === 'Tes notifikasi');
+        Queue::assertPushed(DeliverAlert::class, fn (DeliverAlert $job): bool => $job->channelId === $adminChannel->id
+            && $job->subject === 'No certificate for example.com'
+            && $job->body === 'Test alert');
+        $this->assertSame('en', app()->getLocale());
+    }
+
+    public function test_a_verification_code_is_in_the_language_of_the_channels_owner()
+    {
+        config(['mail.default' => 'array']);
+        $this->account->forceFill(['locale' => 'id'])->save();
+        $channel = NotificationChannel::factory()->for($this->account)->unverified()->create(['target' => 'budi@example.com']);
+
+        (new SendVerificationCode($channel->id, '482913'))->handle(app(TelegramBot::class));
+
+        $sent = app('mailer')->getSymfonyTransport()->messages();
+        $this->assertCount(1, $sent);
+        $this->assertSame('Verifikasi notifikasi RAYXO kamu', $sent[0]->getOriginalMessage()->getSubject());
+        $this->assertStringContainsString('Kode verifikasi kamu adalah 482913.', $sent[0]->getOriginalMessage()->getTextBody());
     }
 
     public function test_alerts_are_sent_by_email_and_telegram_and_failures_are_kept()

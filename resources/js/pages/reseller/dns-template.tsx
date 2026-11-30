@@ -5,6 +5,7 @@ import { DnsTemplatePanel } from '@/components/dns-template-panel';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { t } from '@/lib/i18n';
 import {
     copy,
     destroy,
@@ -30,28 +31,36 @@ export default function ResellerDnsTemplate({
 }) {
     return (
         <>
-            <Head title="Template DNS" />
+            <Head title={t('DNS template')} />
 
             <PageHeader
-                title="Template DNS"
-                description={`Record yang dimiliki setiap zone baru akun Anda dan zone yang di-reset. Nameserver zone: ${nameservers.join(', ')}.`}
+                title={t('DNS template')}
+                description={t(
+                    'The records every new or reset zone of your accounts starts with. Zone nameservers: :nameservers.',
+                    { nameservers: nameservers.join(', ') },
+                )}
             />
 
             <DnsTemplatePanel
-                title={own ? 'Template Anda' : 'Template admin'}
+                title={own ? t('Your template') : t("Administrators' template")}
                 description={
                     own
-                        ? '{domain} diganti nama domain, {ip} alamat IP server. Zone yang sudah ada tidak berubah.'
-                        : 'Akun Anda memakai template admin. Buat template sendiri untuk mengubahnya; template admin disalin sebagai awal.'
+                        ? t(
+                              "{domain} is replaced by the domain name and {ip} by the server's IP address. Existing zones do not change.",
+                          )
+                        : t(
+                              "Your accounts use the administrators' template. Create your own template to change it; it starts as a copy of the administrators' template.",
+                          )
                 }
                 template={template}
                 types={types}
                 routes={own ? { store, update, destroy, reset } : null}
                 reset={{
-                    label: 'Pakai template admin',
-                    title: 'Kembali ke template admin?',
-                    description:
-                        'Template Anda dihapus, dan zone baru akun Anda kembali memakai template admin. Zone yang sudah ada tidak berubah.',
+                    label: t("Use the administrators' template"),
+                    title: t("Go back to the administrators' template?"),
+                    description: t(
+                        "Your template will be deleted, and new zones of your accounts will use the administrators' template again. Existing zones will not change.",
+                    ),
                 }}
                 actions={
                     !own && (
@@ -62,7 +71,7 @@ export default function ResellerDnsTemplate({
                             {({ processing }) => (
                                 <Button type="submit" disabled={processing}>
                                     {processing ? <Spinner /> : <Copy />}
-                                    Buat template sendiri
+                                    {t('Create your own template')}
                                 </Button>
                             )}
                         </Form>

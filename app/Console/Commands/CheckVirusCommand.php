@@ -51,8 +51,10 @@ class CheckVirusCommand extends Command
 
             $notifications->toAdmins(
                 NotificationEvents::VIRUS_FOUND,
-                __('ClamAV quarantined an infected file'),
-                __(':count file(s) were found infected and moved to quarantine. Review them on the Antivirus page.', ['count' => $count]),
+                fn (): array => [
+                    __('ClamAV quarantined an infected file'),
+                    __(':count file(s) were found infected and moved to quarantine. Review them on the Antivirus page.', ['count' => $count]),
+                ],
                 'virus:'.md5(implode("\n", $newIds)),
             );
         }

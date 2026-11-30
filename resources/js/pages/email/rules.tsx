@@ -32,6 +32,8 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tc, tk } from '@/lib/i18n';
 import { index as emailIndex } from '@/routes/email';
 import { update as updateAutoreply } from '@/routes/email/autoreply';
 import { update as updateSpam } from '@/routes/email/spam';
@@ -76,21 +78,21 @@ type Props = {
     spam: SpamSettings;
 };
 
-const fieldLabels: Record<FilterRow['field'], string> = {
-    from: 'Dari',
-    to: 'Kepada atau Cc',
-    subject: 'Subjek',
+const fieldLabels: Record<FilterRow['field'], TranslationKey> = {
+    from: tk('From'),
+    to: tk('To or Cc'),
+    subject: tk('Subject'),
 };
 
-const operatorLabels: Record<FilterRow['operator'], string> = {
-    contains: 'berisi',
-    is: 'sama dengan',
+const operatorLabels: Record<FilterRow['operator'], TranslationKey> = {
+    contains: tk('contains'),
+    is: tk('is exactly'),
 };
 
-const actionLabels: Record<FilterRow['action'], string> = {
-    move: 'Pindahkan ke folder',
-    forward: 'Teruskan salinan ke',
-    discard: 'Hapus',
+const actionLabels: Record<FilterRow['action'], TranslationKey> = {
+    move: tk('Move into folder'),
+    forward: tk('Forward a copy to'),
+    discard: tk('Delete'),
 };
 
 const textareaClass =
@@ -108,25 +110,31 @@ export default function EmailRules({
 }: Props) {
     return (
         <>
-            <Head title={`Filter ${mailbox.address}`} />
+            <Head
+                title={t('Filters for :address', { address: mailbox.address })}
+            />
 
             <div>
                 <Button asChild variant="ghost" size="sm">
                     <Link href={emailIndex()}>
-                        <ArrowLeft /> Semua akun email
+                        <ArrowLeft /> {t('All email accounts')}
                     </Link>
                 </Button>
             </div>
 
             <PageHeader
                 title={<span className="break-all">{mailbox.address}</span>}
-                description="Filter spam, balasan otomatis dan filter untuk email yang masuk ke akun ini. Spam ditangani lebih dulu, jadi tidak pernah dibalas otomatis."
+                description={t(
+                    'Spam filter, auto-reply and filters for mail coming into this account. Spam is handled first, so it never gets an auto-reply.',
+                )}
             />
 
             {!mailbox.ready && (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Spinner /> Email domain sedang disiapkan; pengaturan di
-                    sini mulai berlaku setelahnya.
+                    <Spinner />{' '}
+                    {t(
+                        "The domain's email is being set up; the settings here take effect after that.",
+                    )}
                 </p>
             )}
 
@@ -154,8 +162,10 @@ function AutoreplyPanel({
 
     return (
         <Panel
-            title="Balasan otomatis"
-            description="Pengirim mendapat balasan ini, misalnya saat kamu cuti. Satu pengirim dibalas paling sering sekali per jeda yang kamu pilih."
+            title={t('Auto-reply')}
+            description={t(
+                "Senders get this reply, for example while you're on leave. Each sender gets it at most once per interval you choose.",
+            )}
         >
             <Form
                 {...updateAutoreply.form(mailbox.id)}
@@ -178,18 +188,20 @@ function AutoreplyPanel({
                                 }
                             />
                             <Label htmlFor="autoreply-enabled">
-                                Kirim balasan otomatis
+                                {t('Send an auto-reply')}
                             </Label>
                         </div>
 
                         <div className="grid gap-2">
-                            <Label htmlFor="autoreply-subject">Subjek</Label>
+                            <Label htmlFor="autoreply-subject">
+                                {t('Subject')}
+                            </Label>
                             <Input
                                 id="autoreply-subject"
                                 name="subject"
                                 defaultValue={autoreply?.subject ?? ''}
                                 maxLength={150}
-                                placeholder="Sedang cuti"
+                                placeholder={t('Out of office')}
                                 className="h-11 rounded-xl bg-card"
                                 aria-invalid={errors.subject ? true : undefined}
                             />
@@ -197,15 +209,17 @@ function AutoreplyPanel({
                         </div>
 
                         <div className="grid gap-2">
-                            <Label htmlFor="autoreply-body">Isi balasan</Label>
+                            <Label htmlFor="autoreply-body">
+                                {t('Reply message')}
+                            </Label>
                             <textarea
                                 id="autoreply-body"
                                 name="body"
                                 defaultValue={autoreply?.body ?? ''}
                                 maxLength={5000}
-                                placeholder={
-                                    'Terima kasih atas emailnya. Saya sedang cuti sampai tanggal 20 dan akan membalas setelah kembali.'
-                                }
+                                placeholder={t(
+                                    "Thank you for your email. I'm out of the office until the 20th and will reply when I'm back.",
+                                )}
                                 className={textareaClass}
                                 aria-invalid={errors.body ? true : undefined}
                             />
@@ -215,7 +229,7 @@ function AutoreplyPanel({
                         <div className="grid gap-4 sm:grid-cols-3">
                             <div className="grid gap-2">
                                 <Label htmlFor="autoreply-starts">
-                                    Mulai tanggal
+                                    {t('Start date')}
                                 </Label>
                                 <Input
                                     id="autoreply-starts"
@@ -231,7 +245,7 @@ function AutoreplyPanel({
                             </div>
                             <div className="grid gap-2">
                                 <Label htmlFor="autoreply-ends">
-                                    Sampai tanggal
+                                    {t('End date')}
                                 </Label>
                                 <Input
                                     id="autoreply-ends"
@@ -247,7 +261,7 @@ function AutoreplyPanel({
                             </div>
                             <div className="grid gap-2">
                                 <Label htmlFor="autoreply-interval">
-                                    Jeda per pengirim
+                                    {t('Interval per sender')}
                                 </Label>
                                 <AffixInput
                                     id="autoreply-interval"
@@ -257,7 +271,7 @@ function AutoreplyPanel({
                                     min={1}
                                     max={30}
                                     step={1}
-                                    suffix="hari"
+                                    suffix={t('days')}
                                     defaultValue={autoreply?.interval_days ?? 1}
                                     invalid={Boolean(errors.interval_days)}
                                 />
@@ -265,7 +279,9 @@ function AutoreplyPanel({
                             </div>
                         </div>
                         <p className="-mt-2 text-xs text-muted-foreground">
-                            Kosongkan tanggal untuk membalas sampai dimatikan.
+                            {t(
+                                'Leave the dates empty to keep replying until you turn it off.',
+                            )}
                         </p>
 
                         <div>
@@ -279,7 +295,7 @@ function AutoreplyPanel({
                                 ) : (
                                     <MessageSquareReply />
                                 )}
-                                Simpan balasan otomatis
+                                {t('Save auto-reply')}
                             </Button>
                         </div>
                     </>
@@ -308,8 +324,10 @@ function FiltersPanel({
 
     return (
         <Panel
-            title="Filter"
-            description="Dijalankan berurutan untuk setiap email yang masuk. Filter yang memindahkan atau menghapus email menghentikan filter sesudahnya."
+            title={t('Filters')}
+            description={t(
+                'Filters run in order on every incoming email. A filter that moves or deletes the email stops the filters after it.',
+            )}
         >
             <div className="grid gap-6">
                 <Form
@@ -330,7 +348,7 @@ function FiltersPanel({
                             <input type="hidden" name="action" value={action} />
 
                             <div className="grid gap-2">
-                                <Label htmlFor="filter-value">Jika</Label>
+                                <Label htmlFor="filter-value">{t('If')}</Label>
                                 <div className="grid gap-2 sm:grid-cols-[auto_auto_1fr]">
                                     <Select
                                         value={field}
@@ -342,7 +360,7 @@ function FiltersPanel({
                                         disabled={isFull}
                                     >
                                         <SelectTrigger
-                                            aria-label="Bagian yang dicek"
+                                            aria-label={t('Part to check')}
                                             className={`${triggerClass} sm:min-w-40`}
                                         >
                                             <SelectValue />
@@ -354,7 +372,7 @@ function FiltersPanel({
                                                         key={value}
                                                         value={value}
                                                     >
-                                                        {label}
+                                                        {t(label)}
                                                     </SelectItem>
                                                 ),
                                             )}
@@ -370,7 +388,7 @@ function FiltersPanel({
                                         disabled={isFull}
                                     >
                                         <SelectTrigger
-                                            aria-label="Cara mencocokkan"
+                                            aria-label={t('How to match')}
                                             className={`${triggerClass} sm:min-w-36`}
                                         >
                                             <SelectValue />
@@ -382,7 +400,7 @@ function FiltersPanel({
                                                         key={value}
                                                         value={value}
                                                     >
-                                                        {label}
+                                                        {t(label)}
                                                     </SelectItem>
                                                 ),
                                             )}
@@ -396,8 +414,8 @@ function FiltersPanel({
                                         disabled={isFull}
                                         placeholder={
                                             field === 'subject'
-                                                ? 'invoice'
-                                                : 'tagihan@contoh.com'
+                                                ? t('invoice')
+                                                : 'billing@example.com'
                                         }
                                         className="h-11 rounded-xl bg-card"
                                         aria-invalid={
@@ -409,7 +427,9 @@ function FiltersPanel({
                             </div>
 
                             <div className="grid gap-2">
-                                <Label htmlFor="filter-target">Maka</Label>
+                                <Label htmlFor="filter-target">
+                                    {t('Then')}
+                                </Label>
                                 <div className="grid gap-2 sm:grid-cols-[auto_1fr]">
                                     <Select
                                         value={action}
@@ -421,7 +441,7 @@ function FiltersPanel({
                                         disabled={isFull}
                                     >
                                         <SelectTrigger
-                                            aria-label="Tindakan"
+                                            aria-label={t('Filter action')}
                                             className={`${triggerClass} sm:min-w-52`}
                                         >
                                             <SelectValue />
@@ -433,7 +453,7 @@ function FiltersPanel({
                                                         key={value}
                                                         value={value}
                                                     >
-                                                        {label}
+                                                        {t(label)}
                                                     </SelectItem>
                                                 ),
                                             )}
@@ -455,8 +475,8 @@ function FiltersPanel({
                                             }
                                             placeholder={
                                                 action === 'forward'
-                                                    ? 'nama@gmail.com'
-                                                    : 'Tagihan'
+                                                    ? 'name@gmail.com'
+                                                    : t('Invoices')
                                             }
                                             className="h-11 rounded-xl bg-card"
                                             aria-invalid={
@@ -468,7 +488,9 @@ function FiltersPanel({
                                 <InputError message={errors.target} />
                                 {action === 'move' && (
                                     <p className="text-xs text-muted-foreground">
-                                        Folder dibuat otomatis kalau belum ada.
+                                        {t(
+                                            "The folder is created automatically if it doesn't exist yet.",
+                                        )}
                                     </p>
                                 )}
                             </div>
@@ -480,13 +502,15 @@ function FiltersPanel({
                                     disabled={processing || isFull}
                                 >
                                     {processing ? <Spinner /> : <Filter />}
-                                    Tambah filter
+                                    {t('Add filter')}
                                 </Button>
                             </div>
                             {isFull && (
                                 <p className="text-sm text-muted-foreground">
-                                    Akun email ini sudah punya {maxFilters}{' '}
-                                    filter, batas maksimalnya.
+                                    {tc(
+                                        'This email account already has :count filter, the maximum.|This email account already has :count filters, the maximum.',
+                                        maxFilters,
+                                    )}
                                 </p>
                             )}
                         </>
@@ -498,10 +522,16 @@ function FiltersPanel({
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Jika</th>
-                                    <th className={tableStyles.th}>Maka</th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        {t('If')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Then')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -514,8 +544,8 @@ function FiltersPanel({
                                         <td
                                             className={`${tableStyles.td} text-sm`}
                                         >
-                                            {fieldLabels[filter.field]}{' '}
-                                            {operatorLabels[filter.operator]}{' '}
+                                            {t(fieldLabels[filter.field])}{' '}
+                                            {t(operatorLabels[filter.operator])}{' '}
                                             <span className="font-mono font-semibold break-all">
                                                 "{filter.value}"
                                             </span>
@@ -523,7 +553,7 @@ function FiltersPanel({
                                         <td
                                             className={`${tableStyles.td} text-sm`}
                                         >
-                                            {actionLabels[filter.action]}{' '}
+                                            {t(actionLabels[filter.action])}{' '}
                                             {filter.target !== null && (
                                                 <span className="font-mono font-semibold break-all">
                                                     {filter.target}
@@ -535,7 +565,9 @@ function FiltersPanel({
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
-                                                    aria-label="Hapus filter"
+                                                    aria-label={t(
+                                                        'Delete filter',
+                                                    )}
                                                     onClick={() => {
                                                         setDeleting(filter);
                                                         setDialogOpen(true);
@@ -570,14 +602,19 @@ function FiltersPanel({
                                 <>
                                     <DialogHeader>
                                         <DialogTitle>
-                                            Hapus filter ini?
+                                            {t('Delete this filter?')}
                                         </DialogTitle>
                                         <DialogDescription>
-                                            {fieldLabels[deleting.field]}{' '}
-                                            {operatorLabels[deleting.operator]}{' '}
-                                            "{deleting.value}". Email yang masuk
-                                            setelah ini tidak lagi disaring
-                                            olehnya.
+                                            {t(fieldLabels[deleting.field])}{' '}
+                                            {t(
+                                                operatorLabels[
+                                                    deleting.operator
+                                                ],
+                                            )}{' '}
+                                            "{deleting.value}".{' '}
+                                            {t(
+                                                'Mail that arrives after this is no longer filtered by it.',
+                                            )}
                                         </DialogDescription>
                                     </DialogHeader>
                                     <InputError message={errors.filter} />
@@ -587,7 +624,7 @@ function FiltersPanel({
                                                 type="button"
                                                 variant="secondary"
                                             >
-                                                Batal
+                                                {t('Cancel')}
                                             </Button>
                                         </DialogClose>
                                         <Button
@@ -596,7 +633,7 @@ function FiltersPanel({
                                             disabled={processing}
                                         >
                                             {processing && <Spinner />}
-                                            Hapus filter
+                                            {t('Delete filter')}
                                         </Button>
                                     </DialogFooter>
                                 </>
@@ -609,10 +646,10 @@ function FiltersPanel({
     );
 }
 
-const spamActions: Record<SpamSettings['action'], string> = {
-    junk: 'Pindahkan ke folder Junk',
-    delete: 'Hapus',
-    tag: 'Tandai saja (tetap di Inbox)',
+const spamActions: Record<SpamSettings['action'], TranslationKey> = {
+    junk: tk('Move to the Junk folder'),
+    delete: tk('Delete'),
+    tag: tk('Only mark it (it stays in the Inbox)'),
 };
 
 /**
@@ -630,11 +667,13 @@ function SpamPanel({
 
     return (
         <Panel
-            title="Filter spam"
+            title={t('Spam filter')}
             description={
                 spam.custom
-                    ? 'Pengaturan spam khusus akun email ini.'
-                    : 'Akun email ini memakai pengaturan bawaan: skor spam 6 atau lebih masuk folder Junk.'
+                    ? t("This email account's own spam settings.")
+                    : t(
+                          'This email account uses the default settings: mail with a spam score of 6 or more goes to the Junk folder.',
+                      )
             }
         >
             <Form
@@ -647,7 +686,7 @@ function SpamPanel({
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div className="grid gap-2">
                                 <Label htmlFor="spam-threshold">
-                                    Dianggap spam mulai skor
+                                    {t('Treat as spam from score')}
                                 </Label>
                                 <Input
                                     id="spam-threshold"
@@ -660,14 +699,15 @@ function SpamPanel({
                                     required
                                 />
                                 <p className="text-xs text-muted-foreground">
-                                    Skor dari Rspamd; makin kecil makin ketat.
-                                    Bawaan 6.
+                                    {t(
+                                        'The score comes from Rspamd; lower is stricter. The default is 6.',
+                                    )}
                                 </p>
                                 <InputError message={errors.threshold} />
                             </div>
                             <div className="grid gap-2">
                                 <Label htmlFor="spam-action">
-                                    Yang dilakukan pada spam
+                                    {t('What happens to spam')}
                                 </Label>
                                 <input
                                     type="hidden"
@@ -695,7 +735,7 @@ function SpamPanel({
                                             ) as SpamSettings['action'][]
                                         ).map((key) => (
                                             <SelectItem key={key} value={key}>
-                                                {spamActions[key]}
+                                                {t(spamActions[key])}
                                             </SelectItem>
                                         ))}
                                     </SelectContent>
@@ -707,14 +747,14 @@ function SpamPanel({
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div className="grid gap-2">
                                 <Label htmlFor="spam-whitelist">
-                                    Bukan spam (whitelist)
+                                    {t('Not spam (whitelist)')}
                                 </Label>
                                 <textarea
                                     id="spam-whitelist"
                                     name="whitelist"
                                     defaultValue={spam.whitelist.join('\n')}
                                     placeholder={
-                                        'bos@contoh.com\n@rekanan.co.id'
+                                        'boss@example.com\n@partner.example'
                                     }
                                     className={textareaClass}
                                 />
@@ -729,14 +769,14 @@ function SpamPanel({
                             </div>
                             <div className="grid gap-2">
                                 <Label htmlFor="spam-blacklist">
-                                    Selalu spam (blacklist)
+                                    {t('Always spam (blacklist)')}
                                 </Label>
                                 <textarea
                                     id="spam-blacklist"
                                     name="blacklist"
                                     defaultValue={spam.blacklist.join('\n')}
                                     placeholder={
-                                        'iklan@contoh.com\n@spammer.example'
+                                        'ads@example.com\n@spammer.example'
                                     }
                                     className={textareaClass}
                                 />
@@ -751,15 +791,16 @@ function SpamPanel({
                             </div>
                         </div>
                         <p className="text-xs text-muted-foreground">
-                            Satu pengirim per baris: alamat lengkap, atau
-                            @domain untuk semua alamat di domain itu. Paling
-                            banyak {spam.max_senders} per daftar.
+                            {t(
+                                'One sender per line: a full address, or @domain for every address on that domain. At most :max per list.',
+                                { max: spam.max_senders },
+                            )}
                         </p>
 
                         <div>
                             <Button type="submit" disabled={processing}>
                                 {processing ? <Spinner /> : <ShieldAlert />}
-                                Simpan filter spam
+                                {t('Save spam filter')}
                             </Button>
                         </div>
                     </>

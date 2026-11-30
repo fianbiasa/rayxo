@@ -134,13 +134,15 @@ class DomainLimitService
             $this->notifications->aboutAccount(
                 $website->account,
                 NotificationEvents::QUOTA_EXCEEDED,
-                $reached === self::REACHED_DISK
-                    ? __('The website :domain reached its disk limit', ['domain' => $website->display_name])
-                    : __('The website :domain reached its bandwidth limit', ['domain' => $website->display_name]),
-                __('The website :domain of :username is stopped and shows a page saying it is unavailable, until it is back under its limit or the limit is raised.', [
-                    'domain' => $website->display_name,
-                    'username' => $website->account->username,
-                ]),
+                fn (): array => [
+                    $reached === self::REACHED_DISK
+                        ? __('The website :domain reached its disk limit', ['domain' => $website->display_name])
+                        : __('The website :domain reached its bandwidth limit', ['domain' => $website->display_name]),
+                    __('The website :domain of :username is stopped and shows a page saying it is unavailable, until it is back under its limit or the limit is raised.', [
+                        'domain' => $website->display_name,
+                        'username' => $website->account->username,
+                    ]),
+                ],
                 "domain-limit:{$website->id}:{$reached}",
             );
         }

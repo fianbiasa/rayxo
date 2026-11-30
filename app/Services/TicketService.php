@@ -10,6 +10,7 @@ use App\Models\TicketAttachment;
 use App\Models\TicketMessage;
 use App\Models\User;
 use App\Support\NotificationEvents;
+use Closure;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -82,7 +83,7 @@ class TicketService
             return $ticket;
         });
 
-        $this->notifyOtherSide($ticket, $user, __('New ticket from :username: :subject', ['username' => $user->username, 'subject' => $subject]), $body, $files);
+        $this->notifyOtherSide($ticket, $user, fn (): string => __('New ticket from :username: :subject', ['username' => $user->username, 'subject' => $subject]), $body, $files);
 
         return $ticket;
     }
@@ -106,7 +107,7 @@ class TicketService
             return $message;
         });
 
-        $this->notifyOtherSide($ticket, $author, __('Reply to ticket :subject', ['subject' => $ticket->subject]), $body, $files);
+        $this->notifyOtherSide($ticket, $author, fn (): string => __('Reply to ticket :subject', ['subject' => $ticket->subject]), $body, $files);
 
         return $message;
     }
@@ -212,11 +213,13 @@ class TicketService
     }
 
     /**
-     * Tell the side of the ticket that did not write.
+     * Tell the side of the ticket that did not write, each reader in their
+     * own language.
      *
+     * @param  Closure(): string  $subject  written with __(), see NotificationService::send()
      * @param  list<UploadedFile>  $files
      */
-    private function notifyOtherSide(Ticket $ticket, User $author, string $subject, string $body, array $files = []): void
+    private function notifyOtherSide(Ticket $ticket, User $author, Closure $subject, string $body, array $files = []): void
     {
         $recipients = $ticket->isAnsweredBy($author)
             ? collect([$ticket->user])
@@ -225,10 +228,12 @@ class TicketService
         $this->notifications->send(
             $recipients,
             NotificationEvents::TICKET,
-            $subject,
-            Str::limit($body, 1500)
-                .($files === [] ? '' : "\n\n".__('Attachments: :names', ['names' => implode(', ', array_map(self::fileName(...), $files))]))
-                ."\n\n".route('tickets.show', $ticket),
+            fn (): array => [
+                $subject(),
+                Str::limit($body, 1500)
+                    .($files === [] ? '' : "\n\n".__('Attachments: :names', ['names' => implode(', ', array_map(self::fileName(...), $files))]))
+                    ."\n\n".route('tickets.show', $ticket),
+            ],
             'ticket:'.$ticket->id.':'.Str::random(12),
         );
     }

@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { formatMegabytes } from '@/lib/format';
+import { t } from '@/lib/i18n';
 import { update } from '@/routes/domains/php-settings';
 
 /** What the page offers for PHP settings, and their defaults. */
@@ -91,20 +92,22 @@ export function PhpSettingsForm({
                 <>
                     <DialogHeader>
                         <DialogTitle>
-                            Pengaturan PHP {domain.display_name}
+                            {t('PHP settings for :domain', {
+                                domain: domain.display_name,
+                            })}
                         </DialogTitle>
                         <DialogDescription>
-                            Berlaku untuk website ini saja (PHP{' '}
-                            {domain.php_version}), juga untuk pointer alias-nya.
-                            Script website masih bisa mengubahnya sendiri lewat
-                            ini_set atau .user.ini.
+                            {t(
+                                "Applies to this website only (PHP :version), and to its alias pointers too. The website's scripts can still change these settings themselves through ini_set or .user.ini.",
+                                { version: domain.php_version },
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
                     <div className="grid gap-4 sm:grid-cols-3">
                         <SizeField
                             id="memory_limit"
-                            label="Batas memori"
+                            label={t('Memory limit')}
                             value={values.memory_limit}
                             sizes={options.memory_limits}
                             onChange={(value) => set('memory_limit', value)}
@@ -112,7 +115,7 @@ export function PhpSettingsForm({
                         />
                         <SizeField
                             id="upload_max_filesize"
-                            label="Batas upload"
+                            label={t('Upload limit')}
                             value={values.upload_max_filesize}
                             sizes={options.sizes}
                             onChange={(value) =>
@@ -122,7 +125,7 @@ export function PhpSettingsForm({
                         />
                         <SizeField
                             id="post_max_size"
-                            label="Batas POST"
+                            label={t('POST limit')}
                             value={values.post_max_size}
                             sizes={options.sizes}
                             onChange={(value) => set('post_max_size', value)}
@@ -133,7 +136,7 @@ export function PhpSettingsForm({
                     <div className="grid gap-4 sm:grid-cols-3">
                         <NumberField
                             id="max_execution_time"
-                            label="Eksekusi (detik)"
+                            label={t('Execution (seconds)')}
                             value={values.max_execution_time}
                             min={10}
                             max={300}
@@ -144,7 +147,7 @@ export function PhpSettingsForm({
                         />
                         <NumberField
                             id="max_input_time"
-                            label="Input (detik)"
+                            label={t('Input (seconds)')}
                             value={values.max_input_time}
                             min={10}
                             max={300}
@@ -153,7 +156,7 @@ export function PhpSettingsForm({
                         />
                         <NumberField
                             id="max_input_vars"
-                            label="Jumlah input"
+                            label={t('Number of inputs')}
                             value={values.max_input_vars}
                             min={1000}
                             max={100000}
@@ -165,7 +168,7 @@ export function PhpSettingsForm({
                     <div className="grid gap-4 sm:grid-cols-2">
                         <Field
                             id="date_timezone"
-                            label="Zona waktu"
+                            label={t('Timezone')}
                             error={errors.date_timezone}
                         >
                             <input
@@ -192,7 +195,7 @@ export function PhpSettingsForm({
                                 </SelectTrigger>
                                 <SelectContent className="max-h-72 rounded-xl">
                                     <SelectItem value={serverTimezone}>
-                                        Bawaan server
+                                        {t("The server's default")}
                                     </SelectItem>
                                     {timezones.map((zone) => (
                                         <SelectItem key={zone} value={zone}>
@@ -223,11 +226,12 @@ export function PhpSettingsForm({
                             />
                             <div className="grid gap-1">
                                 <Label htmlFor="display_errors">
-                                    Tampilkan error PHP
+                                    {t('Show PHP errors')}
                                 </Label>
                                 <p className="text-xs text-muted-foreground">
-                                    Hanya untuk mencari masalah; pengunjung ikut
-                                    melihat errornya.
+                                    {t(
+                                        'Only for troubleshooting; visitors see the errors too.',
+                                    )}
                                 </p>
                             </div>
                         </div>
@@ -239,12 +243,12 @@ export function PhpSettingsForm({
                             variant="ghost"
                             onClick={restoreDefaults}
                         >
-                            <RotateCcw /> Kembalikan bawaan
+                            <RotateCcw /> {t('Restore defaults')}
                         </Button>
                         <div className="flex gap-2">
                             <DialogClose asChild>
                                 <Button type="button" variant="secondary">
-                                    Batal
+                                    {t('Cancel')}
                                 </Button>
                             </DialogClose>
                             <Button type="submit" disabled={processing}>
@@ -253,7 +257,7 @@ export function PhpSettingsForm({
                                 ) : (
                                     <SlidersHorizontal />
                                 )}
-                                Simpan
+                                {t('Save')}
                             </Button>
                         </div>
                     </DialogFooter>

@@ -71,6 +71,7 @@ import {
     uploadFile,
 } from '@/lib/file-manager';
 import { formatBytes, formatDateTime } from '@/lib/format';
+import { t, tc, tk } from '@/lib/i18n';
 import {
     compress,
     create,
@@ -203,7 +204,11 @@ export default function FilesIndex({
                     );
 
                     toast.info(
-                        `${names.length} item: ${formatBytes(total)} dalam ${files.toLocaleString('id-ID')} file.`,
+                        tc(
+                            ':items items: :size in :count file.|:items items: :size in :count files.',
+                            files,
+                            { items: names.length, size: formatBytes(total) },
+                        ),
                     );
                 }
 
@@ -258,7 +263,9 @@ export default function FilesIndex({
         for (const { file, item } of items) {
             if (file.size > max_upload_bytes) {
                 item.status = 'failed';
-                item.message = `Lebih besar dari ${formatBytes(max_upload_bytes)}.`;
+                item.message = t('Larger than :size.', {
+                    size: formatBytes(max_upload_bytes),
+                });
             }
         }
 
@@ -295,7 +302,7 @@ export default function FilesIndex({
                         message:
                             failure instanceof Error
                                 ? failure.message
-                                : 'Upload gagal.',
+                                : t('Upload failed.'),
                     });
                 }
             }
@@ -346,11 +353,13 @@ export default function FilesIndex({
 
     return (
         <>
-            <Head title="File Manager" />
+            <Head title={t('File Manager')} />
 
             <PageHeader
-                title="File Manager"
-                description="Kelola file website kamu langsung dari browser: unggah, edit, salin, pindah, atur izin, dan pulihkan yang terhapus."
+                title={t('File Manager')}
+                description={t(
+                    'Manage your website files right from the browser: upload, edit, copy, move, set permissions, and restore deleted ones.',
+                )}
                 actions={
                     <div className="flex flex-wrap gap-2">
                         <Button variant="secondary" asChild>
@@ -362,13 +371,13 @@ export default function FilesIndex({
                                 }
                             >
                                 <HardDrive />
-                                Pemakaian disk
+                                {t('Disk usage')}
                             </Link>
                         </Button>
                         <Button variant="secondary" asChild>
                             <Link href={trash()}>
                                 <Trash2 />
-                                Trash
+                                {t('Trash')}
                             </Link>
                         </Button>
                     </div>
@@ -378,7 +387,7 @@ export default function FilesIndex({
             <Panel flush>
                 <div className="flex flex-col gap-4 px-6 pt-6 pb-4 lg:flex-row lg:items-center lg:justify-between">
                     <nav
-                        aria-label="Lokasi folder"
+                        aria-label={t('Folder location')}
                         className="flex min-w-0 flex-wrap items-center gap-1 font-mono text-sm"
                     >
                         <Link
@@ -387,7 +396,7 @@ export default function FilesIndex({
                             title={home}
                         >
                             <House className="size-4" />
-                            home
+                            {t('home')}
                         </Link>
                         {segments.map((segment, position) => {
                             const target = segments
@@ -441,8 +450,10 @@ export default function FilesIndex({
                                     onChange={(event) =>
                                         setQuery(event.target.value)
                                     }
-                                    placeholder="Cari nama file…"
-                                    aria-label="Cari file di folder ini"
+                                    placeholder={t('Search file names…')}
+                                    aria-label={t(
+                                        'Search files in this folder',
+                                    )}
                                     maxLength={100}
                                     className="w-48 pl-9"
                                     disabled={listing === null}
@@ -464,7 +475,7 @@ export default function FilesIndex({
                             disabled={listing === null}
                         >
                             <Upload />
-                            Unggah
+                            {t('Upload')}
                         </Button>
                         <Button
                             variant="secondary"
@@ -474,7 +485,7 @@ export default function FilesIndex({
                             disabled={listing === null}
                         >
                             <FolderPlus />
-                            Folder baru
+                            {t('New folder')}
                         </Button>
                         <Button
                             variant="secondary"
@@ -484,7 +495,7 @@ export default function FilesIndex({
                             disabled={listing === null}
                         >
                             <FilePlus />
-                            File baru
+                            {t('New file')}
                         </Button>
                     </div>
                 </div>
@@ -492,7 +503,7 @@ export default function FilesIndex({
                 {selected.size > 0 && (
                     <div className="flex flex-wrap items-center gap-2 border-t bg-accent/60 px-6 py-3 text-sm">
                         <span className="mr-2 font-semibold">
-                            {selected.size} dipilih
+                            {t(':count selected', { count: selected.size })}
                         </span>
                         <Button
                             size="sm"
@@ -506,7 +517,7 @@ export default function FilesIndex({
                             }
                         >
                             <Copy />
-                            Salin
+                            {t('Copy')}
                         </Button>
                         <Button
                             size="sm"
@@ -520,7 +531,7 @@ export default function FilesIndex({
                             }
                         >
                             <FolderInput />
-                            Pindah
+                            {t('Move')}
                         </Button>
                         <Button
                             size="sm"
@@ -534,7 +545,7 @@ export default function FilesIndex({
                             }
                         >
                             <ShieldCheck />
-                            Izin
+                            {t('Permissions')}
                         </Button>
                         <Button
                             size="sm"
@@ -547,7 +558,7 @@ export default function FilesIndex({
                             }
                         >
                             <Archive />
-                            Kompres
+                            {t('Compress')}
                         </Button>
                         <Button
                             size="sm"
@@ -555,7 +566,7 @@ export default function FilesIndex({
                             onClick={() => countSizes([...selected])}
                         >
                             <HardDrive />
-                            Ukuran
+                            {t('Size')}
                         </Button>
                         <Button
                             size="sm"
@@ -568,14 +579,14 @@ export default function FilesIndex({
                             }
                         >
                             <Trash2 />
-                            Hapus
+                            {t('Delete')}
                         </Button>
                         <Button
                             size="sm"
                             variant="ghost"
                             onClick={clearSelection}
                         >
-                            Batal pilih
+                            {t('Clear selection')}
                         </Button>
                     </div>
                 )}
@@ -597,7 +608,7 @@ export default function FilesIndex({
                 >
                     {dragging && (
                         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-b-2xl border-2 border-dashed border-primary bg-primary/5 text-sm font-semibold text-primary">
-                            Lepas file di sini untuk mengunggah ke folder ini
+                            {t('Drop files here to upload them to this folder')}
                         </div>
                     )}
 
@@ -610,7 +621,7 @@ export default function FilesIndex({
                                         href={folderHref(parentPath(path))}
                                         className="font-semibold underline"
                                     >
-                                        Kembali ke folder sebelumnya
+                                        {t('Back to the previous folder')}
                                     </Link>
                                 </AlertDescription>
                             </Alert>
@@ -622,7 +633,7 @@ export default function FilesIndex({
                                     <tr>
                                         <th className="w-10 py-3 pl-6">
                                             <Checkbox
-                                                aria-label="Pilih semua"
+                                                aria-label={t('Select all')}
                                                 checked={allSelected}
                                                 onCheckedChange={(checked) =>
                                                     setSelected(
@@ -638,25 +649,27 @@ export default function FilesIndex({
                                                 }
                                             />
                                         </th>
-                                        <th className={tableStyles.th}>Nama</th>
+                                        <th className={tableStyles.th}>
+                                            {t('Name')}
+                                        </th>
                                         <th
                                             className={`${tableStyles.th} hidden text-right sm:table-cell`}
                                         >
-                                            Ukuran
+                                            {t('Size')}
                                         </th>
                                         <th
                                             className={`${tableStyles.th} hidden md:table-cell`}
                                         >
-                                            Diubah
+                                            {t('Modified')}
                                         </th>
                                         <th
                                             className={`${tableStyles.th} hidden sm:table-cell`}
                                         >
-                                            Izin
+                                            {t('Permissions')}
                                         </th>
                                         <th className={tableStyles.th}>
                                             <span className="sr-only">
-                                                Aksi
+                                                {t('Actions')}
                                             </span>
                                         </th>
                                     </tr>
@@ -704,17 +717,19 @@ export default function FilesIndex({
                                         <FolderOpen className="size-6" />
                                     </span>
                                     <p className="max-w-sm text-sm text-muted-foreground">
-                                        Folder ini kosong. Unggah file, atau
-                                        seret file ke sini.
+                                        {t(
+                                            'This folder is empty. Upload files, or drag them here.',
+                                        )}
                                     </p>
                                 </div>
                             )}
 
                             {listing?.truncated && (
                                 <p className="border-t px-6 py-3 text-sm text-muted-foreground">
-                                    Folder ini berisi lebih dari{' '}
-                                    {entries.length.toLocaleString('id-ID')}{' '}
-                                    item; hanya sebagian yang ditampilkan.
+                                    {tc(
+                                        'This folder has more than :count item; only some are shown.|This folder has more than :count items; only some are shown.',
+                                        entries.length,
+                                    )}
                                 </p>
                             )}
                         </div>
@@ -780,26 +795,30 @@ export default function FilesIndex({
                         <NameForm
                             title={
                                 action.kind === 'folder'
-                                    ? 'Folder baru'
-                                    : 'File baru'
+                                    ? t('New folder')
+                                    : t('New file')
                             }
-                            description={`Dibuat di ${path === '' ? home : `${home}/${path}`}.`}
+                            description={t('It is created in :path.', {
+                                path: path === '' ? home : `${home}/${path}`,
+                            })}
                             form={create.form()}
                             hidden={{ directory: path, type: action.kind }}
                             initial=""
-                            submitLabel="Buat"
+                            submitLabel={t('Create')}
                             onSuccess={closeDialog}
                         />
                     )}
                     {action?.type === 'rename' && (
                         <NameForm
-                            title={`Ganti nama ${action.entry.name}`}
+                            title={t('Rename :name', {
+                                name: action.entry.name,
+                            })}
                             form={rename.form()}
                             hidden={{
                                 path: joinPath(path, action.entry.name),
                             }}
                             initial={action.entry.name}
-                            submitLabel="Simpan"
+                            submitLabel={t('Save')}
                             onSuccess={closeDialog}
                         />
                     )}
@@ -921,7 +940,7 @@ function EntryRow({
     if (entry.type === 'file') {
         sizeLabel = formatBytes(entry.size);
     } else if (usage === 'counting') {
-        sizeLabel = 'menghitung…';
+        sizeLabel = t('counting…');
     } else if (usage) {
         sizeLabel = formatBytes(usage.size);
     }
@@ -980,7 +999,7 @@ function EntryRow({
         <tr className={`${tableStyles.row} ${checked ? 'bg-accent/40' : ''}`}>
             <td className="py-3 pl-6">
                 <Checkbox
-                    aria-label={`Pilih ${entry.name}`}
+                    aria-label={t('Select :name', { name: entry.name })}
                     checked={checked}
                     onCheckedChange={onToggle}
                 />
@@ -990,7 +1009,7 @@ function EntryRow({
                 <span
                     title={
                         usage && usage !== 'counting'
-                            ? `${usage.files.toLocaleString('id-ID')} file, ${usage.folders.toLocaleString('id-ID')} folder`
+                            ? `${tc(':count file|:count files', usage.files)}, ${tc(':count folder|:count folders', usage.folders)}`
                             : undefined
                     }
                 >
@@ -1009,7 +1028,9 @@ function EntryRow({
                         <Button
                             variant="ghost"
                             size="icon"
-                            aria-label={`Aksi untuk ${entry.name}`}
+                            aria-label={t('Actions for :name', {
+                                name: entry.name,
+                            })}
                         >
                             <MoreHorizontal />
                         </Button>
@@ -1019,7 +1040,7 @@ function EntryRow({
                             <DropdownMenuItem asChild>
                                 <Link href={folderHref(path)}>
                                     <FolderOpen />
-                                    Buka
+                                    {t('Open folder')}
                                 </Link>
                             </DropdownMenuItem>
                         )}
@@ -1027,7 +1048,7 @@ function EntryRow({
                             <DropdownMenuItem asChild>
                                 <Link href={edit({ query: { path } })}>
                                     <Pencil />
-                                    Edit
+                                    {t('Edit file')}
                                 </Link>
                             </DropdownMenuItem>
                         )}
@@ -1038,14 +1059,14 @@ function EntryRow({
                                 }
                             >
                                 <Eye />
-                                Lihat
+                                {t('View')}
                             </DropdownMenuItem>
                         )}
                         {file && (
                             <DropdownMenuItem asChild>
                                 <a href={download({ query: { path } }).url}>
                                     <Download />
-                                    Download
+                                    {t('Download file')}
                                 </a>
                             </DropdownMenuItem>
                         )}
@@ -1056,13 +1077,13 @@ function EntryRow({
                                 }
                             >
                                 <PackageOpen />
-                                Ekstrak…
+                                {t('Extract…')}
                             </DropdownMenuItem>
                         )}
                         {entry.type === 'directory' && (
                             <DropdownMenuItem onSelect={onCountSize}>
                                 <HardDrive />
-                                Hitung ukuran
+                                {t('Calculate size')}
                             </DropdownMenuItem>
                         )}
                         <DropdownMenuItem
@@ -1071,14 +1092,14 @@ function EntryRow({
                             }
                         >
                             <Archive />
-                            Kompres…
+                            {t('Compress…')}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
                             onSelect={() => onAction({ type: 'rename', entry })}
                         >
                             <Pencil />
-                            Ganti nama
+                            {t('Rename')}
                         </DropdownMenuItem>
                         <DropdownMenuItem
                             onSelect={() =>
@@ -1090,7 +1111,7 @@ function EntryRow({
                             }
                         >
                             <Copy />
-                            Salin ke…
+                            {t('Copy to…')}
                         </DropdownMenuItem>
                         <DropdownMenuItem
                             onSelect={() =>
@@ -1102,7 +1123,7 @@ function EntryRow({
                             }
                         >
                             <FolderInput />
-                            Pindah ke…
+                            {t('Move to…')}
                         </DropdownMenuItem>
                         {entry.type !== 'link' && (
                             <DropdownMenuItem
@@ -1115,7 +1136,7 @@ function EntryRow({
                                 }
                             >
                                 <ShieldCheck />
-                                Izin
+                                {t('Permissions')}
                             </DropdownMenuItem>
                         )}
                         <DropdownMenuSeparator />
@@ -1126,7 +1147,7 @@ function EntryRow({
                             }
                         >
                             <Trash2 />
-                            Hapus
+                            {t('Delete')}
                         </DropdownMenuItem>
                     </DropdownMenuContent>
                 </DropdownMenu>
@@ -1150,20 +1171,33 @@ function OverwriteQuestion({
     return (
         <>
             <DialogHeader>
-                <DialogTitle>File sudah ada</DialogTitle>
+                <DialogTitle>
+                    {tc(
+                        'File already exists|Files already exist',
+                        conflicts.length,
+                    )}
+                </DialogTitle>
                 <DialogDescription className="break-all">
                     {conflicts.length === 1
-                        ? `${conflicts[0]} sudah ada di folder ini.`
-                        : `${conflicts.length} file sudah ada di folder ini: ${shown}${conflicts.length > 5 ? ', …' : ''}.`}{' '}
-                    Timpa dengan yang baru?
+                        ? t(
+                              ':name already exists in this folder. Overwrite it with the new one?',
+                              { name: conflicts[0] },
+                          )
+                        : t(
+                              ':count files already exist in this folder: :names. Overwrite them with the new ones?',
+                              {
+                                  count: conflicts.length,
+                                  names: `${shown}${conflicts.length > 5 ? ', …' : ''}`,
+                              },
+                          )}
                 </DialogDescription>
             </DialogHeader>
             <DialogFooter className="gap-2">
                 <Button variant="secondary" onClick={onSkip}>
-                    Lewati yang sudah ada
+                    {t('Skip existing files')}
                 </Button>
                 <Button variant="destructive" onClick={onOverwrite}>
-                    Timpa
+                    {t('Overwrite')}
                 </Button>
             </DialogFooter>
         </>
@@ -1187,7 +1221,7 @@ function ImagePreview({ path }: { path: string }) {
                 <Button variant="secondary" asChild>
                     <a href={download({ query: { path } }).url}>
                         <Download />
-                        Download
+                        {t('Download file')}
                     </a>
                 </Button>
             </DialogFooter>
@@ -1240,7 +1274,7 @@ function NameForm({
                     ))}
 
                     <div className="grid gap-2">
-                        <Label htmlFor="file-name">Nama</Label>
+                        <Label htmlFor="file-name">{t('Name')}</Label>
                         <Input
                             id="file-name"
                             name="name"
@@ -1260,7 +1294,7 @@ function NameForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
@@ -1290,7 +1324,11 @@ function TransferForm({
     const [target, setTarget] = useState(current);
     const [processing, setProcessing] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
-    const verb = move ? 'Pindahkan' : 'Salin';
+    const verb = move ? t('Move to folder') : t('Copy');
+    const itemsLabel =
+        paths.length === 1
+            ? paths[0]
+            : tc(':count item|:count items', paths.length);
 
     const submit = () => {
         setProcessing(true);
@@ -1316,17 +1354,22 @@ function TransferForm({
         >
             <DialogHeader>
                 <DialogTitle className="break-all">
-                    {verb}{' '}
-                    {paths.length === 1 ? paths[0] : `${paths.length} item`}
+                    {move
+                        ? t('Move :name', { name: itemsLabel })
+                        : t('Copy :name', { name: itemsLabel })}
                 </DialogTitle>
                 <DialogDescription>
-                    Tulis folder tujuan, relatif terhadap {home}. Kosongkan
-                    untuk folder home itu sendiri.
+                    {t(
+                        'Type the destination folder, relative to :home. Leave it empty for the home folder itself.',
+                        { home },
+                    )}
                 </DialogDescription>
             </DialogHeader>
 
             <div className="grid gap-2">
-                <Label htmlFor="transfer-target">Folder tujuan</Label>
+                <Label htmlFor="transfer-target">
+                    {t('Destination folder')}
+                </Label>
                 <div className="flex items-center rounded-md border bg-background focus-within:ring-2 focus-within:ring-ring">
                     <span className="pl-3 font-mono text-sm text-muted-foreground">
                         {home}/
@@ -1336,7 +1379,7 @@ function TransferForm({
                         value={target}
                         onChange={(event) => setTarget(event.target.value)}
                         className="h-9 min-w-0 flex-1 bg-transparent pr-3 font-mono text-sm outline-none"
-                        placeholder="domains/contoh.com/public_html"
+                        placeholder="domains/example.com/public_html"
                         autoFocus
                     />
                 </div>
@@ -1348,7 +1391,7 @@ function TransferForm({
             <DialogFooter className="gap-2">
                 <DialogClose asChild>
                     <Button type="button" variant="secondary">
-                        Batal
+                        {t('Cancel')}
                     </Button>
                 </DialogClose>
                 <Button type="submit" disabled={processing}>
@@ -1360,8 +1403,8 @@ function TransferForm({
     );
 }
 
-const permissionGroups = ['Pemilik', 'Grup', 'Lainnya'];
-const permissionNames = ['Baca', 'Tulis', 'Jalankan'];
+const permissionGroups = [tk('Owner'), tk('Group'), tk('Others')];
+const permissionNames = [tk('Read'), tk('Write'), tk('Execute')];
 
 function PermissionsForm({
     paths,
@@ -1411,12 +1454,17 @@ function PermissionsForm({
         >
             <DialogHeader>
                 <DialogTitle className="break-all">
-                    Izin{' '}
-                    {paths.length === 1 ? paths[0] : `${paths.length} item`}
+                    {t('Permissions for :name', {
+                        name:
+                            paths.length === 1
+                                ? paths[0]
+                                : tc(':count item|:count items', paths.length),
+                    })}
                 </DialogTitle>
                 <DialogDescription>
-                    File website biasanya 644 dan folder 755. File berisi
-                    password (seperti wp-config.php) cukup 640 atau 600.
+                    {t(
+                        'Website files are usually 644 and folders 755. Files that hold passwords (such as wp-config.php) only need 640 or 600.',
+                    )}
                 </DialogDescription>
             </DialogHeader>
 
@@ -1427,13 +1475,13 @@ function PermissionsForm({
                         key={name}
                         className="text-center font-semibold text-muted-foreground"
                     >
-                        {name}
+                        {t(name)}
                     </span>
                 ))}
                 {permissionGroups.map((group, row) => (
                     <PermissionRow
                         key={group}
-                        group={group}
+                        group={t(group)}
                         bits={bits.slice(row * 3, row * 3 + 3)}
                         onChange={(column, value) =>
                             changeBit(row * 3 + column, value)
@@ -1443,7 +1491,7 @@ function PermissionsForm({
             </div>
 
             <div className="grid gap-2">
-                <Label htmlFor="permissions-octal">Angka</Label>
+                <Label htmlFor="permissions-octal">{t('Numeric value')}</Label>
                 <Input
                     id="permissions-octal"
                     value={typed}
@@ -1464,12 +1512,12 @@ function PermissionsForm({
             <DialogFooter className="gap-2">
                 <DialogClose asChild>
                     <Button type="button" variant="secondary">
-                        Batal
+                        {t('Cancel')}
                     </Button>
                 </DialogClose>
                 <Button type="submit" disabled={processing}>
                     {processing && <Spinner />}
-                    Simpan izin
+                    {t('Save permissions')}
                 </Button>
             </DialogFooter>
         </form>
@@ -1491,7 +1539,7 @@ function PermissionRow({
             {bits.map((bit, column) => (
                 <span key={column} className="flex justify-center">
                     <Checkbox
-                        aria-label={`${group}: ${permissionNames[column]}`}
+                        aria-label={`${group}: ${t(permissionNames[column])}`}
                         checked={bit}
                         onCheckedChange={(value) =>
                             onChange(column, value === true)
@@ -1516,18 +1564,23 @@ function DeleteForm({
         <>
             <DialogHeader>
                 <DialogTitle className="break-all">
-                    Hapus{' '}
-                    {paths.length === 1 ? paths[0] : `${paths.length} item`}?
+                    {t('Delete :name?', {
+                        name:
+                            paths.length === 1
+                                ? paths[0]
+                                : tc(':count item|:count items', paths.length),
+                    })}
                 </DialogTitle>
                 <DialogDescription>
-                    Dipindahkan ke Trash, jadi masih bisa dipulihkan. Isinya
-                    tetap memakai kuota disk sampai Trash dikosongkan.
+                    {t(
+                        'Deleted items go to the Trash, so they can still be restored. They keep using disk quota until the Trash is emptied.',
+                    )}
                 </DialogDescription>
             </DialogHeader>
             <DialogFooter className="gap-2">
                 <DialogClose asChild>
                     <Button type="button" variant="secondary">
-                        Batal
+                        {t('Cancel')}
                     </Button>
                 </DialogClose>
                 <Button
@@ -1547,7 +1600,7 @@ function DeleteForm({
                     }}
                 >
                     {processing ? <Spinner /> : <Trash2 />}
-                    Hapus
+                    {t('Delete')}
                 </Button>
             </DialogFooter>
         </>
@@ -1568,7 +1621,7 @@ function CompressForm({
     const [format, setFormat] = useState<'zip' | 'tar.gz'>('zip');
     const [name, setName] = useState(
         () =>
-            `${paths.length === 1 ? baseName(paths[0]) : `arsip-${new Date().toISOString().slice(0, 10)}`}.zip`,
+            `${paths.length === 1 ? baseName(paths[0]) : `${t('archive')}-${new Date().toISOString().slice(0, 10)}`}.zip`,
     );
     const [processing, setProcessing] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
@@ -1606,16 +1659,20 @@ function CompressForm({
         >
             <DialogHeader>
                 <DialogTitle className="break-all">
-                    Kompres{' '}
-                    {paths.length === 1 ? paths[0] : `${paths.length} item`}
+                    {t('Compress :name', {
+                        name:
+                            paths.length === 1
+                                ? paths[0]
+                                : tc(':count item|:count items', paths.length),
+                    })}
                 </DialogTitle>
                 <DialogDescription>
-                    Arsipnya dibuat di folder ini.
+                    {t('The archive is created in this folder.')}
                 </DialogDescription>
             </DialogHeader>
 
             <div className="grid gap-2">
-                <Label>Format</Label>
+                <Label>{t('Format')}</Label>
                 <div className="flex gap-2">
                     {(['zip', 'tar.gz'] as const).map((option) => (
                         <Button
@@ -1634,7 +1691,7 @@ function CompressForm({
             </div>
 
             <div className="grid gap-2">
-                <Label htmlFor="archive-name">Nama arsip</Label>
+                <Label htmlFor="archive-name">{t('Archive name')}</Label>
                 <Input
                     id="archive-name"
                     value={name}
@@ -1656,12 +1713,12 @@ function CompressForm({
             <DialogFooter className="gap-2">
                 <DialogClose asChild>
                     <Button type="button" variant="secondary">
-                        Batal
+                        {t('Cancel')}
                     </Button>
                 </DialogClose>
                 <Button type="submit" disabled={processing}>
                     {processing ? <Spinner /> : <Archive />}
-                    Kompres
+                    {t('Compress')}
                 </Button>
             </DialogFooter>
         </form>
@@ -1711,16 +1768,19 @@ function ExtractForm({
         >
             <DialogHeader>
                 <DialogTitle className="break-all">
-                    Ekstrak {baseName(path)}
+                    {t('Extract :name', { name: baseName(path) })}
                 </DialogTitle>
                 <DialogDescription>
-                    ZIP, TAR, TAR.GZ dan TAR.BZ2. Folder tujuan dibuat kalau
-                    belum ada.
+                    {t(
+                        'ZIP, TAR, TAR.GZ and TAR.BZ2. The destination folder is created if it does not exist yet.',
+                    )}
                 </DialogDescription>
             </DialogHeader>
 
             <div className="grid gap-2">
-                <Label htmlFor="extract-target">Folder tujuan</Label>
+                <Label htmlFor="extract-target">
+                    {t('Destination folder')}
+                </Label>
                 <div className="flex items-center rounded-md border bg-background focus-within:ring-2 focus-within:ring-ring">
                     <span className="pl-3 font-mono text-sm text-muted-foreground">
                         {home}/
@@ -1739,7 +1799,7 @@ function ExtractForm({
                         variant="secondary"
                         onClick={() => setTarget(folder)}
                     >
-                        Folder ini
+                        {t('This folder')}
                     </Button>
                     <Button
                         type="button"
@@ -1747,7 +1807,7 @@ function ExtractForm({
                         variant="secondary"
                         onClick={() => setTarget(ownFolder)}
                     >
-                        Folder baru {baseName(ownFolder)}
+                        {t('New folder :name', { name: baseName(ownFolder) })}
                     </Button>
                 </div>
                 <InputError message={errors.target ?? errors.path} />
@@ -1758,18 +1818,18 @@ function ExtractForm({
                     checked={overwrite}
                     onCheckedChange={(value) => setOverwrite(value === true)}
                 />
-                Timpa file yang sudah ada
+                {t('Overwrite existing files')}
             </label>
 
             <DialogFooter className="gap-2">
                 <DialogClose asChild>
                     <Button type="button" variant="secondary">
-                        Batal
+                        {t('Cancel')}
                     </Button>
                 </DialogClose>
                 <Button type="submit" disabled={processing}>
                     {processing ? <Spinner /> : <PackageOpen />}
-                    Ekstrak
+                    {t('Extract')}
                 </Button>
             </DialogFooter>
         </form>
@@ -1824,11 +1884,12 @@ function SearchResults({
         <>
             <DialogHeader>
                 <DialogTitle className="break-all">
-                    Hasil pencarian “{query}”
+                    {t('Search results for “:query”', { query })}
                 </DialogTitle>
                 <DialogDescription className="break-all">
-                    Di {path === '' ? home : `${home}/${path}`} dan semua
-                    subfoldernya.
+                    {t('In :path and all its subfolders.', {
+                        path: path === '' ? home : `${home}/${path}`,
+                    })}
                 </DialogDescription>
             </DialogHeader>
 
@@ -1841,7 +1902,7 @@ function SearchResults({
             {answer === null && error === null && (
                 <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
                     <Spinner />
-                    Mencari…
+                    {t('Searching…')}
                 </div>
             )}
 
@@ -1849,8 +1910,9 @@ function SearchResults({
                 <div className="grid gap-3">
                     {answer.hits.length === 0 ? (
                         <p className="py-4 text-sm text-muted-foreground">
-                            Tidak ada file atau folder yang namanya memuat “
-                            {query}”.
+                            {t('No file or folder name contains “:query”.', {
+                                query,
+                            })}
                         </p>
                     ) : (
                         <ul className="max-h-[55vh] divide-y overflow-y-auto rounded-xl border">
@@ -1881,8 +1943,9 @@ function SearchResults({
                     )}
                     {answer.truncated && (
                         <p className="text-xs text-muted-foreground">
-                            Hasilnya terlalu banyak; persempit kata kuncinya
-                            atau cari dari subfolder.
+                            {t(
+                                'There are too many results; narrow your search or search from a subfolder.',
+                            )}
                         </p>
                     )}
                 </div>
@@ -1906,11 +1969,11 @@ function UploadQueue({
         <div className="fixed right-4 bottom-4 z-40 w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border bg-card shadow-card">
             <div className="flex items-center justify-between border-b px-4 py-3">
                 <span className="text-sm font-semibold">
-                    {busy ? 'Mengunggah…' : 'Upload selesai'}
+                    {busy ? t('Uploading…') : t('Upload finished')}
                 </span>
                 {!busy && (
                     <Button size="sm" variant="ghost" onClick={onClear}>
-                        Tutup
+                        {t('Close')}
                     </Button>
                 )}
             </div>

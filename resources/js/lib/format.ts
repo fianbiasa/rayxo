@@ -1,230 +1,250 @@
+import type { TranslationKey } from '@/lib/i18n';
+import { intlLocale, t, tc, tk } from '@/lib/i18n';
 import type { QuotaKey, Role } from '@/types';
 
 /** Display names of the account roles. */
-export const roleLabels: Record<Role, string> = {
-    admin: 'Administrator',
-    reseller: 'Reseller',
-    user: 'Pengguna',
+export const roleLabels: Record<Role, TranslationKey> = {
+    admin: tk('Administrator'),
+    reseller: tk('Reseller'),
+    user: tk('User'),
 };
 
+export function roleLabel(role: Role): string {
+    return t(roleLabels[role]);
+}
+
 /** What an audit log entry records, by its action name. */
-export const auditActionLabels: Record<string, string> = {
-    'account.created': 'Akun dibuat',
-    'account.deleted': 'Akun dihapus',
-    'account.transferred': 'Akun dipindah ke pemilik lain',
-    'account.reseller_package_changed': 'Paket reseller diganti',
-    'account.login_as': 'Masuk sebagai akun ini',
-    'account.login_as_ended': 'Kembali dari masuk sebagai akun ini',
-    'account.suspended': 'Akun disuspend',
-    'account.unsuspended': 'Suspend akun dibuka',
-    'account.password_reset': 'Kata sandi direset',
-    'account.package_changed': 'Paket akun diganti',
-    'account.addresses_changed': 'Alamat IP akun diganti',
-    'auth.login': 'Masuk ke panel',
-    'auth.failed': 'Gagal masuk ke panel',
-    'domain.created': 'Domain ditambahkan',
-    'domain.deleted': 'Domain dihapus',
-    'domain.ssl_requested': 'SSL diminta',
-    'domain.ssl_fell_back': 'SSL wildcard dialihkan ke standar',
-    'domain.ssl_removed': 'SSL dilepas',
-    'domain.ssl_cancelled': 'Permintaan SSL dibatalkan',
-    'domain.ssl_custom_installed': 'Sertifikat sendiri dipasang',
-    'domain.https_forced': 'Paksa HTTPS diaktifkan',
-    'domain.https_unforced': 'Paksa HTTPS dimatikan',
-    'domain.php_changed': 'Versi PHP diganti',
-    'domain.php_settings_changed': 'Pengaturan PHP diubah',
-    'subdomain.created': 'Subdomain ditambahkan',
-    'subdomain.deleted': 'Subdomain dihapus',
-    'pointer.created': 'Pointer ditambahkan',
-    'pointer.deleted': 'Pointer dihapus',
-    'database.created': 'Database dibuat',
-    'database.deleted': 'Database dihapus',
-    'database.phpmyadmin_opened': 'phpMyAdmin dibuka',
-    'database_user.created': 'User database dibuat',
-    'database_user.updated': 'User database diubah',
-    'database_user.deleted': 'User database dihapus',
-    'redis.enabled': 'Redis dinyalakan',
-    'redis.disabled': 'Redis dimatikan',
-    'redis.password_rotated': 'Password Redis diganti',
-    'nodeapp.enabled': 'Aplikasi Node.js dinyalakan',
-    'nodeapp.disabled': 'Aplikasi Node.js dimatikan',
-    'nodeapp.env_changed': 'Aplikasi Node.js diperbarui',
-    'nodeapp.restarted': 'Aplikasi Node.js direstart',
-    'postgres.created': 'Database PostgreSQL dibuat',
-    'postgres.deleted': 'Database PostgreSQL dihapus',
-    'postgres.exported': 'Database PostgreSQL diexport',
-    'postgres.imported': 'Import database PostgreSQL dijalankan',
-    'postgres_user.created': 'Role PostgreSQL dibuat',
-    'postgres_user.updated': 'Role PostgreSQL diubah',
-    'postgres_user.deleted': 'Role PostgreSQL dihapus',
-    'postgres_user.password_rotated': 'Password role PostgreSQL diganti',
-    'ftp_account.created': 'Akun FTP dibuat',
-    'ftp_account.updated': 'Akun FTP diubah',
-    'ftp_account.deleted': 'Akun FTP dihapus',
-    'file.created': 'File dibuat',
-    'file.folder_created': 'Folder dibuat',
-    'file.renamed': 'File diganti nama',
-    'file.copied': 'File disalin',
-    'file.moved': 'File dipindah',
-    'file.trashed': 'File dipindah ke Trash',
-    'file.restored': 'File dipulihkan dari Trash',
-    'file.purged': 'File dihapus permanen',
-    'file.permissions_changed': 'Izin file diubah',
-    'file.uploaded': 'File diunggah',
-    'file.saved': 'File disimpan dari editor',
-    'file.compressed': 'Arsip dibuat',
-    'service.start': 'Service dinyalakan',
-    'service.stop': 'Service dihentikan',
-    'service.restart': 'Service di-restart',
-    'service.reload': 'Service di-reload',
-    'server.rebuilt': 'Konfigurasi server ditulis ulang',
-    'server.drift_scanned': 'Cek config drift dijalankan',
-    'server.drift_rewritten': 'Config drift ditulis ulang',
-    'domain.www_changed': 'Alamat www diubah',
-    'domain.php_enabled': 'PHP dinyalakan',
-    'domain.php_disabled': 'PHP dimatikan',
-    'domain.root_changed': 'Folder website diganti',
-    'server.timezone_changed': 'Zona waktu server diubah',
-    'server.nameservers_changed': 'Nameserver DNS diubah',
-    'dns.record_created': 'Record DNS ditambah',
-    'dns.record_updated': 'Record DNS diubah',
-    'dns.record_deleted': 'Record DNS dihapus',
-    'dns.zone_reset': 'Zone DNS dikembalikan ke bawaan',
-    'dns.template_changed': 'Template DNS diubah',
-    'dns.template_reset': 'Template DNS dikembalikan ke bawaan',
-    'dns.template_copied': 'Template DNS sendiri dibuat',
-    'mail_domain.enabled': 'Email domain diaktifkan',
-    'mail_domain.mode_updated': 'Penerima email domain diganti',
-    'mailbox.created': 'Akun email dibuat',
-    'mailbox.updated': 'Akun email diubah',
-    'mailbox.deleted': 'Akun email dihapus',
-    'mailbox.webmail_opened': 'Webmail dibuka',
-    'mailbox.suspended': 'Login akun email dimatikan',
-    'mailbox.unsuspended': 'Login akun email diaktifkan',
-    'mailbox.send_limit_changed': 'Batas kirim akun email diubah',
-    'mailbox.spam_settings_updated': 'Filter spam akun email diubah',
-    'mail_forwarder.created': 'Forwarder email dibuat',
-    'mail_forwarder.updated': 'Forwarder email diubah',
-    'mail_forwarder.deleted': 'Forwarder email dihapus',
-    'mail_domain.catchall_updated': 'Catch-all diubah',
-    'mailbox.autoreply_updated': 'Balasan otomatis diubah',
-    'mailbox.filter_created': 'Filter email dibuat',
-    'mailbox.filter_deleted': 'Filter email dihapus',
-    'server.ioncube_changed': 'ionCube Loader diubah',
-    'server.clamav_changed': 'ClamAV diubah',
-    'server.waf_changed': 'ModSecurity (WAF) diubah',
-    'server.custom_smtp_changed': 'SMTP kustom diubah',
-    'server.clamav_scanned': 'Scan ClamAV dijalankan',
-    'server.virus_restored': 'File dipulihkan dari karantina',
-    'server.virus_deleted': 'File dihapus dari karantina',
-    'server.php_uploads_changed': 'Batas upload PHP diubah',
-    'server.hostname_ssl_requested': 'SSL hostname diminta',
-    'server.hostname_change_started': 'Penggantian hostname dimulai',
-    'server.panel_port_tried': 'Port panel dicoba',
-    'server.panel_port_changed': 'Port panel diganti',
-    'server.panel_port_cancelled': 'Percobaan port panel dibatalkan',
-    'server.mail_send_limits_changed': 'Batas kirim email server diubah',
-    'server.security_policy_changed': 'Kebijakan keamanan diubah',
-    'server.update_started': 'Update panel dimulai',
-    'server.update_channel_changed': 'Channel update diubah',
-    'bfm.unbanned': 'IP dibuka dari blokir brute-force',
-    'bfm.whitelist_changed': 'Whitelist brute-force diubah',
-    'firewall.applied': 'Firewall diterapkan',
-    'firewall.confirmed': 'Perubahan firewall dikonfirmasi',
-    'firewall.cancelled': 'Perubahan firewall dibatalkan',
-    'system.file_changed': 'File konfigurasi diubah',
-    'system.file_restored': 'File konfigurasi dipulihkan',
-    'mail.queue_retried': 'Email di antrean dikirim ulang',
-    'mail.queue_deleted': 'Email di antrean dihapus',
-    'ip.added': 'Alamat IP ditambahkan',
-    'ip.updated': 'Alamat IP diubah',
-    'ip.assigned': 'Pemilik alamat IP diganti',
-    'ip.removed': 'Alamat IP dihapus',
-    'reseller.branding_updated': 'Branding diubah',
-    'reseller.nameservers_updated': 'Nameserver reseller diubah',
-    'reseller.login_domain_changed': 'Domain login diganti',
-    'file.extracted': 'Arsip diekstrak',
-    'cron_job.created': 'Cron job dibuat',
-    'backup.created': 'Backup dibuat',
-    'backup.restored': 'Backup dipulihkan',
-    'backup.deleted': 'Backup dihapus',
-    'backup.schedule_changed': 'Pengaturan backup otomatis diubah',
-    'backup.run_started': 'Backup semua akun dijalankan',
-    'backup.server_restored': 'Backup server dipulihkan',
-    'backup.server_downloaded': 'Backup server diunduh',
-    'backup.server_deleted': 'Backup server dihapus',
-    'backup.server_created': 'Backup server dibuat',
-    'backup.account_restored': 'Akun dibuat lagi dari backup',
-    'backup.system_settings_changed': 'Pengaturan backup sistem diubah',
-    'backup.system_created': 'Backup sistem dibuat',
-    'backup.system_downloaded': 'Backup sistem diunduh',
-    'backup.system_deleted': 'Backup sistem dihapus',
-    'backup.server_scanned': 'Backup di folder server didaftarkan',
-    'backup.remote_changed': 'Tujuan backup remote diubah',
-    'backup.remote_fetched': 'Backup diambil dari tujuan remote',
-    'account.login_link_created': 'Tautan login sekali pakai dibuat',
-    'account.password_changed': 'Password akun diganti',
-    'backup.import_started': 'Impor akun dimulai',
-    'backup.imported': 'Akun diimpor dari panel lain',
-    'backup.transfer_started': 'Transfer akun dari server lain dimulai',
-    'cron_job.updated': 'Cron job diubah',
-    'cron_job.deleted': 'Cron job dihapus',
-    'cron_job.email_changed': 'Email output cron diubah',
-    'account.sftp_password_set': 'Password SFTP diatur',
-    'account.sftp_password_removed': 'Password SFTP dihapus',
-    'account.ssh_enabled': 'SSH dinyalakan',
-    'account.ssh_disabled': 'SSH dimatikan',
-    'ssh_key.added': 'SSH key ditambahkan',
-    'ssh_key.removed': 'SSH key dihapus',
-    'redirect.created': 'Pengalihan ditambahkan',
-    'redirect.deleted': 'Pengalihan dihapus',
-    'database.remote_host_added': 'Host database luar diizinkan',
-    'database.remote_host_removed': 'Host database luar dihapus',
-    'database.exported': 'Database diexport',
-    'domain.log_downloaded': 'Log website diunduh',
-    'server.process_killed': 'Proses dihentikan',
-    'login_key.created': 'Login key dibuat',
-    'login_key.deleted': 'Login key dihapus',
-    'notification.channel_saved': 'Pengaturan notifikasi disimpan',
-    'notification.channel_removed': 'Saluran notifikasi dihapus',
-    'notification.channel_verified': 'Target notifikasi diverifikasi',
-    'server.telegram_bot_set': 'Bot Telegram dipasang',
-    'server.telegram_bot_removed': 'Bot Telegram dilepas',
-    'ticket.opened': 'Tiket dibuat',
-    'ticket.closed': 'Tiket ditutup',
-    'ticket.reopened': 'Tiket dibuka lagi',
-    'announcement.sent': 'Pesan massal dikirim',
-    'database.imported': 'Import database dimulai',
-    'database.maintained': 'Tabel database diperiksa',
-    'server.database_remote_access_changed': 'Akses database dari luar diubah',
-    'domain.limits_changed': 'Batas website diubah',
-    'domain.limit_reached': 'Website dihentikan karena batasnya',
-    'domain.limit_cleared': 'Website jalan lagi di bawah batasnya',
-    'domain.cgi_enabled': 'CGI dinyalakan',
-    'domain.cgi_disabled': 'CGI dimatikan',
-    'domain.modsecurity_changed': 'ModSecurity (WAF) diubah',
-    'domain.csr_created': 'CSR dibuat',
-    'domain.csr_deleted': 'CSR dihapus',
-    'domain.error_page_saved': 'Halaman error disimpan',
-    'domain.error_page_removed': 'Halaman error dikembalikan ke bawaan',
-    'protected_directory.created': 'Folder dilindungi password',
-    'protected_directory.deleted': 'Perlindungan folder dicabut',
-    'protected_directory.login_added': 'Login folder ditambahkan',
-    'protected_directory.login_password_changed':
-        'Password login folder diganti',
-    'protected_directory.login_removed': 'Login folder dihapus',
-    'domain.hotlink_changed': 'Proteksi hotlink diubah',
-    'domain.mime_types_changed': 'Tipe MIME diubah',
-    'domain.php_extensions_changed': 'Ekstensi PHP diubah',
-    'package.created': 'Paket dibuat',
-    'package.updated': 'Paket diubah',
-    'package.deleted': 'Paket dihapus',
-    'reseller_package.created': 'Paket reseller dibuat',
-    'reseller_package.updated': 'Paket reseller diubah',
-    'reseller_package.deleted': 'Paket reseller dihapus',
-    'server.bandwidth_suspend_changed':
-        'Suspend otomatis karena bandwidth diubah',
+export const auditActionLabels: Record<string, TranslationKey> = {
+    'account.created': tk('Account created'),
+    'account.deleted': tk('Account deleted'),
+    'account.transferred': tk('Account moved to another owner'),
+    'account.reseller_package_changed': tk('Reseller package switched'),
+    'account.login_as': tk('Signed in as this account'),
+    'account.login_as_ended': tk('Returned from signing in as this account'),
+    'account.suspended': tk('Account suspended'),
+    'account.unsuspended': tk('Account unsuspended'),
+    'account.password_reset': tk('Password reset'),
+    'account.package_changed': tk('Account package changed'),
+    'account.addresses_changed': tk('Account IP addresses changed'),
+    'auth.login': tk('Signed in to the panel'),
+    'auth.failed': tk('Failed sign-in to the panel'),
+    'domain.created': tk('Domain added'),
+    'domain.deleted': tk('Domain deleted'),
+    'domain.ssl_requested': tk('SSL requested'),
+    'domain.ssl_fell_back': tk('Wildcard SSL fell back to standard'),
+    'domain.ssl_removed': tk('SSL removed'),
+    'domain.ssl_cancelled': tk('SSL request cancelled'),
+    'domain.ssl_custom_installed': tk('Custom certificate installed'),
+    'domain.https_forced': tk('Force HTTPS turned on'),
+    'domain.https_unforced': tk('Force HTTPS turned off'),
+    'domain.php_changed': tk('PHP version changed'),
+    'domain.php_settings_changed': tk('PHP settings changed'),
+    'subdomain.created': tk('Subdomain added'),
+    'subdomain.deleted': tk('Subdomain deleted'),
+    'pointer.created': tk('Pointer added'),
+    'pointer.deleted': tk('Pointer deleted'),
+    'database.created': tk('Database created'),
+    'database.deleted': tk('Database deleted'),
+    'database.phpmyadmin_opened': tk('phpMyAdmin opened'),
+    'database_user.created': tk('Database user created'),
+    'database_user.updated': tk('Database user changed'),
+    'database_user.deleted': tk('Database user deleted'),
+    'redis.enabled': tk('Redis turned on'),
+    'redis.disabled': tk('Redis turned off'),
+    'redis.password_rotated': tk('Redis password changed'),
+    'nodeapp.enabled': tk('Node.js app turned on'),
+    'nodeapp.disabled': tk('Node.js app turned off'),
+    'nodeapp.env_changed': tk('Node.js app updated'),
+    'nodeapp.restarted': tk('Node.js app restarted'),
+    'postgres.created': tk('PostgreSQL database created'),
+    'postgres.deleted': tk('PostgreSQL database deleted'),
+    'postgres.exported': tk('PostgreSQL database exported'),
+    'postgres.imported': tk('PostgreSQL database import started'),
+    'postgres_user.created': tk('PostgreSQL role created'),
+    'postgres_user.updated': tk('PostgreSQL role changed'),
+    'postgres_user.deleted': tk('PostgreSQL role deleted'),
+    'postgres_user.password_rotated': tk('PostgreSQL role password changed'),
+    'ftp_account.created': tk('FTP account created'),
+    'ftp_account.updated': tk('FTP account changed'),
+    'ftp_account.deleted': tk('FTP account deleted'),
+    'file.created': tk('File created'),
+    'file.folder_created': tk('Folder created'),
+    'file.renamed': tk('File renamed'),
+    'file.copied': tk('File copied'),
+    'file.moved': tk('File moved'),
+    'file.trashed': tk('File moved to Trash'),
+    'file.restored': tk('File restored from Trash'),
+    'file.purged': tk('File deleted permanently'),
+    'file.permissions_changed': tk('File permissions changed'),
+    'file.uploaded': tk('File uploaded'),
+    'file.saved': tk('File saved in the editor'),
+    'file.compressed': tk('Archive created'),
+    'service.start': tk('Service started'),
+    'service.stop': tk('Service stopped'),
+    'service.restart': tk('Service restarted'),
+    'service.reload': tk('Service reloaded'),
+    'server.rebuilt': tk('Server configuration rewritten'),
+    'server.drift_scanned': tk('Config drift check run'),
+    'server.drift_rewritten': tk('Config drift rewritten'),
+    'domain.www_changed': tk('www address changed'),
+    'domain.php_enabled': tk('PHP turned on'),
+    'domain.php_disabled': tk('PHP turned off'),
+    'domain.root_changed': tk('Website folder changed'),
+    'server.timezone_changed': tk('Server timezone changed'),
+    'server.nameservers_changed': tk('DNS nameservers changed'),
+    'dns.record_created': tk('DNS record added'),
+    'dns.record_updated': tk('DNS record changed'),
+    'dns.record_deleted': tk('DNS record deleted'),
+    'dns.zone_reset': tk('DNS zone reset to default'),
+    'dns.template_changed': tk('DNS template changed'),
+    'dns.template_reset': tk('DNS template reset to default'),
+    'dns.template_copied': tk('Own DNS template created'),
+    'mail_domain.enabled': tk('Domain email turned on'),
+    'mail_domain.mode_updated': tk('Domain mail receiver changed'),
+    'mailbox.created': tk('Email account created'),
+    'mailbox.updated': tk('Email account changed'),
+    'mailbox.deleted': tk('Email account deleted'),
+    'mailbox.webmail_opened': tk('Webmail opened'),
+    'mailbox.suspended': tk('Email account sign-in turned off'),
+    'mailbox.unsuspended': tk('Email account sign-in turned on'),
+    'mailbox.send_limit_changed': tk('Email account send limit changed'),
+    'mailbox.spam_settings_updated': tk('Email account spam filter changed'),
+    'mail_forwarder.created': tk('Email forwarder created'),
+    'mail_forwarder.updated': tk('Email forwarder changed'),
+    'mail_forwarder.deleted': tk('Email forwarder deleted'),
+    'mail_domain.catchall_updated': tk('Catch-all changed'),
+    'mailbox.autoreply_updated': tk('Auto-reply changed'),
+    'mailbox.filter_created': tk('Email filter created'),
+    'mailbox.filter_deleted': tk('Email filter deleted'),
+    'server.ioncube_changed': tk('ionCube Loader changed'),
+    'server.clamav_changed': tk('ClamAV changed'),
+    'server.waf_changed': tk('ModSecurity (WAF) changed'),
+    'server.custom_smtp_changed': tk('Custom SMTP changed'),
+    'server.clamav_scanned': tk('ClamAV scan run'),
+    'server.virus_restored': tk('File restored from quarantine'),
+    'server.virus_deleted': tk('File deleted from quarantine'),
+    'server.php_uploads_changed': tk('PHP upload limit changed'),
+    'server.hostname_ssl_requested': tk('Hostname SSL requested'),
+    'server.hostname_change_started': tk('Hostname change started'),
+    'server.panel_port_tried': tk('Panel port tried'),
+    'server.panel_port_changed': tk('Panel port changed'),
+    'server.panel_port_cancelled': tk('Panel port trial cancelled'),
+    'server.mail_send_limits_changed': tk('Server email send limits changed'),
+    'server.security_policy_changed': tk('Security policy changed'),
+    'server.locale_changed': tk('Default language changed'),
+    'server.update_started': tk('Panel update started'),
+    'server.update_channel_changed': tk('Update channel changed'),
+    'bfm.unbanned': tk('IP unblocked from brute-force protection'),
+    'bfm.whitelist_changed': tk('Brute-force whitelist changed'),
+    'firewall.applied': tk('Firewall applied'),
+    'firewall.confirmed': tk('Firewall change confirmed'),
+    'firewall.cancelled': tk('Firewall change cancelled'),
+    'system.file_changed': tk('Configuration file changed'),
+    'system.file_restored': tk('Configuration file restored'),
+    'mail.queue_retried': tk('Queued email resent'),
+    'mail.queue_deleted': tk('Queued email deleted'),
+    'ip.added': tk('IP address added'),
+    'ip.updated': tk('IP address changed'),
+    'ip.assigned': tk('IP address owner changed'),
+    'ip.removed': tk('IP address removed'),
+    'reseller.branding_updated': tk('Branding changed'),
+    'reseller.nameservers_updated': tk('Reseller nameservers changed'),
+    'reseller.login_domain_changed': tk('Login domain changed'),
+    'file.extracted': tk('Archive extracted'),
+    'cron_job.created': tk('Cron job created'),
+    'backup.created': tk('Backup created'),
+    'backup.restored': tk('Backup restored'),
+    'backup.deleted': tk('Backup deleted'),
+    'backup.schedule_changed': tk('Automatic backup settings changed'),
+    'backup.run_started': tk('Backup of all accounts started'),
+    'backup.server_restored': tk('Server backup restored'),
+    'backup.server_downloaded': tk('Server backup downloaded'),
+    'backup.server_deleted': tk('Server backup deleted'),
+    'backup.server_created': tk('Server backup created'),
+    'backup.account_restored': tk('Account recreated from a backup'),
+    'backup.system_settings_changed': tk('System backup settings changed'),
+    'backup.system_created': tk('System backup created'),
+    'backup.system_downloaded': tk('System backup downloaded'),
+    'backup.system_deleted': tk('System backup deleted'),
+    'backup.server_scanned': tk('Backups in the server folder registered'),
+    'backup.remote_changed': tk('Remote backup destination changed'),
+    'backup.remote_fetched': tk('Backup fetched from the remote destination'),
+    'account.login_link_created': tk('One-time login link created'),
+    'account.password_changed': tk('Account password changed'),
+    'backup.import_started': tk('Account import started'),
+    'backup.imported': tk('Account imported from another panel'),
+    'backup.transfer_started': tk(
+        'Account transfer from another server started',
+    ),
+    'cron_job.updated': tk('Cron job changed'),
+    'cron_job.deleted': tk('Cron job deleted'),
+    'cron_job.email_changed': tk('Cron output email changed'),
+    'account.sftp_password_set': tk('SFTP password set'),
+    'account.sftp_password_removed': tk('SFTP password removed'),
+    'account.ssh_enabled': tk('SSH turned on'),
+    'account.ssh_disabled': tk('SSH turned off'),
+    'ssh_key.added': tk('SSH key added'),
+    'ssh_key.removed': tk('SSH key removed'),
+    'redirect.created': tk('Redirect added'),
+    'redirect.deleted': tk('Redirect deleted'),
+    'database.remote_host_added': tk('Remote database host allowed'),
+    'database.remote_host_removed': tk('Remote database host removed'),
+    'database.exported': tk('Database exported'),
+    'domain.log_downloaded': tk('Website log downloaded'),
+    'server.process_killed': tk('Process stopped'),
+    'login_key.created': tk('Login key created'),
+    'login_key.deleted': tk('Login key deleted'),
+    'notification.channel_saved': tk('Notification settings saved'),
+    'notification.channel_removed': tk('Notification channel removed'),
+    'notification.channel_verified': tk('Notification target verified'),
+    'server.telegram_bot_set': tk('Telegram bot set up'),
+    'server.telegram_bot_removed': tk('Telegram bot removed'),
+    'ticket.opened': tk('Ticket opened'),
+    'ticket.closed': tk('Ticket closed'),
+    'ticket.reopened': tk('Ticket reopened'),
+    'announcement.sent': tk('Mass message sent'),
+    'database.imported': tk('Database import started'),
+    'database.maintained': tk('Database tables checked'),
+    'server.database_remote_access_changed': tk(
+        'Remote database access changed',
+    ),
+    'domain.limits_changed': tk('Website limits changed'),
+    'domain.limit_reached': tk('Website stopped at its limit'),
+    'domain.limit_cleared': tk('Website running again under its limit'),
+    'domain.cgi_enabled': tk('CGI turned on'),
+    'domain.cgi_disabled': tk('CGI turned off'),
+    'domain.modsecurity_changed': tk('ModSecurity (WAF) changed'),
+    'domain.csr_created': tk('CSR created'),
+    'domain.csr_deleted': tk('CSR deleted'),
+    'domain.error_page_saved': tk('Error page saved'),
+    'domain.error_page_removed': tk('Error page reset to default'),
+    'protected_directory.created': tk('Folder protected with a password'),
+    'protected_directory.deleted': tk('Folder protection removed'),
+    'protected_directory.login_added': tk('Folder login added'),
+    'protected_directory.login_password_changed': tk(
+        'Folder login password changed',
+    ),
+    'protected_directory.login_removed': tk('Folder login removed'),
+    'domain.hotlink_changed': tk('Hotlink protection changed'),
+    'domain.mime_types_changed': tk('MIME types changed'),
+    'domain.php_extensions_changed': tk('PHP extensions changed'),
+    'package.created': tk('Package created'),
+    'package.updated': tk('Package changed'),
+    'package.deleted': tk('Package deleted'),
+    'reseller_package.created': tk('Reseller package created'),
+    'reseller_package.updated': tk('Reseller package changed'),
+    'reseller_package.deleted': tk('Reseller package deleted'),
+    'server.bandwidth_suspend_changed': tk(
+        'Automatic suspension over bandwidth changed',
+    ),
 };
+
+/** An audit log action in words, or its raw name when it has no label. */
+export function auditActionLabel(action: string): string {
+    const label: TranslationKey | undefined = auditActionLabels[action];
+
+    return label === undefined ? action : t(label);
+}
 
 /** The quantities a package limits, in the order the panel shows them. */
 export const quotaKeys: QuotaKey[] = [
@@ -242,21 +262,25 @@ export const quotaKeys: QuotaKey[] = [
 ];
 
 /** Display names of the quantities a package limits. */
-export const quotaLabels: Record<QuotaKey, string> = {
-    disk_mb: 'Disk',
-    inodes: 'Inode',
-    bandwidth_mb: 'Bandwidth',
-    domains: 'Domain',
-    subdomains: 'Subdomain',
-    pointers: 'Pointer',
-    email_accounts: 'Akun email',
-    email_forwarders: 'Forwarder email',
-    databases: 'Database',
-    ftp_accounts: 'Akun FTP',
-    cron_jobs: 'Cron job',
+export const quotaLabels: Record<QuotaKey, TranslationKey> = {
+    disk_mb: tk('Disk'),
+    inodes: tk('Inodes'),
+    bandwidth_mb: tk('Bandwidth'),
+    domains: tk('Domains'),
+    subdomains: tk('Subdomains'),
+    pointers: tk('Pointers'),
+    email_accounts: tk('Email accounts'),
+    email_forwarders: tk('Email forwarders'),
+    databases: tk('Databases'),
+    ftp_accounts: tk('FTP accounts'),
+    cron_jobs: tk('Cron jobs'),
 };
 
-/** "500 MB", "1 GB", "1,5 TB" */
+export function quotaLabel(key: QuotaKey): string {
+    return t(quotaLabels[key]);
+}
+
+/** "500 MB", "1 GB", "1.5 TB" (in English) */
 export function formatMegabytes(megabytes: number): string {
     const units = ['MB', 'GB', 'TB'];
     let value = megabytes;
@@ -267,10 +291,10 @@ export function formatMegabytes(megabytes: number): string {
         unit++;
     }
 
-    return `${value.toLocaleString('id-ID', { maximumFractionDigits: 1 })} ${units[unit]}`;
+    return `${value.toLocaleString(intlLocale(), { maximumFractionDigits: 1 })} ${units[unit]}`;
 }
 
-/** "0 B", "512 KB", "12,3 MB", "1,2 GB" */
+/** "0 B", "512 KB", "12.3 MB", "1.2 GB" (in English) */
 export function formatBytes(bytes: number): string {
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
     let value = bytes;
@@ -281,7 +305,7 @@ export function formatBytes(bytes: number): string {
         unit++;
     }
 
-    return `${value.toLocaleString('id-ID', { maximumFractionDigits: unit < 2 ? 0 : 1 })} ${units[unit]}`;
+    return `${value.toLocaleString(intlLocale(), { maximumFractionDigits: unit < 2 ? 0 : 1 })} ${units[unit]}`;
 }
 
 /** Disk usage against its limit: "120 MB / 1 GB", "120 MB" or "—". */
@@ -298,67 +322,78 @@ export function formatDiskUsage(
         : `${formatMegabytes(usedMb)} / ${formatMegabytes(limitMb)}`;
 }
 
-/** A package limit as people read it: "1 GB", "5" or "Tanpa batas". */
+/** A package limit as people read it: "1 GB", "5" or "Unlimited". */
 export function formatQuota(key: QuotaKey, value: number | null): string {
     if (value === null) {
-        return 'Tanpa batas';
+        return t('Unlimited');
     }
 
     return key === 'disk_mb' || key === 'bandwidth_mb'
         ? formatMegabytes(value)
-        : value.toLocaleString('id-ID');
+        : value.toLocaleString(intlLocale());
 }
 
 /** What a task asks the server agent to do, by its agent method. */
-export const taskActionLabels: Record<string, string> = {
-    'account.create': 'Buat akun di server',
-    'account.suspend': 'Suspend akun',
-    'account.unsuspend': 'Buka suspend akun',
-    'account.delete': 'Hapus akun dari server',
-    'account.set_quota': 'Atur kuota disk',
-    'web.apply_domain': 'Pasang website domain',
-    'web.remove_domain': 'Lepas website domain',
-    'php.remove_pool': 'Hapus pool PHP',
-    'ssl.issue': 'Pasang sertifikat SSL',
-    'ssl.issue_hostname': 'Pasang SSL hostname',
-    'ssl.install': 'Pasang sertifikat sendiri',
-    'db.create_database': 'Buat database',
-    'backup.create': 'Buat backup',
-    'backup.restore': 'Pulihkan backup',
-    'backup.server_restore': 'Pulihkan backup server',
-    'db.delete_database': 'Hapus database',
-    'db.apply_user': 'Atur user database',
-    'db.delete_user': 'Hapus user database',
-    'pg.create_database': 'Buat database PostgreSQL',
-    'pg.delete_database': 'Hapus database PostgreSQL',
-    'pg.apply_user': 'Atur role PostgreSQL',
-    'pg.delete_user': 'Hapus role PostgreSQL',
-    'pg.import': 'Import database PostgreSQL',
-    'ftp.ensure_dir': 'Siapkan folder FTP',
-    'cron.apply': 'Terapkan cron job',
-    'account.set_password': 'Atur password SFTP',
-    'account.set_ssh': 'Atur akses SSH',
-    'account.ssh_keys': 'Tulis SSH key',
-    'ssl.delete': 'Hapus sertifikat SSL',
-    'system.info': 'Baca info server',
+export const taskActionLabels: Record<string, TranslationKey> = {
+    'account.create': tk('Create the account on the server'),
+    'account.suspend': tk('Suspend the account'),
+    'account.unsuspend': tk('Unsuspend the account'),
+    'account.delete': tk('Delete the account from the server'),
+    'account.set_quota': tk('Set the disk quota'),
+    'web.apply_domain': tk("Set up the domain's website"),
+    'web.remove_domain': tk("Remove the domain's website"),
+    'php.remove_pool': tk('Delete the PHP pool'),
+    'ssl.issue': tk('Install an SSL certificate'),
+    'ssl.issue_hostname': tk('Install the hostname SSL'),
+    'ssl.install': tk('Install your own certificate'),
+    'db.create_database': tk('Create a database'),
+    'backup.create': tk('Create a backup'),
+    'backup.restore': tk('Restore a backup'),
+    'backup.server_restore': tk('Restore a server backup'),
+    'db.delete_database': tk('Delete a database'),
+    'db.apply_user': tk('Set up a database user'),
+    'db.delete_user': tk('Delete a database user'),
+    'pg.create_database': tk('Create a PostgreSQL database'),
+    'pg.delete_database': tk('Delete a PostgreSQL database'),
+    'pg.apply_user': tk('Set up a PostgreSQL role'),
+    'pg.delete_user': tk('Delete a PostgreSQL role'),
+    'pg.import': tk('Import a PostgreSQL database'),
+    'ftp.ensure_dir': tk('Prepare the FTP folder'),
+    'cron.apply': tk('Apply cron jobs'),
+    'account.set_password': tk('Set the SFTP password'),
+    'account.set_ssh': tk('Set SSH access'),
+    'account.ssh_keys': tk('Write SSH keys'),
+    'ssl.delete': tk('Delete an SSL certificate'),
+    'system.info': tk('Read server info'),
 };
 
-/** "5 Feb 2027" */
+/** A task's agent method in words, or the method when it has no label. */
+export function taskActionLabel(action: string): string {
+    const label: TranslationKey | undefined = taskActionLabels[action];
+
+    return label === undefined ? action : t(label);
+}
+
+/** "Feb 5, 2027" (in English) */
 export function formatDate(iso: string): string {
-    return new Date(iso).toLocaleDateString('id-ID', { dateStyle: 'medium' });
+    return new Date(iso).toLocaleDateString(intlLocale(), {
+        dateStyle: 'medium',
+    });
 }
 
 export function formatDateTime(iso: string): string {
-    return new Date(iso).toLocaleString('id-ID', {
+    return new Date(iso).toLocaleString(intlLocale(), {
         dateStyle: 'medium',
         timeStyle: 'short',
     });
 }
 
-/** "2 menit yang lalu", "kemarin", ... for times in the past. */
+/** "2 minutes ago", "yesterday", ... for times in the past. */
 export function formatRelative(iso: string): string {
     const seconds = Math.round((new Date(iso).getTime() - Date.now()) / 1000);
-    const format = new Intl.RelativeTimeFormat('id-ID', { numeric: 'auto' });
+    const format = new Intl.RelativeTimeFormat(intlLocale(), {
+        numeric: 'auto',
+    });
     const units: [Intl.RelativeTimeFormatUnit, number][] = [
         ['day', 86_400],
         ['hour', 3_600],
@@ -371,32 +406,45 @@ export function formatRelative(iso: string): string {
         }
     }
 
-    return 'baru saja';
+    return t('just now');
 }
 
+/** "3 days 4 hours", "2 hours 5 minutes", "7 minutes" (in English) */
 export function formatUptime(seconds: number): string {
     const days = Math.floor(seconds / 86_400);
     const hours = Math.floor((seconds % 86_400) / 3_600);
     const minutes = Math.floor((seconds % 3_600) / 60);
 
     if (days > 0) {
-        return `${days} hari ${hours} jam`;
+        return `${tc(':count day|:count days', days)} ${tc(':count hour|:count hours', hours)}`;
     }
 
-    return hours > 0 ? `${hours} jam ${minutes} menit` : `${minutes} menit`;
+    return hours > 0
+        ? `${tc(':count hour|:count hours', hours)} ${tc(':count minute|:count minutes', minutes)}`
+        : tc(':count minute|:count minutes', minutes);
 }
 
-/** CPU time from milliseconds: "45 detik", "12,5 menit", "3,2 jam". */
+/** CPU time from milliseconds: "45 seconds", "12.5 minutes", "3.2 hours". */
 export function formatCpuTime(milliseconds: number): string {
     const seconds = milliseconds / 1000;
-    const [value, unit] =
-        seconds >= 3_600
-            ? [seconds / 3_600, 'jam']
-            : seconds >= 60
-              ? [seconds / 60, 'menit']
-              : [seconds, 'detik'];
+    const amount = (value: number): string =>
+        value.toLocaleString(intlLocale(), { maximumFractionDigits: 1 });
 
-    return `${value.toLocaleString('id-ID', { maximumFractionDigits: 1 })} ${unit}`;
+    if (seconds >= 3_600) {
+        return tc(':count hour|:count hours', seconds / 3_600, {
+            count: amount(seconds / 3_600),
+        });
+    }
+
+    if (seconds >= 60) {
+        return tc(':count minute|:count minutes', seconds / 60, {
+            count: amount(seconds / 60),
+        });
+    }
+
+    return tc(':count second|:count seconds', seconds, {
+        count: amount(seconds),
+    });
 }
 
 export function percentage(used: number, total: number): number {

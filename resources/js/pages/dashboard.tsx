@@ -32,7 +32,7 @@ import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
-    auditActionLabels,
+    auditActionLabel,
     formatBytes,
     formatCpuTime,
     formatMegabytes,
@@ -41,8 +41,10 @@ import {
     formatUptime,
     percentage,
     quotaKeys,
-    quotaLabels,
+    quotaLabel,
 } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { intlLocale, t, tc, tk } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { create as accountsCreate } from '@/routes/admin/accounts';
 import {
@@ -150,34 +152,38 @@ export default function Dashboard({
 
     return (
         <>
-            <Head title="Dashboard" />
+            <Head title={t('Dashboard')} />
 
             <PageHeader
-                title={<>Halo, {firstName} 👋</>}
+                title={<>{t('Hello, :name', { name: firstName })} 👋</>}
                 description={
                     isAdmin
-                        ? 'Berikut ringkasan server dan layanan di RAYXO.'
+                        ? t(
+                              "Here's an overview of the server and services on RAYXO.",
+                          )
                         : isReseller
-                          ? 'Berikut ringkasan akun hosting dan jatah reseller kamu.'
-                          : 'Berikut ringkasan website kamu di RAYXO.'
+                          ? t(
+                                "Here's an overview of your hosting accounts and reseller allowance.",
+                            )
+                          : t("Here's an overview of your websites on RAYXO.")
                 }
                 actions={
                     isAdmin ? (
                         <Button asChild size="lg" className="rounded-xl">
                             <Link href={accountsCreate()}>
-                                <Plus /> Buat akun
+                                <Plus /> {t('Create account')}
                             </Link>
                         </Button>
                     ) : isReseller ? (
                         <Button asChild size="lg" className="rounded-xl">
                             <Link href={resellerAccountsCreate()}>
-                                <Plus /> Buat akun
+                                <Plus /> {t('Create account')}
                             </Link>
                         </Button>
                     ) : isHosting ? (
                         <Button asChild size="lg" className="rounded-xl">
                             <Link href={domainsIndex()}>
-                                <Plus /> Tambah domain
+                                <Plus /> {t('Add domain')}
                             </Link>
                         </Button>
                     ) : null
@@ -186,10 +192,10 @@ export default function Dashboard({
 
             {announcements.length > 0 && (
                 <Panel
-                    title="Pengumuman"
+                    title={t('Announcements')}
                     action={
                         <PanelLink href={announcementsIndex()}>
-                            Lihat semua
+                            {t('View all')}
                         </PanelLink>
                     }
                 >
@@ -225,8 +231,11 @@ export default function Dashboard({
                             icon={Users}
                             tone="blue"
                             value={stats.accounts.total}
-                            label="Akun Hosting"
-                            footer={`${stats.accounts.active ?? 0} aktif · ${stats.accounts.suspended ?? 0} suspend`}
+                            label={t('Hosting Accounts')}
+                            footer={t(':active active · :suspended suspended', {
+                                active: stats.accounts.active ?? 0,
+                                suspended: stats.accounts.suspended ?? 0,
+                            })}
                             ratio={ratio(
                                 stats.accounts.active,
                                 stats.accounts.total,
@@ -236,8 +245,11 @@ export default function Dashboard({
                             icon={Globe}
                             tone="purple"
                             value={stats.domains.total}
-                            label="Total Domain"
-                            footer={`${stats.domains.active ?? 0} aktif · ${stats.domains.failed ?? 0} gagal`}
+                            label={t('Total Domains')}
+                            footer={t(':active active · :failed failed', {
+                                active: stats.domains.active ?? 0,
+                                failed: stats.domains.failed ?? 0,
+                            })}
                             ratio={ratio(
                                 stats.domains.active,
                                 stats.domains.total,
@@ -247,18 +259,21 @@ export default function Dashboard({
                             icon={ListChecks}
                             tone="teal"
                             value={stats.tasks.active}
-                            label="Task Berjalan"
-                            footer={`${stats.tasks.total_24h} task dalam 24 jam`}
+                            label={t('Running Tasks')}
+                            footer={tc(
+                                ':count task in the last 24 hours|:count tasks in the last 24 hours',
+                                stats.tasks.total_24h,
+                            )}
                         />
                         <StatCard
                             icon={AlertTriangle}
                             tone="orange"
                             value={stats.tasks.failed_24h}
-                            label="Task Gagal (24 jam)"
+                            label={t('Failed Tasks (24 hours)')}
                             footer={
                                 stats.tasks.failed_24h === 0
-                                    ? 'Semua task berjalan lancar'
-                                    : 'Cek detailnya di halaman Tasks'
+                                    ? t('All tasks are running smoothly')
+                                    : t('Check the details on the Tasks page')
                             }
                             footerTone={
                                 stats.tasks.failed_24h === 0 ? 'good' : 'bad'
@@ -268,11 +283,11 @@ export default function Dashboard({
 
                     <section className="grid gap-5 xl:grid-cols-3">
                         <Panel
-                            title="Server"
+                            title={t('Server')}
                             className="xl:col-span-2"
                             action={
                                 <PanelLink href={tasksIndex()}>
-                                    Lihat task
+                                    {t('View tasks')}
                                 </PanelLink>
                             }
                         >
@@ -285,10 +300,10 @@ export default function Dashboard({
                         </Panel>
 
                         <Panel
-                            title="Aktivitas Terbaru"
+                            title={t('Recent Activity')}
                             action={
                                 <PanelLink href={auditLogsIndex()}>
-                                    Lihat semua
+                                    {t('View all')}
                                 </PanelLink>
                             }
                         >
@@ -305,13 +320,13 @@ export default function Dashboard({
                             icon={Globe}
                             tone="blue"
                             value={stats.domains.total}
-                            label="Total Domain"
+                            label={t('Total Domains')}
                         />
                         <StatCard
                             icon={CircleCheck}
                             tone="teal"
                             value={stats.domains.active ?? 0}
-                            label="Domain Aktif"
+                            label={t('Active Domains')}
                             ratio={ratio(
                                 stats.domains.active,
                                 stats.domains.total,
@@ -321,23 +336,23 @@ export default function Dashboard({
                             icon={Server}
                             tone="purple"
                             value={stats.domains.pending ?? 0}
-                            label="Sedang Disiapkan"
+                            label={t('Being Set Up')}
                         />
                         <StatCard
                             icon={AlertTriangle}
                             tone="orange"
                             value={stats.domains.failed ?? 0}
-                            label="Gagal"
+                            label={t('Failed')}
                         />
                     </section>
 
                     <section className="grid gap-5 xl:grid-cols-3">
                         <Panel
-                            title="Domain Kamu"
+                            title={t('Your Domains')}
                             className="xl:col-span-2"
                             action={
                                 <PanelLink href={domainsIndex()}>
-                                    Kelola domain
+                                    {t('Manage domains')}
                                 </PanelLink>
                             }
                         >
@@ -345,7 +360,7 @@ export default function Dashboard({
                         </Panel>
 
                         {limits && (
-                            <Panel title="Paket kamu">
+                            <Panel title={t('Your package')}>
                                 <PackageUsage limits={limits} />
                                 <Deferred
                                     data="resourceUsage"
@@ -361,12 +376,14 @@ export default function Dashboard({
 
                     {usageHistory && (
                         <Panel
-                            title="Pemakaian 30 hari terakhir"
-                            description="Bandwidth dari log website, email, dan FTP kamu; disk dari pengukuran terakhir tiap hari; CPU dan RAM dari PHP, cron job, dan sesi SSH kamu, diukur tiap 5 menit."
+                            title={t('Usage over the last 30 days')}
+                            description={t(
+                                "Bandwidth from your website, email and FTP logs; disk from each day's last measurement; CPU and RAM from your PHP, cron jobs and SSH sessions, measured every 5 minutes.",
+                            )}
                         >
                             <div className="grid gap-8 lg:grid-cols-2">
                                 <DailyBars
-                                    title="Bandwidth per hari"
+                                    title={t('Bandwidth per day')}
                                     points={usageHistory.map((point) => ({
                                         date: point.date,
                                         value: point.bandwidth_bytes,
@@ -374,7 +391,7 @@ export default function Dashboard({
                                     format={formatBytes}
                                 />
                                 <DailyBars
-                                    title="Disk terpakai"
+                                    title={t('Disk used')}
                                     points={usageHistory.map((point) => ({
                                         date: point.date,
                                         value: point.disk_kb,
@@ -384,7 +401,7 @@ export default function Dashboard({
                                     }
                                 />
                                 <DailyBars
-                                    title="CPU per hari"
+                                    title={t('CPU per day')}
                                     points={usageHistory.map((point) => ({
                                         date: point.date,
                                         value: point.cpu_ms,
@@ -392,7 +409,7 @@ export default function Dashboard({
                                     format={formatCpuTime}
                                 />
                                 <DailyBars
-                                    title="RAM puncak"
+                                    title={t('Peak RAM')}
                                     points={usageHistory.map((point) => ({
                                         date: point.date,
                                         value: point.memory_peak_mb,
@@ -407,15 +424,24 @@ export default function Dashboard({
 
             {isReseller && resellerLimits && (
                 <Panel
-                    title="Jatah reseller"
+                    title={t('Reseller allowance')}
                     description={
                         resellerLimits.package === null
-                            ? 'Tanpa paket reseller: kamu boleh membuat akun dan membagikan kuota tanpa batas.'
-                            : `Paket ${resellerLimits.package}${resellerLimits.oversell ? ' · overselling aktif: paket akun boleh dijumlah melebihi jatah' : ''}.`
+                            ? t(
+                                  'No reseller package: you can create accounts and give out quota without limits.',
+                              )
+                            : resellerLimits.oversell
+                              ? t(
+                                    'Package :package · overselling on: account packages may add up to more than the allowance.',
+                                    { package: resellerLimits.package },
+                                )
+                              : t('Package :package.', {
+                                    package: resellerLimits.package,
+                                })
                     }
                     action={
                         <PanelLink href={resellerAccountsIndex()}>
-                            Kelola akun
+                            {t('Manage accounts')}
                         </PanelLink>
                     }
                 >
@@ -426,19 +452,19 @@ export default function Dashboard({
     );
 }
 
-const resellerQuotaLabels: Record<ResellerQuotaKey, string> = {
-    accounts: 'Akun hosting',
-    disk_mb: 'Disk',
-    inodes: 'Inode',
-    bandwidth_mb: 'Bandwidth',
-    domains: 'Domain',
-    subdomains: 'Subdomain',
-    pointers: 'Pointer domain',
-    email_accounts: 'Akun email',
-    email_forwarders: 'Forwarder email',
-    databases: 'Database',
-    ftp_accounts: 'Akun FTP',
-    cron_jobs: 'Cron job',
+const resellerQuotaLabels: Record<ResellerQuotaKey, TranslationKey> = {
+    accounts: tk('Hosting accounts'),
+    disk_mb: tk('Disk'),
+    inodes: tk('Inodes'),
+    bandwidth_mb: tk('Bandwidth'),
+    domains: tk('Domains'),
+    subdomains: tk('Subdomains'),
+    pointers: tk('Domain pointers'),
+    email_accounts: tk('Email accounts'),
+    email_forwarders: tk('Email forwarders'),
+    databases: tk('Databases'),
+    ftp_accounts: tk('FTP accounts'),
+    cron_jobs: tk('Cron jobs'),
 };
 
 /**
@@ -456,12 +482,12 @@ function ResellerUsage({ limits }: { limits: ResellerLimits }) {
                 const format =
                     key === 'disk_mb' || key === 'bandwidth_mb'
                         ? formatMegabytes
-                        : (value: number) => value.toLocaleString('id-ID');
+                        : (value: number) => value.toLocaleString(intlLocale());
 
                 return (
                     <div key={key} className="space-y-1.5">
                         <UsageBar
-                            label={resellerQuotaLabels[key]}
+                            label={t(resellerQuotaLabels[key])}
                             used={quota.used}
                             limit={quota.limit}
                             format={format}
@@ -469,10 +495,12 @@ function ResellerUsage({ limits }: { limits: ResellerLimits }) {
                         />
                         {key !== 'accounts' && (
                             <p className="text-xs text-muted-foreground">
-                                Dibagikan lewat paket:{' '}
-                                {quota.allocated === null
-                                    ? 'tanpa batas'
-                                    : format(quota.allocated)}
+                                {t('Given out through packages: :amount', {
+                                    amount:
+                                        quota.allocated === null
+                                            ? t('unlimited')
+                                            : format(quota.allocated),
+                                })}
                             </p>
                         )}
                     </div>
@@ -523,7 +551,7 @@ function StatCard({
                 </span>
                 <div className="min-w-0">
                     <div className="text-[28px] leading-none font-extrabold tracking-tight">
-                        {value.toLocaleString('id-ID')}
+                        {value.toLocaleString(intlLocale())}
                     </div>
                     <div className="mt-1.5 truncate text-sm text-muted-foreground">
                         {label}
@@ -574,10 +602,10 @@ function ServerPanel({ result }: { result?: SystemInfoResult }) {
                 <AlertTriangle className="mt-0.5 size-5 shrink-0 text-destructive-foreground" />
                 <div>
                     <p className="font-semibold text-destructive-foreground">
-                        Info server tidak tersedia
+                        {t('Server info unavailable')}
                     </p>
                     <p className="text-muted-foreground">
-                        {result.error ?? 'Agent tidak mengirim data.'}
+                        {result.error ?? t('The agent sent no data.')}
                     </p>
                 </div>
             </div>
@@ -595,22 +623,22 @@ function ServerPanel({ result }: { result?: SystemInfoResult }) {
     return (
         <div className="flex flex-col gap-6">
             <dl className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl bg-muted/60 p-4 text-sm md:grid-cols-4">
-                <Fact label="Hostname" value={info.hostname} />
+                <Fact label={t('Hostname')} value={info.hostname} />
                 <Fact
-                    label="Sistem"
+                    label={t('System')}
                     value={`${info.os.name} ${info.os.version}`}
-                    title={`kernel ${info.os.kernel}`}
+                    title={t('kernel :version', { version: info.os.kernel })}
                 />
                 <Fact
-                    label="Uptime"
+                    label={t('Uptime')}
                     value={formatUptime(info.uptime_seconds)}
                 />
-                <Fact label="Agent" value={info.agent_version} />
+                <Fact label={t('Agent')} value={info.agent_version} />
             </dl>
 
             {info.software && info.software.length > 0 && (
                 <div className="grid gap-2 text-sm">
-                    <p className="text-muted-foreground">Software</p>
+                    <p className="text-muted-foreground">{t('Software')}</p>
                     <ul className="flex flex-wrap gap-2">
                         {info.software.map((program) => (
                             <li
@@ -634,17 +662,21 @@ function ServerPanel({ result }: { result?: SystemInfoResult }) {
                     icon={Cpu}
                     label="CPU"
                     value={cpu}
-                    detail={`${info.cpu.cores} core · load ${info.load[0].toFixed(2)}`}
+                    detail={tc(
+                        ':count core · load :load|:count cores · load :load',
+                        info.cpu.cores,
+                        { load: info.load[0].toFixed(2) },
+                    )}
                 />
                 <ResourceRing
                     icon={Gauge}
-                    label="Memori"
+                    label={t('Memory')}
                     value={memory}
                     detail={`${(info.memory.used_mb / 1024).toFixed(1)} / ${(info.memory.total_mb / 1024).toFixed(1)} GB`}
                 />
                 <ResourceRing
                     icon={HardDrive}
-                    label={`Disk ${info.disk.mount}`}
+                    label={t('Disk :mount', { mount: info.disk.mount })}
                     value={disk}
                     detail={`${info.disk.used_gb} / ${info.disk.total_gb} GB`}
                 />
@@ -652,7 +684,9 @@ function ServerPanel({ result }: { result?: SystemInfoResult }) {
 
             {info.simulated && (
                 <p className="text-xs text-muted-foreground">
-                    Data simulasi: agent berjalan dalam mode pengembangan lokal.
+                    {t(
+                        'Simulated data: the agent is running in local development mode.',
+                    )}
                 </p>
             )}
         </div>
@@ -762,19 +796,19 @@ function ResourceUsageNow({ usage }: { usage?: ResourceUsage | null }) {
 
     return (
         <dl className="mt-5 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 border-t pt-4 text-sm">
-            <dt className="col-span-2 font-semibold">Saat ini</dt>
+            <dt className="col-span-2 font-semibold">{t('Right now')}</dt>
             <dt className="text-muted-foreground">CPU</dt>
             <dd className="text-right font-mono">
-                {usage.cpu.toLocaleString('id-ID')}%{' '}
+                {usage.cpu.toLocaleString(intlLocale())}%{' '}
                 <span className="text-xs text-muted-foreground">
-                    dari {usage.cpus} CPU
+                    {tc('of :count CPU|of :count CPUs', usage.cpus)}
                 </span>
             </dd>
             <dt className="text-muted-foreground">RAM</dt>
             <dd className="text-right font-mono">
                 {formatBytes(usage.memory)}
             </dd>
-            <dt className="text-muted-foreground">Proses</dt>
+            <dt className="text-muted-foreground">{t('Processes')}</dt>
             <dd className="text-right">{usage.processes}</dd>
         </dl>
     );
@@ -818,7 +852,7 @@ function ActivityList({ items }: { items: Activity[] }) {
     if (items.length === 0) {
         return (
             <p className="py-6 text-center text-sm text-muted-foreground">
-                Belum ada aktivitas.
+                {t('No activity yet.')}
             </p>
         );
     }
@@ -835,10 +869,12 @@ function ActivityList({ items }: { items: Activity[] }) {
                         </span>
                         <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium">
-                                {auditActionLabels[item.action] ?? item.action}
+                                {auditActionLabel(item.action)}
                             </p>
                             <p className="truncate text-xs text-muted-foreground">
-                                oleh {item.actor ?? 'sistem'}
+                                {t('by :actor', {
+                                    actor: item.actor ?? t('system'),
+                                })}
                             </p>
                         </div>
                         {item.created_at && (
@@ -876,15 +912,17 @@ function PackageUsage({ limits }: { limits: AccountLimits }) {
                     <Package className="size-4" />
                 </span>
                 <div className="min-w-0">
-                    <p className="text-xs text-muted-foreground">Paket</p>
+                    <p className="text-xs text-muted-foreground">
+                        {t('Package')}
+                    </p>
                     <p className="truncate font-semibold">
-                        {limits.package ?? 'Tanpa batas'}
+                        {limits.package ?? t('Unlimited')}
                     </p>
                 </div>
             </div>
 
             <UsageBar
-                label="Domain"
+                label={t('Domains')}
                 used={domains.used ?? 0}
                 limit={domains.limit}
                 tone={(share) => (share >= 100 ? 'warning' : 'normal')}
@@ -892,7 +930,7 @@ function PackageUsage({ limits }: { limits: AccountLimits }) {
 
             <div className="flex flex-col gap-3">
                 <UsageBar
-                    label="Disk"
+                    label={t('Disk')}
                     used={quotaInactive ? null : disk.used}
                     limit={disk.limit}
                     format={formatMegabytes}
@@ -900,31 +938,32 @@ function PackageUsage({ limits }: { limits: AccountLimits }) {
                 />
                 {inodes.limit !== null && (
                     <UsageBar
-                        label="Inode"
+                        label={t('Inodes')}
                         used={quotaInactive ? null : inodes.used}
                         limit={inodes.limit}
                         tone={quotaTone}
                     />
                 )}
                 <p className="text-xs text-muted-foreground">
-                    {quotaInactive ? (
-                        'Kuota disk belum aktif di server ini; pemakaian belum diukur.'
-                    ) : limits.measured_at ? (
-                        <>
-                            Diperbarui{' '}
-                            <time dateTime={limits.measured_at}>
-                                {formatRelative(limits.measured_at)}
-                            </time>
-                        </>
-                    ) : (
-                        'Pemakaian disk belum diukur.'
-                    )}
+                    {quotaInactive
+                        ? t(
+                              'Disk quotas are not active on this server yet; usage is not measured.',
+                          )
+                        : limits.measured_at
+                          ? t('Updated :time', {
+                                time: (
+                                    <time dateTime={limits.measured_at}>
+                                        {formatRelative(limits.measured_at)}
+                                    </time>
+                                ),
+                            })
+                          : t('Disk usage has not been measured yet.')}
                 </p>
             </div>
 
             {limits.package === null ? (
                 <p className="text-sm text-muted-foreground">
-                    Akun kamu tidak dibatasi paket.
+                    {t('Your account is not limited by a package.')}
                 </p>
             ) : (
                 <>
@@ -934,7 +973,7 @@ function PackageUsage({ limits }: { limits: AccountLimits }) {
                             .map((key) => (
                                 <Fact
                                     key={key}
-                                    label={quotaLabels[key]}
+                                    label={quotaLabel(key)}
                                     value={formatQuota(
                                         key,
                                         limits.quotas[key].limit,
@@ -943,13 +982,15 @@ function PackageUsage({ limits }: { limits: AccountLimits }) {
                             ))}
                         <Fact
                             label="SSL"
-                            value={limits.ssl ? 'Termasuk' : 'Tidak termasuk'}
+                            value={
+                                limits.ssl ? t('Included') : t('Not included')
+                            }
                         />
                     </dl>
                     <p className="text-xs text-muted-foreground">
-                        Batas email, database, FTP, cron job, subdomain, dan
-                        bandwidth mulai berlaku begitu fiturnya tersedia di
-                        panel.
+                        {t(
+                            'Email, database, FTP, cron job, subdomain and bandwidth limits take effect as soon as their features are available in the panel.',
+                        )}
                     </p>
                 </>
             )}
@@ -982,7 +1023,7 @@ function UsageBar({
     label,
     used,
     limit,
-    format = (value) => value.toLocaleString('id-ID'),
+    format = (value) => value.toLocaleString(intlLocale()),
     tone,
 }: {
     label: string;
@@ -1006,7 +1047,7 @@ function UsageBar({
                     <span className="font-semibold text-foreground">
                         {used === null ? '—' : format(used)}
                     </span>{' '}
-                    / {limit === null ? 'Tanpa batas' : format(limit)}
+                    / {limit === null ? t('Unlimited') : format(limit)}
                 </span>
             </div>
             {share !== undefined && (
@@ -1039,12 +1080,13 @@ function DomainList({ domains }: { domains: DomainSummary[] }) {
                     <Globe className="size-6" />
                 </span>
                 <p className="text-sm text-muted-foreground">
-                    Belum ada domain. Tambahkan domain pertama untuk mulai
-                    membuat website.
+                    {t(
+                        'No domains yet. Add your first domain to start building a website.',
+                    )}
                 </p>
                 <Button asChild className="rounded-xl">
                     <Link href={domainsIndex()}>
-                        <Plus /> Tambah domain
+                        <Plus /> {t('Add domain')}
                     </Link>
                 </Button>
             </div>
@@ -1062,17 +1104,19 @@ function DomainList({ domains }: { domains: DomainSummary[] }) {
                         <p className="truncate text-sm font-semibold">
                             {domain.display_name}
                             {domain.ssl_active && (
-                                <span title="SSL aktif">
+                                <span title={t('SSL active')}>
                                     <Lock
                                         className="ml-1.5 inline size-3.5 -translate-y-px text-success"
                                         aria-hidden
                                     />
-                                    <span className="sr-only">SSL aktif</span>
+                                    <span className="sr-only">
+                                        {t('SSL active')}
+                                    </span>
                                 </span>
                             )}
                             {domain.is_primary && (
                                 <span className="ml-2 text-xs font-medium text-muted-foreground">
-                                    utama
+                                    {t('primary')}
                                 </span>
                             )}
                         </p>

@@ -4,12 +4,14 @@ namespace App\Services;
 
 use App\Agent\AgentClient;
 use App\Agent\AgentException;
+use App\Enums\Locale;
 use App\Enums\Role;
 use App\Enums\TaskStatus;
 use App\Models\Setting;
 use App\Models\Task;
 use App\Models\User;
 use App\Support\PhpSettings;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Validation\ValidationException;
 
@@ -107,6 +109,12 @@ class ServerSettingsService
     public const DEFAULT_PASSWORD_MIN_LENGTH = 12;
 
     public const MAX_PASSWORD_MIN_LENGTH = 128;
+
+    /**
+     * The panel's default language (a {@see Locale} value): for the sign-in
+     * pages, the API, email, and every account that has not picked one.
+     */
+    public const DEFAULT_LOCALE = 'panel.locale';
 
     public function __construct(
         private AgentClient $agent,
@@ -765,6 +773,34 @@ class ServerSettingsService
             'from' => $before,
             'to' => ['require_2fa' => $require, 'password_min_length' => $mins],
         ], $actor);
+    }
+
+    /**
+     * The panel's default language: the one the admin picked, else the
+     * installer's APP_LOCALE (Indonesian), else English, the language of
+     * the source.
+     */
+    public function defaultLocale(): string
+    {
+        $saved = $this->get(self::DEFAULT_LOCALE);
+
+        return Locale::tryFrom(is_string($saved) ? $saved : '')->value
+            ?? Locale::tryFrom((string) config('app.locale'))->value
+            ?? Locale::English->value;
+    }
+
+    /**
+     * Change the default language. The queue workers read it when they
+     * start, so they are told to restart once their current job is done.
+     */
+    public function setDefaultLocale(Locale $locale, User $actor): void
+    {
+        $before = $this->defaultLocale();
+        $this->put(self::DEFAULT_LOCALE, $locale->value);
+
+        $this->audit->record('server.locale_changed', null, ['from' => $before, 'to' => $locale->value], $actor);
+
+        Artisan::call('queue:restart');
     }
 
     private function limitOrNull(mixed $value): ?int

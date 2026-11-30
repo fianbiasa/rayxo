@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDateTime, formatRelative } from '@/lib/format';
+import { t, tk } from '@/lib/i18n';
 import { edit } from '@/routes/security';
 import type { Props as ManagePasskeysProps } from '@/components/manage-passkeys';
 import ManagePasskeys from '@/components/manage-passkeys';
@@ -38,12 +39,14 @@ export default function Security(props: Props) {
 
     return (
         <>
-            <Head title="Pengaturan keamanan" />
+            <Head title={t('Security settings')} />
 
             <SettingsCard
                 icon={LockKeyhole}
-                title="Ganti kata sandi"
-                description="Gunakan kata sandi yang panjang dan acak agar akun kamu tetap aman."
+                title={t('Change password')}
+                description={t(
+                    'Use a long, random password to keep your account secure.',
+                )}
             >
                 <Form
                     {...SecurityController.update.form()}
@@ -72,7 +75,7 @@ export default function Security(props: Props) {
                             <div className="grid gap-5">
                                 <div className="grid gap-2 sm:max-w-[calc(50%-0.625rem)]">
                                     <Label htmlFor="current_password">
-                                        Kata sandi saat ini
+                                        {t('Current password')}
                                     </Label>
 
                                     <PasswordInput
@@ -80,7 +83,7 @@ export default function Security(props: Props) {
                                         ref={currentPasswordInput}
                                         name="current_password"
                                         autoComplete="current-password"
-                                        placeholder="Kata sandi saat ini"
+                                        placeholder={t('Current password')}
                                     />
 
                                     <InputError
@@ -91,7 +94,7 @@ export default function Security(props: Props) {
                                 <div className="grid gap-5 sm:grid-cols-2">
                                     <div className="grid content-start gap-2">
                                         <Label htmlFor="password">
-                                            Kata sandi baru
+                                            {t('New password')}
                                         </Label>
 
                                         <PasswordInput
@@ -99,7 +102,7 @@ export default function Security(props: Props) {
                                             ref={passwordInput}
                                             name="password"
                                             autoComplete="new-password"
-                                            placeholder="Kata sandi baru"
+                                            placeholder={t('New password')}
                                             passwordrules={props.passwordRules}
                                         />
 
@@ -108,14 +111,16 @@ export default function Security(props: Props) {
 
                                     <div className="grid content-start gap-2">
                                         <Label htmlFor="password_confirmation">
-                                            Konfirmasi kata sandi baru
+                                            {t('Confirm new password')}
                                         </Label>
 
                                         <PasswordInput
                                             id="password_confirmation"
                                             name="password_confirmation"
                                             autoComplete="new-password"
-                                            placeholder="Ulangi kata sandi baru"
+                                            placeholder={t(
+                                                'Repeat new password',
+                                            )}
                                             passwordrules={props.passwordRules}
                                         />
 
@@ -134,7 +139,7 @@ export default function Security(props: Props) {
                                     data-test="update-password-button"
                                 >
                                     {processing && <Spinner />}
-                                    Simpan
+                                    {t('Save')}
                                 </Button>
                             </div>
                         </>
@@ -155,12 +160,14 @@ export default function Security(props: Props) {
 
             <SettingsCard
                 icon={History}
-                title="Riwayat login"
-                description="Login terakhir ke akun ini, termasuk yang gagal. Kalau ada yang tidak kamu kenal, ganti kata sandi dan aktifkan 2FA."
+                title={t('Login history')}
+                description={t(
+                    "Recent logins to this account, including failed ones. If you don't recognize one, change your password and turn on 2FA.",
+                )}
             >
                 {props.loginHistory.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                        Belum ada login yang tercatat.
+                        {t('No logins recorded yet.')}
                     </p>
                 ) : (
                     <ul className="divide-y text-sm">
@@ -174,14 +181,15 @@ export default function Security(props: Props) {
                                         entry.succeeded ? 'active' : 'failed'
                                     }
                                     label={
-                                        entry.succeeded ? 'Berhasil' : 'Gagal'
+                                        entry.succeeded
+                                            ? t('Succeeded')
+                                            : t('Failed')
                                     }
                                 />
                                 <span className="font-medium">
                                     {[entry.browser, entry.os]
                                         .filter(Boolean)
-                                        .join(' · ') ||
-                                        'Perangkat tidak dikenal'}
+                                        .join(' · ') || t('Unknown device')}
                                 </span>
                                 <span className="font-mono text-xs text-muted-foreground">
                                     {entry.ip_address ?? '—'}
@@ -204,7 +212,7 @@ export default function Security(props: Props) {
 Security.layout = {
     breadcrumbs: [
         {
-            title: 'Pengaturan keamanan',
+            title: tk('Security settings'),
             href: edit(),
         },
     ],

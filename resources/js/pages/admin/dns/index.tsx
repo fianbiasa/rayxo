@@ -8,6 +8,7 @@ import { Panel, tableStyles } from '@/components/panel';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { t, tc } from '@/lib/i18n';
 import { index } from '@/routes/admin/dns';
 import {
     destroy as destroyTemplate,
@@ -47,13 +48,16 @@ export default function AdminDnsIndex({
 
             <PageHeader
                 title="DNS"
-                description={`Semua zone DNS di server ini dan template zone baru. Nameserver: ${nameservers.join(', ')}.`}
+                description={t(
+                    'All DNS zones on this server and the template for new zones. Nameservers: :nameservers.',
+                    { nameservers: nameservers.join(', ') },
+                )}
             />
 
             <Panel
                 flush
-                title="Zone"
-                description={`${zones.total} zone`}
+                title={t('Zones')}
+                description={tc(':count zone|:count zones', zones.total)}
                 action={
                     <Form
                         {...index.form()}
@@ -66,14 +70,14 @@ export default function AdminDnsIndex({
                                 type="search"
                                 name="search"
                                 defaultValue={filters.search}
-                                placeholder="Cari zone atau username"
-                                aria-label="Cari zone"
+                                placeholder={t('Search zones or usernames')}
+                                aria-label={t('Search zones')}
                                 maxLength={100}
                                 className="h-10 pl-10"
                             />
                         </div>
                         <Button type="submit" variant="outline">
-                            Cari
+                            {t('Search')}
                         </Button>
                     </Form>
                 }
@@ -85,8 +89,12 @@ export default function AdminDnsIndex({
                         </span>
                         <p className="max-w-sm text-sm text-muted-foreground">
                             {filters.search
-                                ? `Tidak ada zone yang cocok dengan "${filters.search}".`
-                                : 'Belum ada zone. Zone dibuat otomatis saat domain ditambahkan.'}
+                                ? t('No zones match ":search".', {
+                                      search: filters.search,
+                                  })
+                                : t(
+                                      'No zones yet. Zones are created automatically when a domain is added.',
+                                  )}
                         </p>
                     </div>
                 ) : (
@@ -94,9 +102,15 @@ export default function AdminDnsIndex({
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Zone</th>
-                                    <th className={tableStyles.th}>Akun</th>
-                                    <th className={tableStyles.th}>Record</th>
+                                    <th className={tableStyles.th}>
+                                        {t('Zone')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Account')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Records')}
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y">
@@ -148,8 +162,10 @@ export default function AdminDnsIndex({
             </Panel>
 
             <DnsTemplatePanel
-                title="Template zone baru"
-                description="Record yang dimiliki setiap zone baru dan zone yang di-reset. {domain} diganti nama domain, {ip} alamat IP server. Zone yang sudah ada tidak berubah. Reseller bisa memakai template sendiri untuk akun-akunnya."
+                title={t('New zone template')}
+                description={t(
+                    "The records every new or reset zone starts with. {domain} is replaced by the domain name and {ip} by the server's IP address. Existing zones do not change. Resellers can use their own template for their accounts.",
+                )}
                 template={template}
                 types={types}
                 routes={{
@@ -159,10 +175,11 @@ export default function AdminDnsIndex({
                     reset: resetTemplate,
                 }}
                 reset={{
-                    label: 'Kembalikan bawaan',
-                    title: 'Kembalikan template bawaan?',
-                    description:
-                        'Template kembali ke bawaan RAYXO: A untuk @, www, mail dan ftp, MX ke mail, dan SPF. Perubahan template hilang; zone yang sudah ada tidak berubah.',
+                    label: t('Restore defaults'),
+                    title: t('Restore the default template?'),
+                    description: t(
+                        "The template will go back to RAYXO's default: A for @, www, mail and ftp, MX to mail, and SPF. Changes to the template will be lost; existing zones will not change.",
+                    ),
                 }}
             />
         </>

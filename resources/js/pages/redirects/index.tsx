@@ -32,6 +32,8 @@ import {
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDateTime } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tc, tk } from '@/lib/i18n';
 import { destroy, store } from '@/routes/redirects';
 
 type RedirectRow = {
@@ -58,9 +60,9 @@ type Props = {
     max_per_website: number;
 };
 
-const statusLabels: Record<RedirectRow['status_code'], string> = {
-    301: 'Permanen (301)',
-    302: 'Sementara (302)',
+const statusLabels: Record<RedirectRow['status_code'], TranslationKey> = {
+    301: tk('Permanent (301)'),
+    302: tk('Temporary (302)'),
 };
 
 export default function RedirectsIndex({
@@ -73,21 +75,27 @@ export default function RedirectsIndex({
 
     return (
         <>
-            <Head title="Redirects" />
+            <Head title={t('Redirects')} />
 
             <PageHeader
-                title="Redirects"
-                description="Alihkan alamat di website kamu ke URL lain, misalnya contoh.com/promo ke halaman toko."
+                title={t('Redirects')}
+                description={t(
+                    'Redirect an address on your website to another URL, such as example.com/promo to a store page.',
+                )}
             />
 
             <Panel
-                title="Tambah pengalihan"
-                description={`Paling banyak ${max_per_website} pengalihan per website. Berlaku begitu website-nya selesai diperbarui, biasanya beberapa detik.`}
+                title={t('Add redirect')}
+                description={tc(
+                    'At most :count redirect per website. A redirect takes effect as soon as its website is updated, usually within a few seconds.|At most :count redirects per website. A redirect takes effect as soon as its website is updated, usually within a few seconds.',
+                    max_per_website,
+                )}
             >
                 {websites.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                        Belum ada website aktif. Tambahkan domain di halaman
-                        Domains dulu.
+                        {t(
+                            'No active websites yet. Add a domain on the Domain names page first.',
+                        )}
                     </p>
                 ) : (
                     <AddRedirectForm websites={websites} />
@@ -95,8 +103,11 @@ export default function RedirectsIndex({
             </Panel>
 
             <Panel
-                title="Daftar pengalihan"
-                description={`${redirects.length} pengalihan`}
+                title={t('Redirect list')}
+                description={tc(
+                    ':count redirect|:count redirects',
+                    redirects.length,
+                )}
                 flush
             >
                 {redirects.length === 0 ? (
@@ -105,7 +116,7 @@ export default function RedirectsIndex({
                             <Milestone className="size-6" />
                         </span>
                         <p className="max-w-sm text-sm text-muted-foreground">
-                            Belum ada pengalihan.
+                            {t('No redirects yet.')}
                         </p>
                     </div>
                 ) : (
@@ -113,14 +124,22 @@ export default function RedirectsIndex({
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Dari</th>
-                                    <th className={tableStyles.th}>Ke</th>
-                                    <th className={tableStyles.th}>Jenis</th>
                                     <th className={tableStyles.th}>
-                                        Ditambahkan
+                                        {t('From')}
                                     </th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        {t('To')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Type')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Added')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -139,8 +158,9 @@ export default function RedirectsIndex({
                                             </div>
                                             {redirect.wildcard && (
                                                 <span className="text-xs text-muted-foreground">
-                                                    termasuk semua halaman di
-                                                    bawahnya
+                                                    {t(
+                                                        'including all pages under it',
+                                                    )}
                                                 </span>
                                             )}
                                         </td>
@@ -158,7 +178,11 @@ export default function RedirectsIndex({
                                         <td
                                             className={`${tableStyles.td} whitespace-nowrap`}
                                         >
-                                            {statusLabels[redirect.status_code]}
+                                            {t(
+                                                statusLabels[
+                                                    redirect.status_code
+                                                ],
+                                            )}
                                         </td>
                                         <td
                                             className={`${tableStyles.td} whitespace-nowrap text-muted-foreground`}
@@ -174,7 +198,12 @@ export default function RedirectsIndex({
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
-                                                    aria-label={`Hapus pengalihan ${redirect.domain_display_name}${redirect.path}`}
+                                                    aria-label={t(
+                                                        'Delete the redirect from :address',
+                                                        {
+                                                            address: `${redirect.domain_display_name}${redirect.path}`,
+                                                        },
+                                                    )}
                                                     onClick={() => {
                                                         setDeleting(redirect);
                                                         setDialogOpen(true);
@@ -239,7 +268,7 @@ function AddRedirectForm({ websites }: { websites: Website[] }) {
 
                     <div className="grid gap-2">
                         <Label htmlFor="redirect-path">
-                            Alamat yang dialihkan
+                            {t('Address to redirect')}
                         </Label>
                         <div className="flex flex-col gap-2 sm:flex-row">
                             <Select
@@ -247,7 +276,7 @@ function AddRedirectForm({ websites }: { websites: Website[] }) {
                                 onValueChange={setWebsiteId}
                             >
                                 <SelectTrigger
-                                    aria-label="Website"
+                                    aria-label={t('Website')}
                                     aria-invalid={
                                         errors.domain_id ? true : undefined
                                     }
@@ -280,18 +309,25 @@ function AddRedirectForm({ websites }: { websites: Website[] }) {
                             />
                         </div>
                         <p className="text-xs text-muted-foreground">
-                            Contoh: <code className="font-mono">/promo</code>{' '}
-                            untuk {website.ssl ? 'https' : 'http'}://
-                            {website.display_name}/promo. Isi{' '}
-                            <code className="font-mono">/</code> untuk seluruh
-                            website.
+                            {t(
+                                'Example: :path for :url. Enter :root for the whole website.',
+                                {
+                                    path: (
+                                        <code className="font-mono">
+                                            /promo
+                                        </code>
+                                    ),
+                                    url: `${website.ssl ? 'https' : 'http'}://${website.display_name}/promo`,
+                                    root: <code className="font-mono">/</code>,
+                                },
+                            )}
                         </p>
                         <InputError message={errors.domain_id ?? errors.path} />
                     </div>
 
                     <div className="grid gap-2">
                         <Label htmlFor="redirect-destination">
-                            Dialihkan ke
+                            {t('Redirect to')}
                         </Label>
                         <div className="flex items-center gap-2">
                             <ArrowRight className="size-5 shrink-0 text-muted-foreground" />
@@ -303,7 +339,7 @@ function AddRedirectForm({ websites }: { websites: Website[] }) {
                                 autoCapitalize="none"
                                 spellCheck={false}
                                 maxLength={2048}
-                                placeholder="https://toko.contoh.com/diskon"
+                                placeholder="https://shop.example.com/sale"
                                 aria-invalid={
                                     errors.destination ? true : undefined
                                 }
@@ -314,7 +350,7 @@ function AddRedirectForm({ websites }: { websites: Website[] }) {
 
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
                         <div className="grid gap-2">
-                            <Label htmlFor="redirect-status">Jenis</Label>
+                            <Label htmlFor="redirect-status">{t('Type')}</Label>
                             <Select
                                 value={statusCode}
                                 onValueChange={setStatusCode}
@@ -327,10 +363,10 @@ function AddRedirectForm({ websites }: { websites: Website[] }) {
                                 </SelectTrigger>
                                 <SelectContent className="rounded-xl">
                                     <SelectItem value="301">
-                                        {statusLabels[301]}
+                                        {t(statusLabels[301])}
                                     </SelectItem>
                                     <SelectItem value="302">
-                                        {statusLabels[302]}
+                                        {t(statusLabels[302])}
                                     </SelectItem>
                                 </SelectContent>
                             </Select>
@@ -345,11 +381,12 @@ function AddRedirectForm({ websites }: { websites: Website[] }) {
                             />
                             <div className="grid gap-1">
                                 <Label htmlFor="redirect-wildcard">
-                                    Termasuk semua halaman di bawahnya
+                                    {t('Include all pages under it')}
                                 </Label>
                                 <p className="text-xs text-muted-foreground">
-                                    /promo/sepatu ikut dialihkan ke URL tujuan +
-                                    /sepatu.
+                                    {t(
+                                        '/promo/shoes is redirected too, to the destination URL + /shoes.',
+                                    )}
                                 </p>
                             </div>
                         </div>
@@ -361,7 +398,7 @@ function AddRedirectForm({ websites }: { websites: Website[] }) {
                     <div>
                         <Button type="submit" size="lg" disabled={processing}>
                             {processing ? <Spinner /> : <Plus />}
-                            Tambah pengalihan
+                            {t('Add redirect')}
                         </Button>
                     </div>
                 </>
@@ -387,18 +424,22 @@ function DeleteRedirectForm({
             {({ processing }) => (
                 <>
                     <DialogHeader>
-                        <DialogTitle>Hapus pengalihan ini?</DialogTitle>
+                        <DialogTitle>{t('Delete this redirect?')}</DialogTitle>
                         <DialogDescription>
-                            {redirect.domain_display_name}
-                            {redirect.path} tidak lagi dialihkan ke{' '}
-                            {redirect.destination}.
+                            {t(
+                                ':address is no longer redirected to :destination.',
+                                {
+                                    address: `${redirect.domain_display_name}${redirect.path}`,
+                                    destination: redirect.destination,
+                                },
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button
@@ -407,7 +448,7 @@ function DeleteRedirectForm({
                             disabled={processing}
                         >
                             {processing && <Spinner />}
-                            Hapus pengalihan
+                            {t('Delete redirect')}
                         </Button>
                     </DialogFooter>
                 </>

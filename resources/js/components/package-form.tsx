@@ -9,6 +9,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { formatMegabytes, quotaKeys } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { intlLocale, t, tk } from '@/lib/i18n';
 import type {
     QuotaKey,
     ResellerPackageLimits,
@@ -24,66 +26,77 @@ import type { RouteDefinition, RouteFormDefinition } from '@/wayfinder';
  */
 const quotaFields: Record<
     ResellerQuotaKey,
-    { label: string; unit?: string; min?: number; hint?: string }
+    {
+        label: TranslationKey;
+        unit?: string;
+        min?: number;
+        hint?: TranslationKey;
+    }
 > = {
     accounts: {
-        label: 'Jumlah akun',
+        label: tk('Number of accounts'),
         min: 1,
-        hint: 'Berapa akun hosting yang boleh dibuat reseller.',
+        hint: tk('How many hosting accounts the reseller may create.'),
     },
-    disk_mb: { label: 'Disk', unit: 'MB', min: 1 },
+    disk_mb: { label: tk('Disk'), unit: 'MB', min: 1 },
     inodes: {
-        label: 'Inode (jumlah file)',
+        label: tk('Inodes (number of files)'),
         min: 1,
-        hint: 'Jumlah file dan folder yang boleh dimiliki akun.',
+        hint: tk('The number of files and folders the account may have.'),
     },
-    bandwidth_mb: { label: 'Bandwidth per bulan', unit: 'MB' },
-    domains: { label: 'Domain' },
-    subdomains: { label: 'Subdomain' },
+    bandwidth_mb: { label: tk('Bandwidth per month'), unit: 'MB' },
+    domains: { label: tk('Domains') },
+    subdomains: { label: tk('Subdomains') },
     pointers: {
-        label: 'Pointer domain',
-        hint: 'Domain lain yang menampilkan atau mengalihkan ke domain akun.',
+        label: tk('Domain pointers'),
+        hint: tk(
+            "Other domains that show or redirect to the account's domain.",
+        ),
     },
-    email_accounts: { label: 'Akun email' },
-    email_forwarders: { label: 'Forwarder email' },
-    databases: { label: 'Database' },
-    ftp_accounts: { label: 'Akun FTP' },
-    cron_jobs: { label: 'Cron job' },
+    email_accounts: { label: tk('Email accounts') },
+    email_forwarders: { label: tk('Email forwarders') },
+    databases: { label: tk('Databases') },
+    ftp_accounts: { label: tk('FTP accounts') },
+    cron_jobs: { label: tk('Cron jobs') },
 };
 
 /** How each resource limit of a hosting package is asked for in the form. */
 const resourceFields: Record<
     ResourceKey,
     {
-        label: string;
+        label: TranslationKey;
         unit?: string;
         min: number;
-        hint: string;
-        unlimitedLabel?: string;
+        hint: TranslationKey;
+        unlimitedLabel?: TranslationKey;
     }
 > = {
     cpu_percent: {
-        label: 'CPU',
+        label: tk('CPU'),
         unit: '%',
         min: 10,
-        hint: '100% = 1 core CPU penuh, 200% = 2 core.',
+        hint: tk('100% = 1 full CPU core, 200% = 2 cores.'),
     },
     memory_mb: {
-        label: 'Memori (RAM)',
+        label: tk('Memory (RAM)'),
         unit: 'MB',
         min: 64,
-        hint: 'RAM semua proses akun dijumlah. Proses yang melewatinya dihentikan; PHP-FPM menyala lagi sendiri.',
+        hint: tk(
+            "The RAM of all the account's processes combined. Processes that go over it are stopped; PHP-FPM starts again on its own.",
+        ),
     },
     max_processes: {
-        label: 'Jumlah proses',
+        label: tk('Number of processes'),
         min: 20,
-        hint: 'Proses dan thread yang berjalan bersamaan.',
+        hint: tk('Processes and threads running at the same time.'),
     },
     io_weight: {
-        label: 'Prioritas disk (IO)',
+        label: tk('Disk priority (IO)'),
         min: 1,
-        hint: '1 sampai 10.000; bawaan server 100. Saat disk sibuk, akun dengan angka lebih besar didahulukan.',
-        unlimitedLabel: 'Bawaan',
+        hint: tk(
+            "1 to 10,000; the server's default is 100. When the disk is busy, accounts with a higher number go first.",
+        ),
+        unlimitedLabel: tk('Default'),
     },
 };
 
@@ -144,16 +157,20 @@ export function PackageForm({
             {({ processing, errors }) => (
                 <>
                     <Panel
-                        title="Nama paket"
+                        title={t('Package name')}
                         description={
                             kind === 'reseller'
-                                ? 'Nama ini yang dipilih saat membuat reseller atau mengganti paketnya.'
-                                : 'Nama ini yang dipilih saat membuat atau memindahkan akun.'
+                                ? t(
+                                      'The name you pick when creating a reseller or changing its package.',
+                                  )
+                                : t(
+                                      'The name you pick when creating or moving an account.',
+                                  )
                         }
                     >
                         <div className="grid gap-5 md:grid-cols-2">
                             <div className="grid gap-2">
-                                <Label htmlFor="name">Nama</Label>
+                                <Label htmlFor="name">{t('Name')}</Label>
                                 <Input
                                     id="name"
                                     name="name"
@@ -164,8 +181,8 @@ export function PackageForm({
                                     defaultValue={pkg?.name}
                                     placeholder={
                                         kind === 'reseller'
-                                            ? 'mis. Reseller 10 akun'
-                                            : 'mis. Basic'
+                                            ? t('e.g. Reseller 10 accounts')
+                                            : t('e.g. Basic')
                                     }
                                 />
                                 <InputError message={errors.name} />
@@ -173,7 +190,7 @@ export function PackageForm({
 
                             <div className="grid gap-2">
                                 <Label htmlFor="description">
-                                    Deskripsi (opsional)
+                                    {t('Package description (optional)')}
                                 </Label>
                                 <Input
                                     id="description"
@@ -181,7 +198,9 @@ export function PackageForm({
                                     autoComplete="off"
                                     maxLength={255}
                                     defaultValue={pkg?.description ?? ''}
-                                    placeholder="mis. Untuk website pribadi"
+                                    placeholder={t(
+                                        'e.g. For personal websites',
+                                    )}
                                 />
                                 <InputError message={errors.description} />
                             </div>
@@ -189,13 +208,19 @@ export function PackageForm({
                     </Panel>
 
                     <Panel
-                        title="Kuota"
+                        title={t('Quota')}
                         description={
                             kind === 'reseller'
-                                ? 'Jatah yang boleh dibagikan reseller ke semua akunnya, dijumlah. Centang “Tanpa batas” untuk kuota yang tidak dibatasi.'
+                                ? t(
+                                      'The allowance the reseller may give out to all its accounts combined. Check “Unlimited” for a quota with no limit.',
+                                  )
                                 : resellerLimits !== null
-                                  ? 'Setiap kuota paling banyak sebesar jatah paket reseller Anda. Kuota yang dibatasi jatah Anda tidak bisa dibuat tanpa batas.'
-                                  : 'Centang “Tanpa batas” untuk kuota yang tidak dibatasi. Batas domain, SSL, disk, dan inode langsung diterapkan (disk dan inode oleh kuota disk server, bila sudah aktif). Batas email, database, FTP, cron job, subdomain, dan bandwidth disimpan dan mulai berlaku begitu fiturnya tersedia.'
+                                  ? t(
+                                        "Each quota is at most your reseller package's allowance. A quota your allowance limits can't be made unlimited.",
+                                    )
+                                  : t(
+                                        "Check “Unlimited” for a quota with no limit. Domain, SSL, disk and inode limits apply right away (disk and inodes through the server's disk quota, once it is on). Email, database, FTP, cron job, subdomain and bandwidth limits are saved and take effect as soon as their feature is available.",
+                                    )
                         }
                     >
                         <div className="grid gap-5 md:grid-cols-2">
@@ -209,14 +234,28 @@ export function PackageForm({
                                     <QuotaField
                                         key={key}
                                         name={key}
-                                        label={quotaFields[key].label}
+                                        label={t(quotaFields[key].label)}
                                         unit={quotaFields[key].unit}
                                         min={quotaFields[key].min}
                                         max={cap}
                                         hint={
                                             cap !== null
-                                                ? `Paling banyak ${quotaFields[key].unit === 'MB' ? formatMegabytes(cap) : cap.toLocaleString('id-ID')}, jatah paket reseller Anda.`
-                                                : quotaFields[key].hint
+                                                ? t(
+                                                      "At most :limit, your reseller package's allowance.",
+                                                      {
+                                                          limit:
+                                                              quotaFields[key]
+                                                                  .unit === 'MB'
+                                                                  ? formatMegabytes(
+                                                                        cap,
+                                                                    )
+                                                                  : cap.toLocaleString(
+                                                                        intlLocale(),
+                                                                    ),
+                                                      },
+                                                  )
+                                                : quotaFields[key].hint &&
+                                                  t(quotaFields[key].hint)
                                         }
                                         defaultValue={
                                             pkg
@@ -233,13 +272,17 @@ export function PackageForm({
                     <Panel
                         title={
                             kind === 'reseller'
-                                ? 'Batas resource per akun'
-                                : 'Batas resource'
+                                ? t('Resource limits per account')
+                                : t('Resource limits')
                         }
                         description={
                             kind === 'reseller'
-                                ? 'Paling banyak yang boleh diberikan reseller ke setiap akunnya, tidak dijumlah. Paket hosting reseller tidak bisa melewatinya, dan server selalu menerapkan yang lebih kecil.'
-                                : 'Yang boleh dipakai setiap akun sekaligus. Server menerapkannya ke PHP, cron job, dan sesi SSH akun. Perubahan menyalakan ulang PHP akun yang belum dibatasi.'
+                                ? t(
+                                      "The most the reseller may give each of its accounts, not combined. The reseller's hosting packages can't go over it, and the server always applies the smaller one.",
+                                  )
+                                : t(
+                                      "What each account may use at once. The server applies it to the account's PHP, cron jobs and SSH sessions. A change restarts the PHP of accounts that aren't limited yet.",
+                                  )
                         }
                     >
                         <div className="grid gap-5 md:grid-cols-2">
@@ -252,20 +295,36 @@ export function PackageForm({
                                     <QuotaField
                                         key={key}
                                         name={key}
-                                        label={resourceFields[key].label}
+                                        label={t(resourceFields[key].label)}
                                         unit={resourceFields[key].unit}
                                         min={resourceFields[key].min}
                                         max={cap}
                                         hint={
                                             cap !== null
-                                                ? `Paling tinggi ${resourceFields[key].unit === 'MB' ? formatMegabytes(cap) : `${cap.toLocaleString('id-ID')}${resourceFields[key].unit ?? ''}`}, batas paket reseller Anda.`
-                                                : resourceFields[key].hint
+                                                ? t(
+                                                      "Up to :limit, your reseller package's limit.",
+                                                      {
+                                                          limit:
+                                                              resourceFields[
+                                                                  key
+                                                              ].unit === 'MB'
+                                                                  ? formatMegabytes(
+                                                                        cap,
+                                                                    )
+                                                                  : `${cap.toLocaleString(intlLocale())}${resourceFields[key].unit ?? ''}`,
+                                                      },
+                                                  )
+                                                : t(resourceFields[key].hint)
                                         }
                                         unlimitedLabel={
                                             kind === 'reseller'
-                                                ? 'Tanpa batas'
+                                                ? t('Unlimited')
                                                 : resourceFields[key]
-                                                      .unlimitedLabel
+                                                      .unlimitedLabel &&
+                                                  t(
+                                                      resourceFields[key]
+                                                          .unlimitedLabel,
+                                                  )
                                         }
                                         defaultValue={
                                             pkg
@@ -279,7 +338,7 @@ export function PackageForm({
                         </div>
                     </Panel>
 
-                    <Panel title="Fitur">
+                    <Panel title={t('Features')}>
                         <div className="grid gap-5">
                             <div>
                                 <input
@@ -299,14 +358,20 @@ export function PackageForm({
                                     />
                                     <div className="grid gap-1">
                                         <Label htmlFor="ssl">
-                                            SSL gratis (Let&apos;s Encrypt)
+                                            {t("Free SSL (Let's Encrypt)")}
                                         </Label>
                                         <p className="text-xs text-muted-foreground">
                                             {!sslAllowed
-                                                ? 'Paket reseller Anda tidak termasuk SSL.'
+                                                ? t(
+                                                      'Your reseller package does not include SSL.',
+                                                  )
                                                 : kind === 'reseller'
-                                                  ? 'Akun-akun reseller ini bisa memasang sertifikat SSL untuk domain-nya.'
-                                                  : 'Akun bisa memasang sertifikat SSL untuk domain-nya. Sertifikat yang sudah terpasang tidak dilepas kalau fitur ini dimatikan.'}
+                                                  ? t(
+                                                        "This reseller's accounts can install SSL certificates for their domains.",
+                                                    )
+                                                  : t(
+                                                        'The account can install SSL certificates for its domains. Certificates already installed are not removed if this feature is turned off.',
+                                                    )}
                                         </p>
                                     </div>
                                 </div>
@@ -333,11 +398,17 @@ export function PackageForm({
                                         className="mt-0.5"
                                     />
                                     <div className="grid gap-1">
-                                        <Label htmlFor="cgi">Skrip CGI</Label>
+                                        <Label htmlFor="cgi">
+                                            {t('CGI scripts')}
+                                        </Label>
                                         <p className="text-xs text-muted-foreground">
                                             {!cgiAllowed
-                                                ? 'Paket reseller Anda tidak termasuk CGI.'
-                                                : 'Skrip di folder cgi-bin website bisa dijalankan. Skrip CGI bisa menjalankan program apa pun sebagai akun itu, setara akses shell. Mematikannya menghentikan CGI di semua website akun ini.'}
+                                                ? t(
+                                                      'Your reseller package does not include CGI.',
+                                                  )
+                                                : t(
+                                                      "Scripts in a website's cgi-bin folder can run. A CGI script can run any program as that account, the same as shell access. Turning it off stops CGI on all of this account's websites.",
+                                                  )}
                                         </p>
                                     </div>
                                 </div>
@@ -364,11 +435,17 @@ export function PackageForm({
                                         className="mt-0.5"
                                     />
                                     <div className="grid gap-1">
-                                        <Label htmlFor="ssh">Akses SSH</Label>
+                                        <Label htmlFor="ssh">
+                                            {t('SSH access')}
+                                        </Label>
                                         <p className="text-xs text-muted-foreground">
                                             {!sshAllowed
-                                                ? 'Paket reseller Anda tidak termasuk SSH.'
-                                                : 'Akun bisa menyalakan SSH: shell di jail-nya sendiri, yang hanya melihat program server dan home akun itu. Mematikannya menutup sesi SSH yang sedang berjalan.'}
+                                                ? t(
+                                                      'Your reseller package does not include SSH.',
+                                                  )
+                                                : t(
+                                                      "The account can turn on SSH: a shell in its own jail, which sees only the server's programs and that account's home. Turning it off closes the SSH sessions that are running.",
+                                                  )}
                                         </p>
                                     </div>
                                 </div>
@@ -396,16 +473,12 @@ export function PackageForm({
                                         />
                                         <div className="grid gap-1">
                                             <Label htmlFor="oversell">
-                                                Overselling
+                                                {t('Overselling')}
                                             </Label>
                                             <p className="text-xs text-muted-foreground">
-                                                Paket akun-akun reseller boleh
-                                                dijumlah melebihi jatah di atas.
-                                                Jumlah akun tetap dibatasi.
-                                                Tanpa overselling, setiap akun
-                                                reseller wajib punya paket yang
-                                                membatasi kuota yang dibatasi di
-                                                sini.
+                                                {t(
+                                                    "The packages of the reseller's accounts may add up to more than the allowance above. The number of accounts stays limited. Without overselling, every account of the reseller must have a package that limits the quotas limited here.",
+                                                )}
                                             </p>
                                         </div>
                                     </div>
@@ -421,10 +494,10 @@ export function PackageForm({
                     <div className="flex items-center gap-2">
                         <Button type="submit" size="lg" disabled={processing}>
                             {processing ? <Spinner /> : <Check />}
-                            {pkg ? 'Simpan paket' : 'Buat paket'}
+                            {pkg ? t('Save package') : t('Create a package')}
                         </Button>
                         <Button variant="ghost" size="lg" asChild>
-                            <Link href={cancelHref}>Batal</Link>
+                            <Link href={cancelHref}>{t('Cancel')}</Link>
                         </Button>
                     </div>
                 </>
@@ -445,7 +518,7 @@ function QuotaField({
     min = 0,
     max = null,
     hint,
-    unlimitedLabel = 'Tanpa batas',
+    unlimitedLabel = t('Unlimited'),
     defaultValue,
     error,
 }: {
@@ -517,8 +590,10 @@ function QuotaField({
             {unit === 'MB' && !unlimited && (
                 <p className="text-xs text-muted-foreground">
                     {showsSize
-                        ? `Sama dengan ${formatMegabytes(amount)}.`
-                        : '1 GB = 1.024 MB.'}
+                        ? t('Equal to :size.', {
+                              size: formatMegabytes(amount),
+                          })
+                        : t('1 GB = 1,024 MB.')}
                 </p>
             )}
             {hint && <p className="text-xs text-muted-foreground">{hint}</p>}

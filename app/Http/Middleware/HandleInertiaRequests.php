@@ -2,9 +2,11 @@
 
 namespace App\Http\Middleware;
 
+use App\Enums\Locale;
 use App\Services\BrandingService;
 use App\Services\ImpersonationService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Vite;
 use Inertia\Middleware;
 
@@ -48,6 +50,11 @@ class HandleInertiaRequests extends Middleware
                 'user' => $request->user()?->append('avatar'),
                 'impersonator' => fn (): ?array => $this->impersonator($request),
             ],
+            'locale' => App::getLocale(),
+            'locales' => array_map(
+                fn (Locale $locale): array => ['value' => $locale->value, 'label' => $locale->label()],
+                Locale::cases(),
+            ),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
             'branding' => fn (): ?array => app(BrandingService::class)->forRequest($request),
         ];

@@ -1,16 +1,19 @@
 import { Head } from '@inertiajs/react';
 import { PackageForm } from '@/components/package-form';
 import { PageHeader } from '@/components/page-header';
+import { t } from '@/lib/i18n';
 import { index, store } from '@/routes/admin/reseller-packages';
 
 export default function ResellerPackagesCreate() {
     return (
         <>
-            <Head title="Buat paket reseller" />
+            <Head title={t('Create a reseller package')} />
 
             <PageHeader
-                title="Buat paket reseller"
-                description="Paket reseller menentukan berapa akun yang boleh dibuat reseller dan berapa kuota yang boleh dibagikan ke semua akunnya."
+                title={t('Create a reseller package')}
+                description={t(
+                    'A reseller package sets how many accounts a reseller may create and how much quota it may give out to all its accounts.',
+                )}
             />
 
             <PackageForm

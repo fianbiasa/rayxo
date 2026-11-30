@@ -6,6 +6,7 @@ import {
     ServerBackupsPanel,
 } from '@/components/server-backups';
 import type { ServerBackupsProps } from '@/components/server-backups';
+import { t } from '@/lib/i18n';
 
 /**
  * A reseller's backups of its hosting accounts: those the administrator's
@@ -29,11 +30,13 @@ export default function ResellerBackups({
 
     return (
         <>
-            <Head title="Backup" />
+            <Head title={t('Backups')} />
 
             <PageHeader
-                title="Backup"
-                description="Backup akun hosting kamu yang disimpan di server: dari backup otomatis yang diatur admin, dan yang kamu buat sendiri."
+                title={t('Backups')}
+                description={t(
+                    'Backups of your hosting accounts kept on the server: from the automatic backups the admin set up, and the ones you make yourself.',
+                )}
             />
 
             <BackupNowPanel

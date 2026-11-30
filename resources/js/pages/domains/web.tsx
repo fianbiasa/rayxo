@@ -43,6 +43,8 @@ import {
     update as updateErrorPage,
 } from '@/routes/domains/error-pages';
 import { formatDateTime } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { currentLanguage, intlLocale, t, tk } from '@/lib/i18n';
 import { update as updateCgi } from '@/routes/domains/cgi';
 import { update as updateLimits } from '@/routes/domains/limits';
 import { update as updateModSecurity } from '@/routes/domains/modsecurity';
@@ -135,13 +137,13 @@ type Props = {
     };
 };
 
-const statusTitles: Record<number, string> = {
-    400: 'Permintaan tidak valid',
-    401: 'Perlu login',
-    403: 'Akses ditolak',
-    404: 'Halaman tidak ditemukan',
-    500: 'Kesalahan server',
-    503: 'Sedang tidak tersedia',
+const statusTitles: Record<number, TranslationKey> = {
+    400: tk('Bad request'),
+    401: tk('Login required'),
+    403: tk('Access denied'),
+    404: tk('Page not found'),
+    500: tk('Server error'),
+    503: tk('Temporarily unavailable'),
 };
 
 const textareaClass =
@@ -149,10 +151,10 @@ const textareaClass =
 
 /** A plain page to start from when a website has no page of its own yet. */
 function defaultErrorPage(status: number, domain: string): string {
-    const title = statusTitles[status] ?? 'Terjadi kesalahan';
+    const title = t(statusTitles[status] ?? tk('Something went wrong'));
 
     return `<!doctype html>
-<html lang="id">
+<html lang="${currentLanguage()}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -160,7 +162,7 @@ function defaultErrorPage(status: number, domain: string): string {
 </head>
 <body style="font-family: sans-serif; max-width: 36rem; margin: 15vh auto; padding: 0 1rem; color: #333">
     <h1>${title}</h1>
-    <p>Kembali ke <a href="/">${domain}</a>.</p>
+    <p>${t('Back to :domain.', { domain: `<a href="/">${domain}</a>` })}</p>
 </body>
 </html>
 `;
@@ -206,40 +208,52 @@ export default function DomainWebSettings({
         }
     }, [isBusy, start, stop]);
 
+    const domainName = (
+        <span className="font-semibold text-foreground">
+            {domain.display_name}
+        </span>
+    );
+
     return (
         <>
-            <Head title={`Pengaturan web ${domain.display_name}`} />
+            <Head
+                title={t('Web settings for :domain', {
+                    domain: domain.display_name,
+                })}
+            />
 
             <div>
                 <Button variant="ghost" size="sm" asChild className="-ml-2">
                     <Link href={domainsIndex()}>
-                        <ArrowLeft /> Domains
+                        <ArrowLeft /> {t('Domain names')}
                     </Link>
                 </Button>
             </div>
 
             <PageHeader
-                title="Pengaturan web"
+                title={t('Web settings')}
                 description={
-                    <>
-                        Halaman error, folder berpassword, proteksi hotlink,
-                        tipe MIME dan ekstensi PHP untuk{' '}
-                        <span className="font-semibold text-foreground">
-                            {domain.display_name}
-                        </span>
-                        {domain.aliases.length > 0 &&
-                            `, juga untuk alias-nya: ${domain.aliases.join(', ')}`}
-                        .
-                    </>
+                    domain.aliases.length > 0
+                        ? t(
+                              'Error pages, protected folders, hotlink protection, MIME types and PHP extensions for :domain, and for its aliases too: :aliases.',
+                              {
+                                  domain: domainName,
+                                  aliases: domain.aliases.join(', '),
+                              },
+                          )
+                        : t(
+                              'Error pages, protected folders, hotlink protection, MIME types and PHP extensions for :domain.',
+                              { domain: domainName },
+                          )
                 }
                 actions={
                     <StatusBadge
                         status={domain.status}
                         label={
                             isBusy
-                                ? 'Sedang diterapkan'
+                                ? t('Being applied')
                                 : domain.status === 'failed'
-                                  ? 'Gagal diterapkan'
+                                  ? t('Failed to apply')
                                   : undefined
                         }
                     />
@@ -249,12 +263,16 @@ export default function DomainWebSettings({
             {limits.reached !== null && (
                 <div className="rounded-2xl border border-amber-300 bg-amber-50 px-5 py-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
                     <span className="font-semibold">
-                        Website sedang dihentikan:
+                        {t('The website is stopped:')}
                     </span>{' '}
                     {limits.reached === 'bandwidth'
-                        ? 'batas bandwidth bulan ini sudah terpakai. Website jalan lagi di awal bulan berikutnya, atau setelah batasnya dinaikkan.'
-                        : 'folder website lebih besar dari batas disk-nya. Website jalan lagi setelah file dikurangi (dicek tiap jam) atau batasnya dinaikkan.'}{' '}
-                    Pengunjung melihat halaman “sementara tidak tersedia”.
+                        ? t(
+                              "this month's bandwidth limit is used up. The website runs again at the start of next month, or once its limit is raised.",
+                          )
+                        : t(
+                              'the website folder is larger than its disk limit. The website runs again once files are removed (checked every hour) or its limit is raised.',
+                          )}{' '}
+                    {t('Visitors see a “temporarily unavailable” page.')}
                 </div>
             )}
 
@@ -335,18 +353,21 @@ function ErrorPagesPanel({
 
     return (
         <Panel
-            title="Halaman error"
-            description={`Tampilkan halaman sendiri saat terjadi error. Disimpan di folder ${domain.document_root}/.errors/.`}
+            title={t('Error pages')}
+            description={t(
+                'Show your own page when an error occurs. Saved in the :folder folder.',
+                { folder: `${domain.document_root}/.errors/` },
+            )}
             flush
         >
             <div className="overflow-x-auto">
                 <table className={tableStyles.table}>
                     <thead className={tableStyles.head}>
                         <tr>
-                            <th className={tableStyles.th}>Kode</th>
-                            <th className={tableStyles.th}>Halaman</th>
+                            <th className={tableStyles.th}>{t('Code')}</th>
+                            <th className={tableStyles.th}>{t('Page')}</th>
                             <th className={tableStyles.th}>
-                                <span className="sr-only">Aksi</span>
+                                <span className="sr-only">{t('Actions')}</span>
                             </th>
                         </tr>
                     </thead>
@@ -361,20 +382,20 @@ function ErrorPagesPanel({
                                             {status}
                                         </div>
                                         <div className="text-xs text-muted-foreground">
-                                            {statusTitles[status]}
+                                            {t(statusTitles[status])}
                                             {status === 503 &&
-                                                ' (juga 502 dan 504)'}
+                                                ` ${t('(also 502 and 504)')}`}
                                         </div>
                                     </td>
                                     <td className={tableStyles.td}>
                                         {isEnabled ? (
                                             <StatusBadge
                                                 status="active"
-                                                label="Halaman sendiri"
+                                                label={t('Custom page')}
                                             />
                                         ) : (
                                             <span className="text-sm text-muted-foreground">
-                                                Bawaan server
+                                                {t("The server's default")}
                                             </span>
                                         )}
                                     </td>
@@ -388,7 +409,7 @@ function ErrorPagesPanel({
                                                         setResetting(status)
                                                     }
                                                 >
-                                                    Pakai bawaan
+                                                    {t('Use default')}
                                                 </Button>
                                             )}
                                             <Button
@@ -399,7 +420,9 @@ function ErrorPagesPanel({
                                                 }
                                             >
                                                 <FileWarning />
-                                                {isEnabled ? 'Ubah' : 'Buat'}
+                                                {isEnabled
+                                                    ? t('Edit page')
+                                                    : t('Create page')}
                                             </Button>
                                         </div>
                                     </td>
@@ -447,9 +470,13 @@ function ErrorPagesPanel({
                                 domain: domain.id,
                                 status: resetting,
                             })}
-                            title={`Pakai halaman ${resetting} bawaan?`}
-                            description="Server kembali menampilkan halaman bawaannya. File halaman kamu tetap ada di folder .errors."
-                            confirm="Pakai bawaan"
+                            title={t('Use the default :status page?', {
+                                status: resetting,
+                            })}
+                            description={t(
+                                'The server shows its default page again. Your page file stays in the .errors folder.',
+                            )}
+                            confirm={t('Use default')}
                             errorKey="status"
                             onSuccess={() => setResetting(null)}
                         />
@@ -487,13 +514,16 @@ function ErrorPageForm({
                 <>
                     <DialogHeader>
                         <DialogTitle>
-                            Halaman {status}: {statusTitles[status]}
+                            {t(':status page: :title', {
+                                status,
+                                title: t(statusTitles[status]),
+                            })}
                         </DialogTitle>
                         <DialogDescription>
-                            HTML yang dilihat pengunjung {domain.display_name}{' '}
-                            saat terjadi error {status}, disimpan sebagai
-                            .errors/{status}.html. Ambil gambar dan CSS-nya dari
-                            folder lain di website, atau tulis langsung di HTML.
+                            {t(
+                                'The HTML that visitors of :domain see when a :status error occurs, saved as .errors/:status.html. Load its images and CSS from another folder of the website, or write them straight into the HTML.',
+                                { domain: domain.display_name, status },
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -513,11 +543,11 @@ function ErrorPageForm({
 
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
-                            <Button variant="secondary">Batal</Button>
+                            <Button variant="secondary">{t('Cancel')}</Button>
                         </DialogClose>
                         <Button disabled={processing}>
                             {processing && <Spinner />}
-                            Simpan
+                            {t('Save')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -548,8 +578,11 @@ function ProtectedDirectoriesPanel({
 
     return (
         <Panel
-            title="Folder berpassword"
-            description={`Pengunjung harus login dulu sebelum membuka folder ini. Paling banyak ${maxDirectories} folder, ${maxLogins} login per folder.`}
+            title={t('Protected folders')}
+            description={t(
+                'Visitors must sign in before they can open these folders. At most :folders folders, :logins logins per folder.',
+                { folders: maxDirectories, logins: maxLogins },
+            )}
         >
             <div className="grid gap-6">
                 <Form
@@ -561,12 +594,14 @@ function ProtectedDirectoriesPanel({
                     {({ processing, errors }) => (
                         <>
                             <div className="grid gap-2">
-                                <Label htmlFor="path">Folder</Label>
+                                <Label htmlFor="path">{t('Folder')}</Label>
                                 <Input
                                     id="path"
                                     name="path"
                                     required
-                                    placeholder="/admin (atau / untuk seluruh website)"
+                                    placeholder={t(
+                                        '/admin (or / for the whole website)',
+                                    )}
                                     aria-invalid={
                                         errors.path ? true : undefined
                                     }
@@ -575,14 +610,14 @@ function ProtectedDirectoriesPanel({
                             </div>
                             <div className="grid gap-2">
                                 <Label htmlFor="realm">
-                                    Teks di jendela login
+                                    {t('Text in the login window')}
                                 </Label>
                                 <Input
                                     id="realm"
                                     name="realm"
                                     required
                                     maxLength={64}
-                                    defaultValue="Area terbatas"
+                                    defaultValue={t('Restricted area')}
                                     aria-invalid={
                                         errors.realm ? true : undefined
                                     }
@@ -594,7 +629,7 @@ function ProtectedDirectoriesPanel({
                                 className="sm:mt-[1.625rem]"
                             >
                                 {processing ? <Spinner /> : <FolderLock />}
-                                Lindungi
+                                {t('Protect')}
                             </Button>
                         </>
                     )}
@@ -602,7 +637,7 @@ function ProtectedDirectoriesPanel({
 
                 {directories.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                        Belum ada folder yang dilindungi.
+                        {t('No protected folders yet.')}
                     </p>
                 ) : (
                     <ul className="grid gap-4">
@@ -634,12 +669,14 @@ function ProtectedDirectoriesPanel({
                                                 })
                                             }
                                         >
-                                            <UserPlus /> Tambah login
+                                            <UserPlus /> {t('Add login')}
                                         </Button>
                                         <Button
                                             variant="ghost"
                                             size="icon"
-                                            aria-label={`Buka lagi ${directory.path}`}
+                                            aria-label={t('Unprotect :path', {
+                                                path: directory.path,
+                                            })}
                                             onClick={() =>
                                                 setAction({
                                                     type: 'unprotect',
@@ -654,8 +691,9 @@ function ProtectedDirectoriesPanel({
 
                                 {directory.logins.length === 0 ? (
                                     <p className="mt-3 text-sm text-amber-700 dark:text-amber-400">
-                                        Belum ada login, jadi belum ada yang
-                                        bisa membuka folder ini.
+                                        {t(
+                                            'No logins yet, so nobody can open this folder.',
+                                        )}
                                     </p>
                                 ) : (
                                     <ul className="mt-3 divide-y rounded-lg border">
@@ -679,13 +717,21 @@ function ProtectedDirectoriesPanel({
                                                             })
                                                         }
                                                     >
-                                                        <KeyRound /> Ganti
-                                                        password
+                                                        <KeyRound />{' '}
+                                                        {t(
+                                                            'Change login password',
+                                                        )}
                                                     </Button>
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
-                                                        aria-label={`Hapus login ${login.username}`}
+                                                        aria-label={t(
+                                                            'Delete login :username',
+                                                            {
+                                                                username:
+                                                                    login.username,
+                                                            },
+                                                        )}
                                                         onClick={() =>
                                                             setAction({
                                                                 type: 'remove-login',
@@ -733,9 +779,13 @@ function ProtectedDirectoriesPanel({
                                 domain: domain.id,
                                 protectedDirectory: action.directory.id,
                             })}
-                            title={`Buka lagi ${action.directory.path}?`}
-                            description="Folder ini bisa dibuka semua orang lagi, dan semua login-nya dihapus."
-                            confirm="Buka untuk umum"
+                            title={t('Unprotect :path?', {
+                                path: action.directory.path,
+                            })}
+                            description={t(
+                                'Everyone can open this folder again, and all its logins are deleted.',
+                            )}
+                            confirm={t('Make public')}
                             errorKey="path"
                             onSuccess={close}
                         />
@@ -747,9 +797,14 @@ function ProtectedDirectoriesPanel({
                                 protectedDirectory: action.directory.id,
                                 login: action.login.id,
                             })}
-                            title={`Hapus login ${action.login.username}?`}
-                            description={`Login ini tidak bisa lagi membuka ${action.directory.path}.`}
-                            confirm="Hapus login"
+                            title={t('Delete login :username?', {
+                                username: action.login.username,
+                            })}
+                            description={t(
+                                'This login can no longer open :path.',
+                                { path: action.directory.path },
+                            )}
+                            confirm={t('Delete login')}
                             errorKey="username"
                             onSuccess={close}
                         />
@@ -795,20 +850,26 @@ function LoginForm({
                     <DialogHeader>
                         <DialogTitle>
                             {login
-                                ? `Password baru untuk ${login.username}`
-                                : `Login baru untuk ${directory.path}`}
+                                ? t('New password for :username', {
+                                      username: login.username,
+                                  })
+                                : t('New login for :path', {
+                                      path: directory.path,
+                                  })}
                         </DialogTitle>
                         <DialogDescription>
-                            Diisi di jendela login browser saat membuka{' '}
-                            {domain.display_name}
-                            {directory.path}. Simpan password-nya, panel tidak
-                            bisa menampilkannya lagi.
+                            {t(
+                                "Typed into the browser's login window when opening :url. Keep a copy of the password; the panel cannot show it again.",
+                                {
+                                    url: `${domain.display_name}${directory.path}`,
+                                },
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
                     {!login && (
                         <div className="grid gap-2">
-                            <Label htmlFor="username">Nama login</Label>
+                            <Label htmlFor="username">{t('Login name')}</Label>
                             <Input
                                 id="username"
                                 name="username"
@@ -824,13 +885,13 @@ function LoginForm({
                     )}
 
                     <div className="grid gap-2">
-                        <Label htmlFor="password">Password</Label>
+                        <Label htmlFor="password">{t('Login password')}</Label>
                         <GeneratedPasswordInput
                             id="password"
                             value={password}
                             onChange={setPassword}
                             required
-                            placeholder="Minimal 12 karakter"
+                            placeholder={t('At least 12 characters')}
                             invalid={Boolean(errors.password)}
                         />
                         <InputError message={errors.password} />
@@ -838,11 +899,13 @@ function LoginForm({
 
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
-                            <Button variant="secondary">Batal</Button>
+                            <Button variant="secondary">{t('Cancel')}</Button>
                         </DialogClose>
                         <Button disabled={processing}>
                             {processing && <Spinner />}
-                            {login ? 'Ganti password' : 'Tambah login'}
+                            {login
+                                ? t('Change login password')
+                                : t('Add login')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -884,7 +947,7 @@ function ConfirmForm({
                     />
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
-                            <Button variant="secondary">Batal</Button>
+                            <Button variant="secondary">{t('Cancel')}</Button>
                         </DialogClose>
                         <Button variant="destructive" disabled={processing}>
                             {processing && <Spinner />}
@@ -927,8 +990,11 @@ function HotlinkPanel({
 
     return (
         <Panel
-            title="Proteksi hotlink"
-            description={`Cegah website lain menampilkan file dari ${domain.display_name}, misalnya gambar, di halaman mereka dan menghabiskan bandwidth kamu.`}
+            title={t('Hotlink protection')}
+            description={t(
+                'Stop other websites from showing files from :domain, such as images, on their pages and using up your bandwidth.',
+                { domain: domain.display_name },
+            )}
         >
             <Form
                 {...updateHotlink.form(domain.id)}
@@ -945,7 +1011,7 @@ function HotlinkPanel({
                 {({ processing, errors }) => (
                     <>
                         <Field
-                            label="Aktifkan proteksi hotlink"
+                            label={t('Turn on hotlink protection')}
                             htmlFor="hotlink-enabled"
                         >
                             <Checkbox
@@ -960,7 +1026,7 @@ function HotlinkPanel({
                         {enabled && (
                             <>
                                 <div className="grid gap-2">
-                                    <Label>File yang dilindungi</Label>
+                                    <Label>{t('Protected files')}</Label>
                                     <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-10">
                                         {staticExtensions.map((extension) => (
                                             <label
@@ -995,7 +1061,7 @@ function HotlinkPanel({
                                 <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
                                     <div className="grid content-start gap-2">
                                         <Label htmlFor="hotlink-domains">
-                                            Website lain yang boleh
+                                            {t('Other websites allowed')}
                                         </Label>
                                         <textarea
                                             id="hotlink-domains"
@@ -1005,7 +1071,7 @@ function HotlinkPanel({
                                             }
                                             spellCheck={false}
                                             placeholder={
-                                                'partner-saya.com\ncdn.contoh.net'
+                                                'my-partner.com\ncdn.example.net'
                                             }
                                             className={`${textareaClass} min-h-24`}
                                             aria-invalid={
@@ -1015,9 +1081,10 @@ function HotlinkPanel({
                                             }
                                         />
                                         <p className="text-xs text-muted-foreground">
-                                            Satu domain per baris, subdomain-nya
-                                            ikut. {domain.display_name} dan
-                                            subdomain-nya selalu boleh.
+                                            {t(
+                                                'One domain per line, its subdomains included. :domain and its subdomains are always allowed.',
+                                                { domain: domain.display_name },
+                                            )}
                                         </p>
                                         <InputError
                                             message={listError(
@@ -1029,8 +1096,10 @@ function HotlinkPanel({
 
                                     <div className="grid content-start gap-4">
                                         <Field
-                                            label="Izinkan akses langsung"
-                                            description="Alamat file yang diketik sendiri, bookmark atau aplikasi (tanpa referrer)."
+                                            label={t('Allow direct access')}
+                                            description={t(
+                                                'File addresses typed in by hand, bookmarks or apps (no referrer).',
+                                            )}
                                             htmlFor="hotlink-direct"
                                         >
                                             <Checkbox
@@ -1046,7 +1115,7 @@ function HotlinkPanel({
 
                                         <div className="grid gap-2">
                                             <Label htmlFor="hotlink-redirect">
-                                                Alihkan ke (opsional)
+                                                {t('Redirect to (optional)')}
                                             </Label>
                                             <Input
                                                 id="hotlink-redirect"
@@ -1056,7 +1125,7 @@ function HotlinkPanel({
                                                         event.target.value,
                                                     )
                                                 }
-                                                placeholder="https://website-lain.com/dilarang.png"
+                                                placeholder="https://other-website.com/forbidden.png"
                                                 aria-invalid={
                                                     errors.redirect_to
                                                         ? true
@@ -1064,8 +1133,9 @@ function HotlinkPanel({
                                                 }
                                             />
                                             <p className="text-xs text-muted-foreground">
-                                                Kosongkan untuk menjawab 403
-                                                (akses ditolak).
+                                                {t(
+                                                    'Leave empty to answer with 403 (access denied).',
+                                                )}
                                             </p>
                                             <InputError
                                                 message={errors.redirect_to}
@@ -1081,7 +1151,7 @@ function HotlinkPanel({
                         <div>
                             <Button disabled={processing}>
                                 {processing && <Spinner />}
-                                Simpan
+                                {t('Save')}
                             </Button>
                         </div>
                     </>
@@ -1111,8 +1181,10 @@ function MimeTypesPanel({
 
     return (
         <Panel
-            title="Tipe MIME"
-            description="Atur Content-Type yang dikirim untuk ekstensi file tertentu."
+            title={t('MIME types')}
+            description={t(
+                'Set the Content-Type sent for particular file extensions.',
+            )}
         >
             <Form
                 {...updateMimeTypes.form(domain.id)}
@@ -1127,8 +1199,9 @@ function MimeTypesPanel({
                         <>
                             {rows.length === 0 && (
                                 <p className="text-sm text-muted-foreground">
-                                    Belum ada; semua file memakai tipe bawaan
-                                    server.
+                                    {t(
+                                        "None yet; all files use the server's default types.",
+                                    )}
                                 </p>
                             )}
                             {rows.map((row, index) => {
@@ -1150,8 +1223,8 @@ function MimeTypesPanel({
                                                             event.target.value,
                                                     })
                                                 }
-                                                placeholder="ekstensi"
-                                                aria-label="Ekstensi"
+                                                placeholder={t('extension')}
+                                                aria-label={t('Extension')}
                                                 className="font-mono"
                                                 aria-invalid={
                                                     extensionError
@@ -1167,8 +1240,8 @@ function MimeTypesPanel({
                                                             .value,
                                                     })
                                                 }
-                                                placeholder="application/x-contoh"
-                                                aria-label="Tipe MIME"
+                                                placeholder="application/x-example"
+                                                aria-label={t('MIME type')}
                                                 className="font-mono"
                                                 aria-invalid={
                                                     typeError ? true : undefined
@@ -1178,7 +1251,7 @@ function MimeTypesPanel({
                                                 type="button"
                                                 variant="ghost"
                                                 size="icon"
-                                                aria-label="Hapus baris"
+                                                aria-label={t('Delete row')}
                                                 onClick={() =>
                                                     setRows((current) =>
                                                         current.filter(
@@ -1213,11 +1286,11 @@ function MimeTypesPanel({
                                         ])
                                     }
                                 >
-                                    <Plus /> Tambah
+                                    <Plus /> {t('Add')}
                                 </Button>
                                 <Button disabled={processing}>
                                     {processing && <Spinner />}
-                                    Simpan
+                                    {t('Save')}
                                 </Button>
                             </div>
                         </>
@@ -1245,8 +1318,10 @@ function PhpExtensionsPanel({
 
     return (
         <Panel
-            title="Ekstensi PHP"
-            description="Jalankan file dengan ekstensi lain sebagai PHP juga, misalnya .html. File .php dan .phtml selalu jalan sebagai PHP."
+            title={t('PHP extensions')}
+            description={t(
+                'Run files with other extensions as PHP too, such as .html. Files ending in .php and .phtml always run as PHP.',
+            )}
         >
             <Form
                 {...updatePhpExtensions.form(domain.id)}
@@ -1258,20 +1333,22 @@ function PhpExtensionsPanel({
                     <>
                         {!domain.php_enabled && (
                             <p className="text-sm text-amber-700 dark:text-amber-400">
-                                PHP sedang dimatikan untuk website ini, jadi
-                                ekstensi ini baru berlaku setelah PHP dinyalakan
-                                lagi.
+                                {t(
+                                    'PHP is turned off for this website, so these extensions only take effect once PHP is turned on again.',
+                                )}
                             </p>
                         )}
                         <div className="grid gap-2">
-                            <Label htmlFor="php-extensions">Ekstensi</Label>
+                            <Label htmlFor="php-extensions">
+                                {t('Extensions')}
+                            </Label>
                             <Input
                                 id="php-extensions"
                                 value={value}
                                 onChange={(event) =>
                                     setValue(event.target.value)
                                 }
-                                placeholder="html htm"
+                                placeholder={t('html htm')}
                                 className="font-mono"
                                 aria-invalid={
                                     listError(errors, 'php_extensions')
@@ -1280,9 +1357,10 @@ function PhpExtensionsPanel({
                                 }
                             />
                             <p className="text-xs text-muted-foreground">
-                                Pisahkan dengan spasi, paling banyak {max}.
-                                Gambar, CSS, JS dan file statis lain tidak bisa
-                                dijalankan sebagai PHP.
+                                {t(
+                                    'Separate them with spaces, :max at most. Images, CSS, JS and other static files cannot run as PHP.',
+                                    { max },
+                                )}
                             </p>
                             <InputError
                                 message={listError(errors, 'php_extensions')}
@@ -1291,7 +1369,7 @@ function PhpExtensionsPanel({
                         <div>
                             <Button disabled={processing}>
                                 {processing && <Spinner />}
-                                Simpan
+                                {t('Save')}
                             </Button>
                         </div>
                     </>
@@ -1310,8 +1388,10 @@ function LimitsPanel({
 }) {
     return (
         <Panel
-            title="Batas website"
-            description="Batas pemakaian website ini saja, di dalam batas paket akun. Kosongkan untuk tanpa batas."
+            title={t('Website limits')}
+            description={t(
+                "Usage limits for this website only, within the limits of the account's package. Leave empty for no limit.",
+            )}
         >
             <Form
                 {...updateLimits.form(domain.id)}
@@ -1323,7 +1403,7 @@ function LimitsPanel({
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div className="grid gap-2">
                                 <Label htmlFor="bandwidth_limit_mb">
-                                    Bandwidth per bulan (MB)
+                                    {t('Bandwidth per month (MB)')}
                                 </Label>
                                 <Input
                                     id="bandwidth_limit_mb"
@@ -1333,7 +1413,7 @@ function LimitsPanel({
                                     defaultValue={
                                         limits.bandwidth_limit_mb ?? ''
                                     }
-                                    placeholder="Tanpa batas"
+                                    placeholder={t('Unlimited')}
                                     aria-invalid={
                                         errors.bandwidth_limit_mb
                                             ? true
@@ -1341,25 +1421,27 @@ function LimitsPanel({
                                     }
                                 />
                                 <p className="text-xs text-muted-foreground">
-                                    Bulan ini terpakai{' '}
-                                    {limits.bandwidth_used_mb.toLocaleString(
-                                        'id-ID',
-                                    )}{' '}
-                                    MB.
+                                    {t('Used this month: :used MB.', {
+                                        used: limits.bandwidth_used_mb.toLocaleString(
+                                            intlLocale(),
+                                        ),
+                                    })}
                                 </p>
                                 <InputError
                                     message={errors.bandwidth_limit_mb}
                                 />
                             </div>
                             <div className="grid gap-2">
-                                <Label htmlFor="disk_limit_mb">Disk (MB)</Label>
+                                <Label htmlFor="disk_limit_mb">
+                                    {t('Disk (MB)')}
+                                </Label>
                                 <Input
                                     id="disk_limit_mb"
                                     name="disk_limit_mb"
                                     type="number"
                                     min={1}
                                     defaultValue={limits.disk_limit_mb ?? ''}
-                                    placeholder="Tanpa batas"
+                                    placeholder={t('Unlimited')}
                                     aria-invalid={
                                         errors.disk_limit_mb ? true : undefined
                                     }
@@ -1367,8 +1449,20 @@ function LimitsPanel({
                                 <p className="text-xs text-muted-foreground">
                                     {limits.disk_used_mb !== null &&
                                     limits.disk_measured_at
-                                        ? `Terpakai ${limits.disk_used_mb.toLocaleString('id-ID')} MB (diukur ${formatDateTime(limits.disk_measured_at)}).`
-                                        : 'Folder website diukur tiap jam setelah batasnya diatur.'}
+                                        ? t(
+                                              'Used: :used MB (measured :time).',
+                                              {
+                                                  used: limits.disk_used_mb.toLocaleString(
+                                                      intlLocale(),
+                                                  ),
+                                                  time: formatDateTime(
+                                                      limits.disk_measured_at,
+                                                  ),
+                                              },
+                                          )
+                                        : t(
+                                              'The website folder is measured every hour once its limit is set.',
+                                          )}
                                 </p>
                                 <InputError message={errors.disk_limit_mb} />
                             </div>
@@ -1376,7 +1470,7 @@ function LimitsPanel({
                         <div>
                             <Button disabled={processing}>
                                 {processing && <Spinner />}
-                                Simpan
+                                {t('Save')}
                             </Button>
                         </div>
                     </>
@@ -1396,7 +1490,10 @@ function CgiPanel({
     return (
         <Panel
             title="CGI"
-            description={`Jalankan skrip di folder ${domain.document_root}/cgi-bin (Perl, Python, shell, dan lainnya) sebagai akun kamu. Skrip harus bisa dieksekusi (chmod 755) dan tidak boleh bisa diubah orang lain.`}
+            description={t(
+                'Run scripts in the :folder folder (Perl, Python, shell and more) as your account. Scripts must be executable (chmod 755) and must not be writable by others.',
+                { folder: `${domain.document_root}/cgi-bin` },
+            )}
         >
             <Form
                 {...updateCgi.form(domain.id)}
@@ -1414,10 +1511,12 @@ function CgiPanel({
                             }
                             label={
                                 cgi.enabled && cgi.allowed
-                                    ? 'Menyala'
+                                    ? t('On')
                                     : cgi.enabled
-                                      ? 'Berhenti: paket tidak termasuk CGI'
-                                      : 'Mati'
+                                      ? t(
+                                            'Stopped: the package does not include CGI',
+                                        )
+                                      : t('Off')
                             }
                         />
                         {(cgi.allowed || cgi.enabled) && (
@@ -1426,12 +1525,14 @@ function CgiPanel({
                                 disabled={processing}
                             >
                                 {processing && <Spinner />}
-                                {cgi.enabled ? 'Matikan CGI' : 'Nyalakan CGI'}
+                                {cgi.enabled
+                                    ? t('Turn off CGI')
+                                    : t('Turn on CGI')}
                             </Button>
                         )}
                         {!cgi.allowed && (
                             <p className="text-sm text-muted-foreground">
-                                Paket kamu tidak termasuk CGI.
+                                {t('CGI is not included in your package.')}
                             </p>
                         )}
                         <InputError message={errors.cgi_enabled} />
@@ -1452,25 +1553,29 @@ function ModSecurityPanel({
     const [mode, setMode] = useState(modsecurity.mode);
 
     const globalLabel: Record<string, string> = {
-        off: 'mati',
-        detection: 'deteksi saja',
-        on: 'aktif',
+        off: t('off'),
+        detection: t('detection only'),
+        on: t('on'),
     };
 
     const options: { value: Props['modsecurity']['mode']; label: string }[] = [
         {
             value: 'inherit',
-            label: `Ikuti server (${globalLabel[modsecurity.global] ?? modsecurity.global})`,
+            label: t('Follow the server (:mode)', {
+                mode: globalLabel[modsecurity.global] ?? modsecurity.global,
+            }),
         },
-        { value: 'off', label: 'Mati' },
-        { value: 'detection', label: 'Deteksi saja (catat, tidak blokir)' },
-        { value: 'on', label: 'Aktif (blokir)' },
+        { value: 'off', label: t('Off') },
+        { value: 'detection', label: t("Detection only (log, don't block)") },
+        { value: 'on', label: t('On (block)') },
     ];
 
     return (
         <Panel
-            title="ModSecurity (WAF)"
-            description="Firewall aplikasi web (OWASP CRS) untuk website ini: lindungi dari SQLi, XSS, dan serangan umum. Ikuti setelan server atau tentukan sendiri; yang tercocok tampil di log 'ModSecurity (WAF)' pada halaman Log & statistik."
+            title={t('ModSecurity (WAF)')}
+            description={t(
+                "Web application firewall (OWASP CRS) for this website: protection against SQLi, XSS and common attacks. Follow the server's setting or choose your own; matched requests show in the 'ModSecurity (WAF)' log on the Logs & statistics page.",
+            )}
         >
             <Form
                 {...updateModSecurity.form(domain.id)}
@@ -1509,7 +1614,7 @@ function ModSecurityPanel({
                             disabled={processing || mode === modsecurity.mode}
                         >
                             {processing && <Spinner />}
-                            Simpan
+                            {t('Save')}
                         </Button>
                         <InputError message={errors.mode} />
                     </>
@@ -1539,12 +1644,12 @@ function NodeAppPanel({
         );
 
     const statusLabel = !nodeApp.enabled
-        ? 'Mati'
+        ? t('Off')
         : nodeApp.status === 'active'
-          ? 'Menyala'
+          ? t('On')
           : nodeApp.status === 'failed'
-            ? 'Gagal dijalankan'
-            : 'Sedang dijalankan';
+            ? t('Failed to start')
+            : t('Starting');
 
     const statusTone = !nodeApp.enabled
         ? 'neutral'
@@ -1556,15 +1661,18 @@ function NodeAppPanel({
 
     return (
         <Panel
-            title="Aplikasi Node.js"
-            description={`Jalankan aplikasi Node.js (Nuxt, Next, Express, dan lainnya) untuk ${domain.display_name}. Build aplikasinya sendiri lewat SSH, lalu RAYXO menjalankan hasil build-nya sebagai service dan mengarahkan domain ke app itu. Selama Node.js menyala, domain ini tidak lagi memakai PHP/Apache.`}
+            title={t('Node.js app')}
+            description={t(
+                'Run a Node.js app (Nuxt, Next, Express and more) for :domain. Build the app yourself over SSH, then RAYXO runs the build as a service and points the domain to the app. While Node.js is on, this domain no longer uses PHP/Apache.',
+                { domain: domain.display_name },
+            )}
         >
             <div className="grid gap-5">
                 <div className="flex flex-wrap items-center gap-3">
                     <StatusBadge status={statusTone} label={statusLabel} />
                     {nodeApp.enabled && nodeApp.port !== null && (
                         <span className="text-xs text-muted-foreground">
-                            Port lokal {nodeApp.port}
+                            {t('Local port :port', { port: nodeApp.port })}
                         </span>
                     )}
                     {nodeApp.enabled && (
@@ -1580,7 +1688,7 @@ function NodeAppPanel({
                                         disabled={processing}
                                     >
                                         {processing && <Spinner />}
-                                        Restart
+                                        {t('Restart')}
                                     </Button>
                                 )}
                             </Form>
@@ -1595,7 +1703,7 @@ function NodeAppPanel({
                                         disabled={processing}
                                     >
                                         {processing && <Spinner />}
-                                        Matikan
+                                        {t('Turn off')}
                                     </Button>
                                 )}
                             </Form>
@@ -1618,7 +1726,7 @@ function NodeAppPanel({
                             <>
                                 <div className="grid gap-1.5">
                                     <Label htmlFor="node-entry">
-                                        File entry
+                                        {t('Entry file')}
                                     </Label>
                                     <Input
                                         id="node-entry"
@@ -1633,18 +1741,21 @@ function NodeAppPanel({
                                         }
                                     />
                                     <p className="text-xs text-muted-foreground">
-                                        Path ke file yang dijalankan node,
-                                        relatif terhadap {domain.document_root}.
+                                        {t(
+                                            'Path to the file that node runs, relative to :folder.',
+                                            { folder: domain.document_root },
+                                        )}
                                     </p>
                                     <InputError message={errors.entry} />
                                 </div>
 
                                 <div className="grid gap-2">
-                                    <Label>Environment</Label>
+                                    <Label>{t('Environment')}</Label>
                                     {rows.length === 0 && (
                                         <p className="text-sm text-muted-foreground">
-                                            Belum ada. RAYXO selalu mengisi
-                                            PORT, HOST dan NODE_ENV sendiri.
+                                            {t(
+                                                'None yet. RAYXO always sets PORT, HOST and NODE_ENV itself.',
+                                            )}
                                         </p>
                                     )}
                                     {rows.map((row, index) => {
@@ -1669,7 +1780,9 @@ function NodeAppPanel({
                                                             })
                                                         }
                                                         placeholder="DATABASE_URL"
-                                                        aria-label="Nama variabel"
+                                                        aria-label={t(
+                                                            'Variable name',
+                                                        )}
                                                         className="font-mono"
                                                         aria-invalid={
                                                             nameError
@@ -1686,8 +1799,10 @@ function NodeAppPanel({
                                                                     .value,
                                                             })
                                                         }
-                                                        placeholder="nilai"
-                                                        aria-label="Nilai variabel"
+                                                        placeholder={t('value')}
+                                                        aria-label={t(
+                                                            'Variable value',
+                                                        )}
                                                         className="font-mono"
                                                         aria-invalid={
                                                             valueError
@@ -1699,7 +1814,9 @@ function NodeAppPanel({
                                                         type="button"
                                                         variant="ghost"
                                                         size="icon"
-                                                        aria-label="Hapus baris"
+                                                        aria-label={t(
+                                                            'Delete row',
+                                                        )}
                                                         onClick={() =>
                                                             setRows((current) =>
                                                                 current.filter(
@@ -1735,7 +1852,7 @@ function NodeAppPanel({
                                                 ])
                                             }
                                         >
-                                            <Plus /> Tambah variabel
+                                            <Plus /> {t('Add variable')}
                                         </Button>
                                     </div>
                                 </div>
@@ -1746,8 +1863,8 @@ function NodeAppPanel({
                                     <Button disabled={processing}>
                                         {processing && <Spinner />}
                                         {nodeApp.enabled
-                                            ? 'Simpan & terapkan'
-                                            : 'Nyalakan Node.js'}
+                                            ? t('Save & apply')
+                                            : t('Turn on Node.js')}
                                     </Button>
                                 </div>
                             </>

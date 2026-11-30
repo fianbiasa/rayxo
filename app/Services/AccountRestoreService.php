@@ -252,8 +252,7 @@ class AccountRestoreService
 
         $this->notifications->toAdmins(
             NotificationEvents::BACKUP,
-            __('Account :username could not be restored', ['username' => $restore->account->username]),
-            $message,
+            fn (): array => [__('Account :username could not be restored', ['username' => $restore->account->username]), $message],
             'account-restore:'.$restore->id,
         );
     }

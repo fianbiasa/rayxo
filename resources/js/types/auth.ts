@@ -16,6 +16,8 @@ export type User = {
     status: AccountStatus;
     owner_id: number | null;
     last_login_at: string | null;
+    /** The language the account picked; null follows the server's default. */
+    locale: string | null;
     avatar?: string;
     email_verified_at: string | null;
     two_factor_enabled?: boolean;

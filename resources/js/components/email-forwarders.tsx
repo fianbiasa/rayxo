@@ -24,6 +24,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
+import { t, tc } from '@/lib/i18n';
 import { update as updateCatchAll } from '@/routes/email/catch-all';
 import {
     destroy as destroyForwarder,
@@ -98,12 +99,18 @@ export function ForwardersPanel({
 
     return (
         <Panel
-            title="Forwarder"
-            description="Teruskan email yang masuk ke sebuah alamat ke alamat lain, di server ini atau di luar. Kalau alamatnya sama dengan akun email, akun itu tetap menerima salinannya."
+            title={t('Forwarders')}
+            description={t(
+                "Forward mail that arrives at an address to other addresses, on this server or elsewhere. If the address is the same as an email account's, that account still gets a copy.",
+            )}
             action={
                 limit !== null && (
                     <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-semibold whitespace-nowrap text-muted-foreground">
-                        {used} dari {limit} forwarder
+                        {tc(
+                            ':used of :count forwarder|:used of :count forwarders',
+                            limit,
+                            { used },
+                        )}
                     </span>
                 )
             }
@@ -111,8 +118,9 @@ export function ForwardersPanel({
             <div className="grid gap-6">
                 {domains.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                        Belum ada domain. Tambahkan domain di halaman Domains
-                        dulu.
+                        {t(
+                            'No domains yet. Add a domain on the Domains page first.',
+                        )}
                     </p>
                 ) : (
                     <CreateForwarderForm
@@ -125,8 +133,13 @@ export function ForwardersPanel({
                 {isAtLimit && (
                     <p className="text-sm text-muted-foreground">
                         {limit === 0
-                            ? 'Paket kamu tidak termasuk forwarder email.'
-                            : `Paket kamu sudah mencapai batas ${limit} forwarder.`}
+                            ? t(
+                                  'Your package does not include email forwarders.',
+                              )
+                            : tc(
+                                  'Your package has reached its limit of :count forwarder.|Your package has reached its limit of :count forwarders.',
+                                  limit,
+                              )}
                     </p>
                 )}
 
@@ -135,12 +148,16 @@ export function ForwardersPanel({
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Alamat</th>
                                     <th className={tableStyles.th}>
-                                        Diteruskan ke
+                                        {t('Address')}
                                     </th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        {t('Forwarded to')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -157,21 +174,25 @@ export function ForwardersPanel({
                                             {forwarder.keeps_copy && (
                                                 <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
                                                     <Inbox className="size-3.5" />
-                                                    Akun email ini tetap
-                                                    menerima salinan
+                                                    {t(
+                                                        'This email account still gets a copy',
+                                                    )}
                                                 </p>
                                             )}
                                             {!forwarder.ready && (
                                                 <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                                                    <Spinner /> Email domain
-                                                    sedang disiapkan
+                                                    <Spinner />{' '}
+                                                    {t(
+                                                        "The domain's email is being set up",
+                                                    )}
                                                 </p>
                                             )}
                                             {forwarder.external && (
                                                 <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
                                                     <Cloud className="size-3.5" />
-                                                    Tidak berlaku: email domain
-                                                    ini diterima layanan lain
+                                                    {t(
+                                                        "Not in effect: this domain's mail is received by another service",
+                                                    )}
                                                 </p>
                                             )}
                                         </td>
@@ -185,7 +206,13 @@ export function ForwardersPanel({
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
-                                                    aria-label={`Ubah forwarder ${forwarder.address}`}
+                                                    aria-label={t(
+                                                        'Edit forwarder :address',
+                                                        {
+                                                            address:
+                                                                forwarder.address,
+                                                        },
+                                                    )}
                                                     onClick={() =>
                                                         openDialog({
                                                             type: 'edit',
@@ -198,7 +225,13 @@ export function ForwardersPanel({
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
-                                                    aria-label={`Hapus forwarder ${forwarder.address}`}
+                                                    aria-label={t(
+                                                        'Delete forwarder :address',
+                                                        {
+                                                            address:
+                                                                forwarder.address,
+                                                        },
+                                                    )}
                                                     onClick={() =>
                                                         openDialog({
                                                             type: 'delete',
@@ -243,13 +276,19 @@ export function ForwardersPanel({
                                 <>
                                     <DialogHeader>
                                         <DialogTitle>
-                                            Hapus forwarder{' '}
-                                            {action.forwarder.address}?
+                                            {t('Delete forwarder :address?', {
+                                                address:
+                                                    action.forwarder.address,
+                                            })}
                                         </DialogTitle>
                                         <DialogDescription>
                                             {action.forwarder.keeps_copy
-                                                ? 'Email ke alamat ini tidak diteruskan lagi; akun emailnya tetap menerimanya.'
-                                                : 'Email ke alamat ini tidak diteruskan lagi dan ditolak.'}
+                                                ? t(
+                                                      'Mail to this address is no longer forwarded; its email account still receives it.',
+                                                  )
+                                                : t(
+                                                      'Mail to this address is no longer forwarded and is rejected.',
+                                                  )}
                                         </DialogDescription>
                                     </DialogHeader>
                                     <InputError message={errors.forwarder} />
@@ -259,7 +298,7 @@ export function ForwardersPanel({
                                                 type="button"
                                                 variant="secondary"
                                             >
-                                                Batal
+                                                {t('Cancel')}
                                             </Button>
                                         </DialogClose>
                                         <Button
@@ -268,7 +307,7 @@ export function ForwardersPanel({
                                             disabled={processing}
                                         >
                                             {processing && <Spinner />}
-                                            Hapus forwarder
+                                            {t('Delete forwarder')}
                                         </Button>
                                     </DialogFooter>
                                 </>
@@ -296,7 +335,7 @@ function DestinationsField({
 }) {
     return (
         <div className="grid gap-2">
-            <Label htmlFor={id}>Diteruskan ke</Label>
+            <Label htmlFor={id}>{t('Forwarded to')}</Label>
             <textarea
                 id={id}
                 name="destinations"
@@ -305,12 +344,14 @@ function DestinationsField({
                 defaultValue={defaultValue}
                 spellCheck={false}
                 autoComplete="off"
-                placeholder={'nama@gmail.com\ntim@contoh.com'}
+                placeholder={'name@gmail.com\nteam@example.com'}
                 className={textareaClass}
                 aria-invalid={error ? true : undefined}
             />
             <p className="text-xs text-muted-foreground">
-                Satu alamat per baris, paling banyak {maxDestinations}.
+                {t('One address per line, at most :max.', {
+                    max: maxDestinations,
+                })}
             </p>
             <InputError message={error} />
         </div>
@@ -357,7 +398,9 @@ function CreateForwarderForm({
             {({ processing, errors }) => (
                 <>
                     <div className="grid gap-2">
-                        <Label htmlFor="forwarder-local-part">Alamat</Label>
+                        <Label htmlFor="forwarder-local-part">
+                            {t('Address')}
+                        </Label>
                         <input
                             type="hidden"
                             name="domain_id"
@@ -378,7 +421,7 @@ function CreateForwarderForm({
                                     required
                                     disabled={disabled}
                                     maxLength={64}
-                                    placeholder="sales"
+                                    placeholder={t('sales')}
                                     invalid={Boolean(errors.local_part)}
                                 />
                             </div>
@@ -388,7 +431,7 @@ function CreateForwarderForm({
                                 disabled={disabled}
                             >
                                 <SelectTrigger
-                                    aria-label="Domain"
+                                    aria-label={t('Domain')}
                                     aria-invalid={
                                         errors.domain_id ? true : undefined
                                     }
@@ -427,7 +470,7 @@ function CreateForwarderForm({
                             disabled={processing || disabled}
                         >
                             {processing ? <Spinner /> : <Forward />}
-                            Buat forwarder
+                            {t('Create forwarder')}
                         </Button>
                     </div>
                 </>
@@ -455,10 +498,13 @@ function EditForwarderForm({
             {({ processing, errors }) => (
                 <>
                     <DialogHeader>
-                        <DialogTitle>Ubah {forwarder.address}</DialogTitle>
+                        <DialogTitle>
+                            {t('Edit :address', { address: forwarder.address })}
+                        </DialogTitle>
                         <DialogDescription>
-                            Email ke alamat ini diteruskan ke alamat-alamat di
-                            bawah.
+                            {t(
+                                'Mail to this address is forwarded to the addresses below.',
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -472,12 +518,12 @@ function EditForwarderForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing ? <Spinner /> : <Forward />}
-                            Simpan
+                            {t('Save')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -499,26 +545,33 @@ export function CatchAllPanel({ domains }: { domains: MailDomainOption[] }) {
 
     return (
         <Panel
-            title="Catch-all"
-            description="Email ke alamat yang tidak ada di sebuah domain biasanya ditolak. Catch-all meneruskannya ke satu alamat."
+            title={t('Catch-all')}
+            description={t(
+                "Mail to an address that doesn't exist on a domain is normally rejected. A catch-all forwards it to one address.",
+            )}
             flush
         >
             {mailDomains.length === 0 ? (
                 <p className="px-6 pb-6 text-sm text-muted-foreground">
-                    Buat akun email atau forwarder dulu; catch-all bisa diatur
-                    untuk domain yang sudah memakai email.
+                    {t(
+                        'Create an email account or forwarder first; a catch-all can be set for domains that already use email.',
+                    )}
                 </p>
             ) : (
                 <div className="overflow-x-auto">
                     <table className={tableStyles.table}>
                         <thead className={tableStyles.head}>
                             <tr>
-                                <th className={tableStyles.th}>Domain</th>
                                 <th className={tableStyles.th}>
-                                    Email ke alamat lain
+                                    {t('Domain')}
                                 </th>
                                 <th className={tableStyles.th}>
-                                    <span className="sr-only">Aksi</span>
+                                    {t('Mail to other addresses')}
+                                </th>
+                                <th className={tableStyles.th}>
+                                    <span className="sr-only">
+                                        {t('Actions')}
+                                    </span>
                                 </th>
                             </tr>
                         </thead>
@@ -533,25 +586,31 @@ export function CatchAllPanel({ domains }: { domains: MailDomainOption[] }) {
                                     <td
                                         className={`${tableStyles.td} text-sm break-all text-muted-foreground`}
                                     >
-                                        {domain.mail_mode === 'external' ? (
-                                            'Tidak berlaku: email domain ini diterima layanan lain'
-                                        ) : domain.catchall_target === null ? (
-                                            'Ditolak'
-                                        ) : (
-                                            <>
-                                                Diteruskan ke{' '}
-                                                <span className="font-mono text-foreground">
-                                                    {domain.catchall_target}
-                                                </span>
-                                            </>
-                                        )}
+                                        {domain.mail_mode === 'external'
+                                            ? t(
+                                                  "Not in effect: this domain's mail is received by another service",
+                                              )
+                                            : domain.catchall_target === null
+                                              ? t('Rejected')
+                                              : t('Forwarded to :address', {
+                                                    address: (
+                                                        <span className="font-mono text-foreground">
+                                                            {
+                                                                domain.catchall_target
+                                                            }
+                                                        </span>
+                                                    ),
+                                                })}
                                     </td>
                                     <td className={tableStyles.td}>
                                         <div className="flex justify-end">
                                             <Button
                                                 variant="ghost"
                                                 size="icon"
-                                                aria-label={`Ubah catch-all ${domain.name}`}
+                                                aria-label={t(
+                                                    'Edit the catch-all of :domain',
+                                                    { domain: domain.name },
+                                                )}
                                                 onClick={() => {
                                                     setEditing(domain);
                                                     setDialogOpen(true);
@@ -585,18 +644,20 @@ export function CatchAllPanel({ domains }: { domains: MailDomainOption[] }) {
                                 <>
                                     <DialogHeader>
                                         <DialogTitle>
-                                            Catch-all {editing.name}
+                                            {t('Catch-all for :domain', {
+                                                domain: editing.name,
+                                            })}
                                         </DialogTitle>
                                         <DialogDescription>
-                                            Email ke alamat yang tidak ada di
-                                            domain ini diteruskan ke alamat
-                                            berikut. Kosongkan untuk menolaknya.
+                                            {t(
+                                                "Mail to addresses that don't exist on this domain is forwarded to the address below. Leave it empty to reject it.",
+                                            )}
                                         </DialogDescription>
                                     </DialogHeader>
 
                                     <div className="grid gap-2">
                                         <Label htmlFor="catchall-target">
-                                            Teruskan ke
+                                            {t('Forward to')}
                                         </Label>
                                         <Input
                                             id="catchall-target"
@@ -614,9 +675,9 @@ export function CatchAllPanel({ domains }: { domains: MailDomainOption[] }) {
                                             }
                                         />
                                         <p className="text-xs text-muted-foreground">
-                                            Catch-all juga menerima spam ke
-                                            alamat sembarang; pakai hanya kalau
-                                            perlu.
+                                            {t(
+                                                'A catch-all also receives spam sent to random addresses; use it only if you need it.',
+                                            )}
                                         </p>
                                         <InputError
                                             message={errors.catchall_target}
@@ -629,7 +690,7 @@ export function CatchAllPanel({ domains }: { domains: MailDomainOption[] }) {
                                                 type="button"
                                                 variant="secondary"
                                             >
-                                                Batal
+                                                {t('Cancel')}
                                             </Button>
                                         </DialogClose>
                                         <Button
@@ -641,7 +702,7 @@ export function CatchAllPanel({ domains }: { domains: MailDomainOption[] }) {
                                             ) : (
                                                 <Forward />
                                             )}
-                                            Simpan
+                                            {t('Save')}
                                         </Button>
                                     </DialogFooter>
                                 </>

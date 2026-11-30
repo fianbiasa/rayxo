@@ -3,6 +3,7 @@ import InputError from '@/components/input-error';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatBytes } from '@/lib/format';
+import { t, tc } from '@/lib/i18n';
 
 /** How many and what kind of files a ticket message may carry. */
 export type AttachmentLimits = {
@@ -40,7 +41,7 @@ export function TicketAttachmentsInput({
 
     return (
         <div className="grid gap-2">
-            <Label htmlFor={id}>Lampiran</Label>
+            <Label htmlFor={id}>{t('Attachments')}</Label>
             <Input
                 id={id}
                 name="attachments[]"
@@ -50,9 +51,11 @@ export function TicketAttachmentsInput({
                 aria-invalid={error ? true : undefined}
             />
             <p className="text-xs text-muted-foreground">
-                Opsional. Paling banyak {limits.count} file, masing-masing{' '}
-                {formatBytes(limits.size_kb * 1024)}: gambar, PDF, teks, CSV,
-                atau ZIP.
+                {tc(
+                    'Optional. At most :count file, up to :size: images, PDF, text, CSV or ZIP.|Optional. At most :count files, each up to :size: images, PDF, text, CSV or ZIP.',
+                    limits.count,
+                    { size: formatBytes(limits.size_kb * 1024) },
+                )}
             </p>
             <InputError message={error} />
         </div>

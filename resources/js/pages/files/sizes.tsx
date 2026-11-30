@@ -13,6 +13,7 @@ import { Panel, tableStyles } from '@/components/panel';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatBytes, formatDate, formatMegabytes } from '@/lib/format';
+import { t, tc } from '@/lib/i18n';
 import { index as filesIndex, sizes as sizesRoute } from '@/routes/files';
 import type { AccountLimits } from '@/types';
 
@@ -67,30 +68,32 @@ export default function FileSizes({ path, sizes, limits }: Props) {
 
     return (
         <>
-            <Head title="Pemakaian disk" />
+            <Head title={t('Disk usage')} />
 
             <div>
                 <Button variant="ghost" size="sm" asChild className="-ml-2">
                     <Link href={openIn(path)}>
-                        <ArrowLeft /> File Manager
+                        <ArrowLeft /> {t('File Manager')}
                     </Link>
                 </Button>
             </div>
 
             <PageHeader
-                title="Pemakaian disk"
-                description="Apa yang paling banyak memakai ruang di home kamu. Klik folder untuk melihat isinya."
+                title={t('Disk usage')}
+                description={t(
+                    'What takes up the most space in your home folder. Click a folder to see what is in it.',
+                )}
             />
 
             <nav
-                aria-label="Folder"
+                aria-label={t('Folder')}
                 className="flex flex-wrap items-center gap-1 text-sm"
             >
                 <Link
                     href={sizesOf('')}
                     className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
                 >
-                    <HardDrive className="size-4" /> Home
+                    <HardDrive className="size-4" /> {t('Home')}
                 </Link>
                 {parts.map((part, index) => {
                     const target = parts.slice(0, index + 1).join('/');
@@ -148,40 +151,46 @@ function SizesView({
     quotaMb: number | null;
 }) {
     const largestEntry = Math.max(1, sizes.entries[0]?.size ?? 0);
+    const contents = {
+        files: tc(':count file|:count files', sizes.files),
+        folders: tc(':count folder|:count folders', sizes.folders),
+    };
 
     return (
         <>
             <Panel
                 title={formatBytes(sizes.size)}
-                description={
-                    `${sizes.files.toLocaleString('id-ID')} file dan ${sizes.folders.toLocaleString('id-ID')} folder` +
-                    (quotaMb !== null
-                        ? `, dari kuota ${formatMegabytes(quotaMb)}`
-                        : '') +
-                    '. Termasuk Trash, yang juga terhitung di kuota.'
-                }
+                description={`${
+                    quotaMb !== null
+                        ? t(':files and :folders, of a :quota quota.', {
+                              ...contents,
+                              quota: formatMegabytes(quotaMb),
+                          })
+                        : t(':files and :folders.', contents)
+                } ${t('This includes the Trash, which counts toward the quota too.')}`}
                 flush
             >
                 {sizes.truncated && (
                     <p className="mx-6 mb-4 text-sm text-amber-700 dark:text-amber-300">
-                        Folder ini berisi lebih dari satu juta file dan folder;
-                        hanya sebagian yang dihitung.
+                        {t(
+                            'This folder has more than a million files and folders; only some of them were counted.',
+                        )}
                     </p>
                 )}
                 {sizes.entries.length === 0 ? (
                     <p className="px-6 pb-6 text-sm text-muted-foreground">
-                        Folder ini kosong.
+                        {t('This folder is empty.')}
                     </p>
                 ) : (
                     <table className={tableStyles.table}>
                         <thead className={tableStyles.head}>
                             <tr>
-                                <th className={tableStyles.th}>Nama</th>
+                                <th className={tableStyles.th}>{t('Name')}</th>
                                 <th className={`${tableStyles.th} w-1/3`}>
-                                    Ukuran
+                                    {t('Size')}
                                 </th>
                                 <th className={`${tableStyles.th} text-right`}>
-                                    Isi
+                                    {t('Contents')}
                                 </th>
                                 <th className={tableStyles.th} />
                             </tr>
@@ -237,7 +246,10 @@ function SizesView({
                                             className={`${tableStyles.td} text-right text-xs whitespace-nowrap text-muted-foreground`}
                                         >
                                             {entry.type === 'directory'
-                                                ? `${entry.files.toLocaleString('id-ID')} file`
+                                                ? tc(
+                                                      ':count file|:count files',
+                                                      entry.files,
+                                                  )
                                                 : ''}
                                         </td>
                                         <td
@@ -255,7 +267,10 @@ function SizesView({
                                                             ? target
                                                             : sizes.path,
                                                     )}
-                                                    aria-label={`Buka ${entry.name} di File Manager`}
+                                                    aria-label={t(
+                                                        'Open :name in the File Manager',
+                                                        { name: entry.name },
+                                                    )}
                                                 >
                                                     <FolderOpen />
                                                 </Link>
@@ -271,19 +286,22 @@ function SizesView({
 
             {sizes.largest.length > 0 && (
                 <Panel
-                    title="File terbesar"
-                    description={`${sizes.largest.length} file terbesar di dalam folder ini, termasuk subfoldernya.`}
+                    title={t('Largest files')}
+                    description={tc(
+                        '{1} The largest file in this folder, including its subfolders.|[2,*] The :count largest files in this folder, including its subfolders.',
+                        sizes.largest.length,
+                    )}
                     flush
                 >
                     <table className={tableStyles.table}>
                         <thead className={tableStyles.head}>
                             <tr>
-                                <th className={tableStyles.th}>File</th>
+                                <th className={tableStyles.th}>{t('File')}</th>
                                 <th className={`${tableStyles.th} text-right`}>
-                                    Ukuran
+                                    {t('Size')}
                                 </th>
                                 <th className={`${tableStyles.th} text-right`}>
-                                    Diubah
+                                    {t('Modified')}
                                 </th>
                             </tr>
                         </thead>

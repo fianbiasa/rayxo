@@ -36,11 +36,14 @@ class SendVerificationCode implements ShouldQueue
             return;
         }
 
-        $subject = __('Verify your RAYXO alerts');
+        // In the language of the account that set the channel up, which is
+        // not the queue worker's.
+        $locale = $channel->user->preferredLocale();
+        $subject = __('Verify your RAYXO alerts', [], $locale);
         $body = __('Your verification code is :code. It expires in :minutes minutes. Ignore this message if you did not set up alerts.', [
             'code' => $this->code,
             'minutes' => NotificationService::CHALLENGE_MINUTES,
-        ]);
+        ], $locale);
 
         try {
             if ($channel->type === 'telegram') {

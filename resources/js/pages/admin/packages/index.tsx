@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Spinner } from '@/components/ui/spinner';
 import { formatMegabytes } from '@/lib/format';
+import { t, tc } from '@/lib/i18n';
 import { packageRoutes } from '@/lib/scoped-routes';
 import type { AccountScope } from '@/lib/scoped-routes';
 import type { HostingPackage } from '@/types';
@@ -31,12 +32,14 @@ function keyLimits(pkg: HostingPackage): string {
     const { domains, disk_mb, inodes } = pkg.limits;
 
     return [
-        domains === null ? 'Domain tanpa batas' : `${domains} domain`,
+        domains === null
+            ? t('Unlimited domains')
+            : tc(':count domain|:count domains', domains),
         disk_mb === null
-            ? 'Disk tanpa batas'
-            : `${formatMegabytes(disk_mb)} disk`,
-        inodes !== null && `${inodes.toLocaleString('id-ID')} inode`,
-        pkg.ssl ? 'SSL' : 'Tanpa SSL',
+            ? t('Unlimited disk')
+            : t(':size disk', { size: formatMegabytes(disk_mb) }),
+        inodes !== null && tc(':count inode|:count inodes', inodes),
+        pkg.ssl ? 'SSL' : t('No SSL'),
         pkg.cgi && 'CGI',
         pkg.ssh && 'SSH',
     ]
@@ -49,9 +52,11 @@ function otherLimits(pkg: HostingPackage): string {
     const { bandwidth_mb, email_accounts, databases } = pkg.limits;
 
     return [
-        bandwidth_mb !== null && `${formatMegabytes(bandwidth_mb)} bandwidth`,
-        email_accounts !== null && `${email_accounts} email`,
-        databases !== null && `${databases} database`,
+        bandwidth_mb !== null &&
+            t(':size bandwidth', { size: formatMegabytes(bandwidth_mb) }),
+        email_accounts !== null &&
+            tc(':count mailbox|:count mailboxes', email_accounts),
+        databases !== null && tc(':count database|:count databases', databases),
     ]
         .filter(Boolean)
         .join(' · ');
@@ -75,16 +80,18 @@ export default function PackagesIndex({
 
     return (
         <>
-            <Head title="Packages" />
+            <Head title={t('Packages')} />
 
             <PageHeader
-                title="Packages"
-                description="Batas akun hosting: kuota, jumlah domain, dan fitur yang boleh dipakai."
+                title={t('Packages')}
+                description={t(
+                    'Limits for hosting accounts: quotas, the number of domains and the features they may use.',
+                )}
                 actions={
                     <Button asChild size="lg">
                         <Link href={create()}>
                             <Plus />
-                            Buat paket
+                            {t('Create a package')}
                         </Link>
                     </Button>
                 }
@@ -92,8 +99,11 @@ export default function PackagesIndex({
 
             <Panel
                 flush
-                title="Daftar paket"
-                description={`${packages.length} paket`}
+                title={t('Package list')}
+                description={tc(
+                    ':count package|:count packages',
+                    packages.length,
+                )}
             >
                 {packages.length === 0 ? (
                     <div className="flex flex-col items-center gap-3 px-6 pt-4 pb-10 text-center">
@@ -101,13 +111,13 @@ export default function PackagesIndex({
                             <Package className="size-6" />
                         </span>
                         <p className="max-w-sm text-sm text-muted-foreground">
-                            Belum ada paket. Tanpa paket, akun hosting tidak
-                            punya batas. Buat paket pertama untuk mulai
-                            membatasi akun.
+                            {t(
+                                'No packages yet. Without a package, a hosting account has no limits. Create the first package to start limiting accounts.',
+                            )}
                         </p>
                         <Button asChild variant="outline">
                             <Link href={create()}>
-                                <Plus /> Buat paket
+                                <Plus /> {t('Create a package')}
                             </Link>
                         </Button>
                     </div>
@@ -116,11 +126,19 @@ export default function PackagesIndex({
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Paket</th>
-                                    <th className={tableStyles.th}>Batas</th>
-                                    <th className={tableStyles.th}>Akun</th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        {t('Package')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Limit')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Account')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -160,7 +178,10 @@ export default function PackagesIndex({
                                         <td
                                             className={`${tableStyles.td} whitespace-nowrap text-muted-foreground`}
                                         >
-                                            {pkg.accounts_count} akun
+                                            {tc(
+                                                ':count account|:count accounts',
+                                                pkg.accounts_count,
+                                            )}
                                         </td>
                                         <td className={tableStyles.td}>
                                             <RowActions
@@ -213,7 +234,9 @@ function RowActions({
                     <Button
                         variant="ghost"
                         size="icon"
-                        aria-label={`Aksi untuk paket ${pkg.name}`}
+                        aria-label={t('Actions for package :name', {
+                            name: pkg.name,
+                        })}
                     >
                         <MoreHorizontal className="size-5" />
                     </Button>
@@ -224,7 +247,7 @@ function RowActions({
                 >
                     <DropdownMenuItem asChild>
                         <Link href={edit(pkg.id)}>
-                            <Pencil /> Ubah
+                            <Pencil /> {t('Edit')}
                         </Link>
                     </DropdownMenuItem>
                     <DropdownMenuItem
@@ -232,12 +255,14 @@ function RowActions({
                         disabled={inUse}
                         onSelect={() => onDelete(pkg)}
                     >
-                        <Trash2 /> Hapus
+                        <Trash2 /> {t('Delete')}
                     </DropdownMenuItem>
                     {inUse && (
                         <p className="px-2 pb-1.5 text-xs text-muted-foreground">
-                            Masih dipakai {pkg.accounts_count} akun. Pindahkan
-                            akun-akun itu ke paket lain sebelum menghapus.
+                            {tc(
+                                'Still used by :count account. Move it to another package before deleting this one.|Still used by :count accounts. Move them to another package before deleting this one.',
+                                pkg.accounts_count,
+                            )}
                         </p>
                     )}
                 </DropdownMenuContent>
@@ -267,11 +292,13 @@ function DeletePackageForm({
             {({ processing, errors }) => (
                 <>
                     <DialogHeader>
-                        <DialogTitle>Hapus paket {pkg.name}?</DialogTitle>
+                        <DialogTitle>
+                            {t('Delete package :name?', { name: pkg.name })}
+                        </DialogTitle>
                         <DialogDescription>
-                            Paket ini tidak bisa dipilih lagi untuk akun baru.
-                            Tidak ada akun yang memakainya, jadi tidak ada akun
-                            yang berubah.
+                            {t(
+                                'This package can no longer be chosen for new accounts. No account uses it, so no account is affected.',
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -280,7 +307,7 @@ function DeletePackageForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button
@@ -289,7 +316,7 @@ function DeletePackageForm({
                             disabled={processing}
                         >
                             {processing && <Spinner />}
-                            Hapus paket
+                            {t('Delete package')}
                         </Button>
                     </DialogFooter>
                 </>

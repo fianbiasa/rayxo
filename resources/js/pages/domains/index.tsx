@@ -62,6 +62,8 @@ import {
     TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { formatDate, formatDateTime } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tc, tk } from '@/lib/i18n';
 import { destroy } from '@/routes/domains';
 import { store as storeCertificate } from '@/routes/domains/certificate';
 import { update as updateForceHttps } from '@/routes/domains/force-https';
@@ -140,10 +142,10 @@ type Props = {
     public_ip: string | null;
 };
 
-const typeLabels: Record<WebsiteType, string> = {
-    domain: 'domain',
-    subdomain: 'subdomain',
-    pointer: 'pointer',
+const deleteLabels: Record<WebsiteType, TranslationKey> = {
+    domain: tk('Delete domain'),
+    subdomain: tk('Delete subdomain'),
+    pointer: tk('Delete pointer'),
 };
 
 const busyStatuses: DomainStatus[] = ['pending', 'deleting'];
@@ -256,18 +258,23 @@ export default function DomainsIndex({
 
     return (
         <>
-            <Head title="Domains" />
+            <Head title={t('Domain names')} />
 
             <PageHeader
-                title="Domains"
-                description="Website di akun kamu: domain, subdomain, dan pointer. Semuanya bisa dibuka dengan dan tanpa www."
+                title={t('Domain names')}
+                description={t(
+                    'The websites in your account: domains, subdomains and pointers. All of them open with and without www.',
+                )}
             />
 
             <AddWebsitePanel parents={parents} limits={limits} />
 
             <Panel
-                title="Daftar website"
-                description={`${domains.length} website`}
+                title={t('Website list')}
+                description={tc(
+                    ':count website|:count websites',
+                    domains.length,
+                )}
                 flush
             >
                 {domains.length === 0 ? (
@@ -276,8 +283,9 @@ export default function DomainsIndex({
                             <Globe className="size-6" />
                         </span>
                         <p className="max-w-sm text-sm text-muted-foreground">
-                            Belum ada domain. Tambahkan domain pertama di atas
-                            untuk mulai membuat website.
+                            {t(
+                                'No domains yet. Add your first domain above to start building a website.',
+                            )}
                         </p>
                     </div>
                 ) : (
@@ -285,15 +293,21 @@ export default function DomainsIndex({
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Domain</th>
-                                    <th className={tableStyles.th}>Status</th>
+                                    <th className={tableStyles.th}>
+                                        {t('Domain')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Status')}
+                                    </th>
                                     <th className={tableStyles.th}>SSL</th>
                                     <th className={tableStyles.th}>PHP</th>
                                     <th className={tableStyles.th}>
-                                        Ditambahkan
+                                        {t('Added')}
                                     </th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -472,14 +486,14 @@ function DomainName({ domain }: { domain: DomainRow }) {
                     )}
                     {domain.is_primary && (
                         <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-secondary-foreground">
-                            Utama
+                            {t('Main')}
                         </span>
                     )}
                     {domain.type !== 'domain' && (
                         <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
                             {domain.type === 'subdomain'
-                                ? 'Subdomain'
-                                : 'Pointer'}
+                                ? t('Subdomain')
+                                : t('Pointer')}
                         </span>
                     )}
                 </div>
@@ -491,8 +505,12 @@ function DomainName({ domain }: { domain: DomainRow }) {
                 {domain.type === 'pointer' && (
                     <span className="mt-0.5 block text-xs text-muted-foreground">
                         {domain.pointer_mode === 'redirect'
-                            ? `Dialihkan ke ${domain.parent_display_name}`
-                            : `Menampilkan website ${domain.parent_display_name}`}
+                            ? t('Redirects to :domain', {
+                                  domain: domain.parent_display_name,
+                              })
+                            : t('Shows the website of :domain', {
+                                  domain: domain.parent_display_name,
+                              })}
                     </span>
                 )}
             </div>
@@ -532,7 +550,7 @@ function PhpVersionCell({
     if (!canChange) {
         return (
             <span className="font-medium">
-                {domain.php_enabled ? domain.php_version : 'PHP mati'}
+                {domain.php_enabled ? domain.php_version : t('PHP off')}
             </span>
         );
     }
@@ -545,9 +563,11 @@ function PhpVersionCell({
                         variant="outline"
                         size="sm"
                         className="gap-1 rounded-lg font-semibold text-muted-foreground"
-                        aria-label={`PHP ${domain.display_name}: mati`}
+                        aria-label={t('PHP for :domain: off', {
+                            domain: domain.display_name,
+                        })}
                     >
-                        PHP mati
+                        {t('PHP off')}
                         <ChevronDown className="size-3.5" />
                     </Button>
                 </DropdownMenuTrigger>
@@ -559,7 +579,7 @@ function PhpVersionCell({
                         checked={false}
                         onCheckedChange={() => onTogglePhp(domain)}
                     >
-                        PHP aktif
+                        {t('PHP on')}
                     </DropdownMenuCheckboxItem>
                 </DropdownMenuContent>
             </DropdownMenu>
@@ -573,7 +593,20 @@ function PhpVersionCell({
                     variant="outline"
                     size="sm"
                     className="gap-1 rounded-lg font-semibold"
-                    aria-label={`PHP ${domain.display_name}: versi ${domain.php_version}${domain.php_settings_changed ? ', pengaturan disesuaikan' : ''}`}
+                    aria-label={
+                        domain.php_settings_changed
+                            ? t(
+                                  'PHP for :domain: version :version, custom settings',
+                                  {
+                                      domain: domain.display_name,
+                                      version: domain.php_version,
+                                  },
+                              )
+                            : t('PHP for :domain: version :version', {
+                                  domain: domain.display_name,
+                                  version: domain.php_version,
+                              })
+                    }
                 >
                     {domain.php_version}
                     {domain.php_settings_changed && (
@@ -584,7 +617,7 @@ function PhpVersionCell({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-44 rounded-xl">
                 <DropdownMenuLabel className="text-xs font-semibold text-muted-foreground">
-                    Versi PHP
+                    {t('PHP version')}
                 </DropdownMenuLabel>
                 <DropdownMenuRadioGroup
                     value={domain.php_version}
@@ -595,7 +628,7 @@ function PhpVersionCell({
                             PHP {version}
                             {version === defaultVersion && (
                                 <span className="ml-auto text-xs text-muted-foreground">
-                                    bawaan
+                                    {t('default')}
                                 </span>
                             )}
                         </DropdownMenuRadioItem>
@@ -603,14 +636,14 @@ function PhpVersionCell({
                 </DropdownMenuRadioGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={onSettings}>
-                    <SlidersHorizontal /> Pengaturan PHP…
+                    <SlidersHorizontal /> {t('PHP settings…')}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuCheckboxItem
                     checked
                     onCheckedChange={() => onTogglePhp(domain)}
                 >
-                    PHP aktif
+                    {t('PHP on')}
                 </DropdownMenuCheckboxItem>
             </DropdownMenuContent>
         </DropdownMenu>
@@ -637,7 +670,7 @@ function SslCell({
         case 'replacing':
             return <ActiveCertificate domain={domain} />;
         case 'pending':
-            return <StatusBadge status="pending" label="Diproses" />;
+            return <StatusBadge status="pending" label={t('Processing')} />;
         case 'removing':
             return <StatusBadge status="removing" />;
         case 'failed':
@@ -651,7 +684,7 @@ function SslCell({
                     )}
                     {canRequest && (
                         <Button variant="outline" size="sm" onClick={onRequest}>
-                            <RotateCw /> Coba lagi
+                            <RotateCw /> {t('Try again')}
                         </Button>
                     )}
                 </div>
@@ -660,11 +693,11 @@ function SslCell({
             return (
                 <div className="flex flex-col items-start gap-1.5">
                     <span className="text-sm text-muted-foreground">
-                        Belum ada
+                        {t('None yet')}
                     </span>
                     {canRequest && (
                         <Button variant="outline" size="sm" onClick={onRequest}>
-                            <Lock /> Pasang SSL
+                            <Lock /> {t('Install SSL')}
                         </Button>
                     )}
                     {!sslAllowed && <SslNotIncluded />}
@@ -683,12 +716,13 @@ function SslNotIncluded() {
                     className="inline-flex cursor-help items-center gap-1 text-xs whitespace-nowrap text-muted-foreground"
                 >
                     <Info className="size-3.5" />
-                    Tidak termasuk paket
+                    {t('Not in your package')}
                 </span>
             </TooltipTrigger>
             <TooltipContent>
-                SSL tidak termasuk dalam paket kamu. Minta paket dengan SSL ke
-                penyedia hosting kamu.
+                {t(
+                    'SSL is not included in your package. Ask your hosting provider for a package with SSL.',
+                )}
             </TooltipContent>
         </Tooltip>
     );
@@ -755,7 +789,9 @@ function RowActions({
                     <Button
                         variant="ghost"
                         size="icon"
-                        aria-label={`Aksi untuk ${domain.display_name}`}
+                        aria-label={t('Actions for :name', {
+                            name: domain.display_name,
+                        })}
                     >
                         <MoreHorizontal className="size-5" />
                     </Button>
@@ -773,14 +809,14 @@ function RowActions({
                         <DropdownMenuItem
                             onSelect={() => onAction('request-ssl', domain)}
                         >
-                            <Lock /> Pasang SSL
+                            <Lock /> {t('Install SSL')}
                         </DropdownMenuItem>
                     )}
                     {canRetrySsl && (
                         <DropdownMenuItem
                             onSelect={() => onAction('request-ssl', domain)}
                         >
-                            <RotateCw /> Coba lagi
+                            <RotateCw /> {t('Try again')}
                         </DropdownMenuItem>
                     )}
                     {canInstallCertificate && (
@@ -791,8 +827,8 @@ function RowActions({
                         >
                             <FileKey />
                             {domain.ssl_source === 'custom'
-                                ? 'Ganti sertifikat'
-                                : 'Pasang sertifikat sendiri'}
+                                ? t('Replace certificate')
+                                : t('Install your own certificate')}
                         </DropdownMenuItem>
                     )}
                     {canInstallCertificate && (
@@ -803,15 +839,15 @@ function RowActions({
                         >
                             <FileSignature />
                             {domain.certificate_request
-                                ? 'Lihat CSR…'
-                                : 'Buat CSR…'}
+                                ? t('View CSR…')
+                                : t('Create CSR…')}
                         </DropdownMenuItem>
                     )}
                     {canInstallCertificate && (
                         <DropdownMenuItem
                             onSelect={() => onAction('self-signed', domain)}
                         >
-                            <ShieldAlert /> Self-signed…
+                            <ShieldAlert /> {t('Self-signed…')}
                         </DropdownMenuItem>
                     )}
                     {hasActiveSsl && (
@@ -819,19 +855,19 @@ function RowActions({
                             checked={domain.force_https}
                             onCheckedChange={() => onToggleForceHttps(domain)}
                         >
-                            Paksa HTTPS
+                            {t('Force HTTPS')}
                         </DropdownMenuCheckboxItem>
                     )}
                     {hasActiveSsl && (
                         <DropdownMenuItem
                             onSelect={() => onAction('remove-ssl', domain)}
                         >
-                            <LockOpen /> Lepas SSL
+                            <LockOpen /> {t('Remove SSL')}
                         </DropdownMenuItem>
                     )}
                     {canCancelSsl && (
                         <DropdownMenuItem onSelect={() => onCancelSsl(domain)}>
-                            <X /> Batalkan
+                            <X /> {t('Cancel SSL request')}
                         </DropdownMenuItem>
                     )}
                     {(canChooseFolder || canEditWeb) && hasSslActions && (
@@ -841,20 +877,20 @@ function RowActions({
                         <DropdownMenuItem
                             onSelect={() => onAction('document-root', domain)}
                         >
-                            <FolderOpen /> Folder website…
+                            <FolderOpen /> {t('Website folder…')}
                         </DropdownMenuItem>
                     )}
                     {canEditWeb && (
                         <DropdownMenuItem asChild>
                             <Link href={showWebSettings(domain.id)}>
-                                <SlidersHorizontal /> Pengaturan web…
+                                <SlidersHorizontal /> {t('Web settings…')}
                             </Link>
                         </DropdownMenuItem>
                     )}
                     {canEditWeb && (
                         <DropdownMenuItem asChild>
                             <Link href={showLogs(domain.id)}>
-                                <ScrollText /> Log & statistik…
+                                <ScrollText /> {t('Logs & statistics…')}
                             </Link>
                         </DropdownMenuItem>
                     )}
@@ -864,7 +900,7 @@ function RowActions({
                                 canChooseFolder ||
                                 canEditWeb) && <DropdownMenuSeparator />}
                             <DropdownMenuLabel className="text-xs font-semibold text-muted-foreground">
-                                Alamat www
+                                {t('www address')}
                             </DropdownMenuLabel>
                             <DropdownMenuRadioGroup
                                 value={domain.www_mode}
@@ -873,13 +909,15 @@ function RowActions({
                                 }
                             >
                                 <DropdownMenuRadioItem value="both">
-                                    Dengan &amp; tanpa www
+                                    {t('With & without www')}
                                 </DropdownMenuRadioItem>
                                 <DropdownMenuRadioItem value="www">
-                                    Selalu www.{domain.display_name}
+                                    {t('Always www.:domain', {
+                                        domain: domain.display_name,
+                                    })}
                                 </DropdownMenuRadioItem>
                                 <DropdownMenuRadioItem value="bare">
-                                    Selalu tanpa www
+                                    {t('Always without www')}
                                 </DropdownMenuRadioItem>
                             </DropdownMenuRadioGroup>
                         </>
@@ -894,7 +932,7 @@ function RowActions({
                             variant="destructive"
                             onSelect={() => onAction('delete', domain)}
                         >
-                            <Trash2 /> Hapus {typeLabels[domain.type]}
+                            <Trash2 /> {t(deleteLabels[domain.type])}
                         </DropdownMenuItem>
                     )}
                 </DropdownMenuContent>
@@ -945,15 +983,18 @@ function RequestSslForm({
                     <>
                         <DialogHeader>
                             <DialogTitle>
-                                Pasang SSL untuk {domain.display_name}?
+                                {t('Install SSL for :domain?', {
+                                    domain: domain.display_name,
+                                })}
                             </DialogTitle>
                             <DialogDescription>
-                                {domain.parent_display_name} punya sertifikat
-                                wildcard (*.{domain.parent_display_name}).
-                                Subdomain ini langsung memakainya, tanpa
-                                menunggu sertifikat baru, dan ikut diperpanjang
-                                bersamanya. www.{domain.display_name} tidak
-                                tercakup wildcard.
+                                {t(
+                                    ':parent has a wildcard certificate (*.:parent). This subdomain uses it right away, without waiting for a new certificate, and is renewed along with it. www.:domain is not covered by the wildcard.',
+                                    {
+                                        parent: domain.parent_display_name,
+                                        domain: domain.display_name,
+                                    },
+                                )}
                             </DialogDescription>
                         </DialogHeader>
 
@@ -962,12 +1003,12 @@ function RequestSslForm({
                         <DialogFooter className="gap-2">
                             <DialogClose asChild>
                                 <Button type="button" variant="secondary">
-                                    Batal
+                                    {t('Cancel')}
                                 </Button>
                             </DialogClose>
                             <Button type="submit" disabled={processing}>
                                 {processing ? <Spinner /> : <Lock />}
-                                Pakai sertifikat wildcard
+                                {t('Use the wildcard certificate')}
                             </Button>
                         </DialogFooter>
                     </>
@@ -987,12 +1028,14 @@ function RequestSslForm({
                 <>
                     <DialogHeader>
                         <DialogTitle>
-                            Pasang SSL untuk {domain.display_name}?
+                            {t('Install SSL for :domain?', {
+                                domain: domain.display_name,
+                            })}
                         </DialogTitle>
                         <DialogDescription>
-                            Sertifikat gratis dari Let&apos;s Encrypt, dipasang
-                            untuk domain ini dan www-nya, lalu diperpanjang
-                            otomatis.
+                            {t(
+                                "A free certificate from Let's Encrypt, installed for this domain and its www, then renewed automatically.",
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -1010,15 +1053,15 @@ function RequestSslForm({
                             />
                             <span className="grid gap-1">
                                 <span className="font-medium">
-                                    Sertakan semua subdomain (*.
-                                    {domain.display_name})
+                                    {t('Include all subdomains (*.:domain)', {
+                                        domain: domain.display_name,
+                                    })}
                                 </span>
                                 <span className="text-muted-foreground">
-                                    Sertifikat wildcard lewat DNS. Subdomain
-                                    langsung bisa memakai HTTPS tanpa sertifikat
-                                    sendiri. Syaratnya, nameserver{' '}
-                                    {domain.display_name} di registrar sudah
-                                    mengarah ke server ini (lihat halaman DNS).
+                                    {t(
+                                        'A wildcard certificate through DNS. Subdomains can use HTTPS right away, without a certificate of their own. This requires the nameservers of :domain at the registrar to point to this server already (see the DNS page).',
+                                        { domain: domain.display_name },
+                                    )}
                                 </span>
                             </span>
                         </label>
@@ -1026,30 +1069,42 @@ function RequestSslForm({
 
                     <ol className="grid gap-3 text-sm" hidden={wildcard}>
                         <Step number={1}>
-                            Domain harus sudah mengarah ke server ini: A record{' '}
-                            <Code>{domain.display_name}</Code> dan{' '}
-                            <Code>www.{domain.display_name}</Code> ke{' '}
-                            {publicIp ? (
-                                <Code>{publicIp}</Code>
-                            ) : (
-                                'IP server ini'
+                            {t(
+                                'The domain must already point to this server: A records for :domain and :www to :ip. Going through the Cloudflare proxy (orange cloud) is fine.',
+                                {
+                                    domain: <Code>{domain.display_name}</Code>,
+                                    www: <Code>www.{domain.display_name}</Code>,
+                                    ip: publicIp ? (
+                                        <Code>{publicIp}</Code>
+                                    ) : (
+                                        t("this server's IP")
+                                    ),
+                                },
                             )}
-                            . Boleh lewat proxy Cloudflare (awan oranye).
                         </Step>
                         <Step number={2}>
-                            Kalau pakai Cloudflare dan{' '}
-                            <strong className="text-foreground">
-                                Always Use HTTPS
-                            </strong>{' '}
-                            aktif, matikan dulu sampai sertifikat terpasang.
+                            {t(
+                                'If you use Cloudflare with :setting on, turn it off until the certificate is installed.',
+                                {
+                                    setting: (
+                                        <strong className="text-foreground">
+                                            {t('Always Use HTTPS')}
+                                        </strong>
+                                    ),
+                                },
+                            )}
                         </Step>
                         <Step number={3}>
-                            Setelah terpasang, ubah mode SSL/TLS di Cloudflare
-                            ke{' '}
-                            <strong className="text-foreground">
-                                Full (strict)
-                            </strong>
-                            .
+                            {t(
+                                'Once it is installed, change the SSL/TLS mode in Cloudflare to :mode.',
+                                {
+                                    mode: (
+                                        <strong className="text-foreground">
+                                            {t('Full (strict)')}
+                                        </strong>
+                                    ),
+                                },
+                            )}
                         </Step>
                     </ol>
 
@@ -1058,12 +1113,12 @@ function RequestSslForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing ? <Spinner /> : <Lock />}
-                            Pasang SSL
+                            {t('Install SSL')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -1098,11 +1153,15 @@ function ActiveCertificate({ domain }: { domain: DomainRow }) {
             )}
             <span className="text-xs text-muted-foreground">
                 {isCustom
-                    ? `Sertifikat sendiri${domain.ssl_issuer ? ` · ${domain.ssl_issuer}` : ''}`
+                    ? `${t('Custom certificate')}${domain.ssl_issuer ? ` · ${domain.ssl_issuer}` : ''}`
                     : domain.ssl_source === 'parent'
-                      ? `Wildcard *.${domain.parent_display_name ?? ''}`
+                      ? t('Wildcard *.:domain', {
+                            domain: domain.parent_display_name ?? '',
+                        })
                       : domain.ssl_wildcard
-                        ? `Let's Encrypt · termasuk *.${domain.display_name}`
+                        ? t("Let's Encrypt · includes *.:domain", {
+                              domain: domain.display_name,
+                          })
                         : "Let's Encrypt"}
             </span>
             {domain.ssl_expires_at && (
@@ -1114,8 +1173,12 @@ function ActiveCertificate({ domain }: { domain: DomainRow }) {
                     }
                 >
                     {days !== null && days < 0
-                        ? `Kedaluwarsa ${formatDate(domain.ssl_expires_at)}`
-                        : `s/d ${formatDate(domain.ssl_expires_at)}`}
+                        ? t('Expired on :date', {
+                              date: formatDate(domain.ssl_expires_at),
+                          })
+                        : t('Valid until :date', {
+                              date: formatDate(domain.ssl_expires_at),
+                          })}
                 </span>
             )}
             {isCustom && domain.ssl_trusted === false && (
@@ -1126,20 +1189,21 @@ function ActiveCertificate({ domain }: { domain: DomainRow }) {
                             className="inline-flex cursor-help items-center gap-1 text-xs text-muted-foreground"
                         >
                             <Info className="size-3.5" />
-                            Tidak dipercaya browser
+                            {t('Not trusted by browsers')}
                         </span>
                     </TooltipTrigger>
                     <TooltipContent className="max-w-64">
-                        Browser tidak mengenal penerbitnya. Cocok untuk
-                        Cloudflare Origin Certificate dengan proxy Cloudflare
-                        (mode SSL/TLS Full strict), tapi tidak untuk pengunjung
-                        langsung.
+                        {t(
+                            "Browsers don't recognize its issuer. Fine for a Cloudflare Origin Certificate behind the Cloudflare proxy (SSL/TLS mode Full strict), but not for direct visitors.",
+                        )}
                     </TooltipContent>
                 </Tooltip>
             )}
             {domain.ssl_error && (
                 <p className="text-xs break-words whitespace-pre-line text-destructive">
-                    Sertifikat baru gagal dipasang: {domain.ssl_error}
+                    {t('The new certificate could not be installed: :error', {
+                        error: domain.ssl_error,
+                    })}
                 </p>
             )}
         </div>
@@ -1148,6 +1212,13 @@ function ActiveCertificate({ domain }: { domain: DomainRow }) {
 
 const textareaClass =
     'min-h-32 w-full rounded-xl border border-input bg-card px-3.5 py-2.5 font-mono text-xs shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20';
+
+/** The PEM blocks the fields take, as their placeholders: code, not text. */
+const certificatePlaceholder =
+    '-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----';
+
+const privateKeyPlaceholder =
+    '-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----';
 
 function CustomCertificateForm({
     domain,
@@ -1170,15 +1241,22 @@ function CustomCertificateForm({
                     <DialogHeader>
                         <DialogTitle>
                             {replaces
-                                ? `Ganti sertifikat ${domain.display_name}`
-                                : `Pasang sertifikat sendiri untuk ${domain.display_name}`}
+                                ? t('Replace the certificate of :domain', {
+                                      domain: domain.display_name,
+                                  })
+                                : t(
+                                      'Install your own certificate for :domain',
+                                      {
+                                          domain: domain.display_name,
+                                      },
+                                  )}
                         </DialogTitle>
                         <DialogDescription>
-                            Sertifikat yang kamu beli, atau Cloudflare Origin
-                            Certificate. Tidak diperpanjang otomatis: ganti
-                            sebelum masa berlakunya habis.
+                            {t(
+                                'A certificate you bought, or a Cloudflare Origin Certificate. It is not renewed automatically: replace it before it expires.',
+                            )}
                             {replaces &&
-                                ' Website tetap memakai sertifikat yang sekarang sampai yang baru terpasang.'}
+                                ` ${t('The website keeps using the current certificate until the new one is installed.')}`}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -1187,7 +1265,7 @@ function CustomCertificateForm({
                             htmlFor="certificate"
                             className="text-sm font-semibold"
                         >
-                            Sertifikat (PEM)
+                            {t('Certificate (PEM)')}
                         </label>
                         <textarea
                             id="certificate"
@@ -1195,15 +1273,14 @@ function CustomCertificateForm({
                             required
                             spellCheck={false}
                             autoComplete="off"
-                            placeholder={
-                                '-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----'
-                            }
+                            placeholder={certificatePlaceholder}
                             className={textareaClass}
                             aria-invalid={errors.certificate ? true : undefined}
                         />
                         <p className="text-xs text-muted-foreground">
-                            Sertifikat domain dulu, lalu sertifikat intermediate
-                            / CA bundle dari penerbitnya.
+                            {t(
+                                'The domain certificate first, then the intermediate certificate / CA bundle from its issuer.',
+                            )}
                         </p>
                         <InputError message={errors.certificate} />
                     </div>
@@ -1213,7 +1290,7 @@ function CustomCertificateForm({
                             htmlFor="private_key"
                             className="text-sm font-semibold"
                         >
-                            Private key (PEM)
+                            {t('Private key (PEM)')}
                         </label>
                         <textarea
                             id="private_key"
@@ -1221,18 +1298,17 @@ function CustomCertificateForm({
                             required={domain.certificate_request === null}
                             spellCheck={false}
                             autoComplete="off"
-                            placeholder={
-                                '-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----'
-                            }
+                            placeholder={privateKeyPlaceholder}
                             className={textareaClass}
                             aria-invalid={errors.private_key ? true : undefined}
                         />
                         <p className="text-xs text-muted-foreground">
                             {domain.certificate_request
-                                ? 'Kosongkan untuk memakai key dari CSR yang dibuat di panel. '
+                                ? `${t('Leave it empty to use the key of the CSR made in the panel.')} `
                                 : ''}
-                            Tanpa password. Disimpan hanya di server, tidak bisa
-                            dilihat lagi dari panel.
+                            {t(
+                                'Without a password. It is stored only on the server and cannot be viewed again in the panel.',
+                            )}
                         </p>
                         <InputError message={errors.private_key} />
                     </div>
@@ -1240,14 +1316,14 @@ function CustomCertificateForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing ? <Spinner /> : <FileKey />}
                             {replaces
-                                ? 'Ganti sertifikat'
-                                : 'Pasang sertifikat'}
+                                ? t('Replace certificate')
+                                : t('Install certificate')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -1278,14 +1354,22 @@ function DocumentRootForm({
                 <>
                     <DialogHeader>
                         <DialogTitle>
-                            Folder website {domain.display_name}
+                            {t('Website folder of :domain', {
+                                domain: domain.display_name,
+                            })}
                         </DialogTitle>
                         <DialogDescription>
-                            Folder di dalam <code>domains/</code> di home kamu,
-                            misalnya{' '}
-                            <code>domains/example.com/public_html/blog</code>.
-                            Folder dibuat kalau belum ada; file di folder lama
-                            tetap tersimpan.
+                            {t(
+                                'A folder inside :folder in your home, for example :example. The folder is created if it does not exist; the files in the old folder are kept.',
+                                {
+                                    folder: <code>domains/</code>,
+                                    example: (
+                                        <code>
+                                            domains/example.com/public_html/blog
+                                        </code>
+                                    ),
+                                },
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -1307,7 +1391,9 @@ function DocumentRootForm({
                                 className="justify-self-start text-sm text-primary underline-offset-4 hover:underline"
                                 onClick={() => setValue(ownFolder)}
                             >
-                                Pakai folder bawaan ({ownFolder})
+                                {t('Use the default folder (:folder)', {
+                                    folder: ownFolder,
+                                })}
                             </button>
                         )}
                     </div>
@@ -1315,12 +1401,12 @@ function DocumentRootForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing && <Spinner />}
-                            Simpan
+                            {t('Save')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -1347,13 +1433,14 @@ function RemoveSslForm({
                 <>
                     <DialogHeader>
                         <DialogTitle>
-                            Lepas SSL dari {domain.display_name}?
+                            {t('Remove SSL from :domain?', {
+                                domain: domain.display_name,
+                            })}
                         </DialogTitle>
                         <DialogDescription>
-                            Website kembali dibuka lewat HTTP saja dan
-                            sertifikatnya dihapus dari server. Kalau domain ini
-                            lewat proxy Cloudflare, ubah dulu mode SSL/TLS-nya
-                            ke Flexible supaya website tetap bisa dibuka.
+                            {t(
+                                'The website goes back to HTTP only and its certificate is deleted from the server. If this domain goes through the Cloudflare proxy, first change its SSL/TLS mode to Flexible so the website still opens.',
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -1362,7 +1449,7 @@ function RemoveSslForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button
@@ -1371,7 +1458,7 @@ function RemoveSslForm({
                             disabled={processing}
                         >
                             {processing && <Spinner />}
-                            Lepas SSL
+                            {t('Remove SSL')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -1397,25 +1484,29 @@ function DeleteDomainForm({
             {({ processing, errors }) => (
                 <>
                     <DialogHeader>
-                        <DialogTitle>Hapus {domain.display_name}?</DialogTitle>
+                        <DialogTitle>
+                            {t('Delete :name?', { name: domain.display_name })}
+                        </DialogTitle>
                         <DialogDescription>
-                            {domain.type === 'pointer' ? (
-                                'Pointer ini tidak akan dilayani lagi oleh server. Website domain induknya tidak berubah.'
-                            ) : (
-                                <>
-                                    Website ini tidak akan dilayani lagi oleh
-                                    server. File di{' '}
-                                    <code className="font-mono text-xs">
-                                        {domain.document_root ??
-                                            `domains/${domain.name}/public_html`}
-                                    </code>{' '}
-                                    tetap tersimpan di folder home kamu.
-                                </>
-                            )}
+                            {domain.type === 'pointer'
+                                ? t(
+                                      'The server will no longer serve this pointer. The website of its parent domain does not change.',
+                                  )
+                                : t(
+                                      'The server will no longer serve this website. The files in :folder stay in your home folder.',
+                                      {
+                                          folder: (
+                                              <code className="font-mono text-xs">
+                                                  {domain.document_root ??
+                                                      `domains/${domain.name}/public_html`}
+                                              </code>
+                                          ),
+                                      },
+                                  )}
                             {domain.ssl_status === 'active' &&
-                                ' Sertifikat SSL-nya ikut dihapus.'}
+                                ` ${t('Its SSL certificate is deleted too.')}`}
                             {domain.children_count > 0 &&
-                                ` ${domain.children_count} subdomain dan pointer milik domain ini ikut dihapus.`}
+                                ` ${tc("This domain's :count subdomain or pointer is deleted too.|This domain's :count subdomains and pointers are deleted too.", domain.children_count)}`}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -1424,7 +1515,7 @@ function DeleteDomainForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button
@@ -1433,7 +1524,7 @@ function DeleteDomainForm({
                             disabled={processing}
                         >
                             {processing && <Spinner />}
-                            Hapus {typeLabels[domain.type]}
+                            {t(deleteLabels[domain.type])}
                         </Button>
                     </DialogFooter>
                 </>

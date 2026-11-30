@@ -3,6 +3,7 @@ import { Eye, EyeOff, LockKeyhole, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AlertError from '@/components/alert-error';
 import { Button } from '@/components/ui/button';
+import { t } from '@/lib/i18n';
 import { regenerateRecoveryCodes } from '@/routes/two-factor';
 
 type Props = {
@@ -53,12 +54,12 @@ export default function TwoFactorRecoveryCodes({
                 </span>
                 <div className="min-w-0 space-y-1">
                     <h3 className="font-bold tracking-tight">
-                        Kode pemulihan 2FA
+                        {t('2FA recovery codes')}
                     </h3>
                     <p className="text-sm text-muted-foreground">
-                        Kode pemulihan membantu kamu masuk kembali jika
-                        perangkat 2FA hilang. Simpan di password manager yang
-                        aman.
+                        {t(
+                            'Recovery codes help you sign in again if you lose your 2FA device. Keep them in a secure password manager.',
+                        )}
                     </p>
                 </div>
             </div>
@@ -75,7 +76,9 @@ export default function TwoFactorRecoveryCodes({
                         className="size-4"
                         aria-hidden="true"
                     />
-                    {codesAreVisible ? 'Sembunyikan' : 'Lihat'} kode pemulihan
+                    {codesAreVisible
+                        ? t('Hide recovery codes')
+                        : t('View recovery codes')}
                 </Button>
 
                 {canRegenerateCodes && (
@@ -91,7 +94,7 @@ export default function TwoFactorRecoveryCodes({
                                 disabled={processing}
                                 aria-describedby="regenerate-warning"
                             >
-                                <RefreshCw /> Buat ulang kode
+                                <RefreshCw /> {t('Regenerate codes')}
                             </Button>
                         )}
                     </Form>
@@ -111,7 +114,7 @@ export default function TwoFactorRecoveryCodes({
                                 ref={codesSectionRef}
                                 className="grid gap-x-6 gap-y-2 rounded-xl bg-muted/60 p-4 font-mono text-sm sm:grid-cols-2"
                                 role="list"
-                                aria-label="Kode pemulihan"
+                                aria-label={t('Recovery codes')}
                             >
                                 {recoveryCodesList.length ? (
                                     recoveryCodesList.map((code, index) => (
@@ -126,7 +129,7 @@ export default function TwoFactorRecoveryCodes({
                                 ) : (
                                     <div
                                         className="space-y-2 sm:col-span-2"
-                                        aria-label="Memuat kode pemulihan"
+                                        aria-label={t('Loading recovery codes')}
                                     >
                                         {Array.from(
                                             { length: 8 },
@@ -144,13 +147,16 @@ export default function TwoFactorRecoveryCodes({
 
                             <div className="text-xs text-muted-foreground select-none">
                                 <p id="regenerate-warning">
-                                    Setiap kode pemulihan hanya bisa dipakai
-                                    sekali untuk masuk ke akun kamu, lalu akan
-                                    dihapus. Jika butuh lebih banyak, klik{' '}
-                                    <span className="font-bold">
-                                        Buat ulang kode
-                                    </span>{' '}
-                                    di atas.
+                                    {t(
+                                        'Each recovery code can be used only once to sign in to your account, and is then removed. If you need more, click :button above.',
+                                        {
+                                            button: (
+                                                <span className="font-bold">
+                                                    {t('Regenerate codes')}
+                                                </span>
+                                            ),
+                                        },
+                                    )}
                                 </p>
                             </div>
                         </>

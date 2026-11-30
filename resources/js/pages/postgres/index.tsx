@@ -18,6 +18,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { formatBytes } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tc, tk } from '@/lib/i18n';
 import { destroy, exportMethod, importMethod, store } from '@/routes/postgres';
 import {
     destroy as destroyRole,
@@ -53,16 +55,23 @@ interface Props {
 
 const STATUS: Record<
     string,
-    { status: 'active' | 'pending' | 'neutral' | 'error'; label: string }
+    {
+        status: 'active' | 'pending' | 'neutral' | 'error';
+        label: TranslationKey;
+    }
 > = {
-    active: { status: 'active', label: 'Aktif' },
-    pending: { status: 'pending', label: 'Menyiapkan…' },
-    deleting: { status: 'neutral', label: 'Menghapus…' },
-    failed: { status: 'error', label: 'Gagal' },
+    active: { status: 'active', label: tk('Active') },
+    pending: { status: 'pending', label: tk('Setting up…') },
+    deleting: { status: 'neutral', label: tk('Deleting…') },
+    failed: { status: 'error', label: tk('Failed') },
 };
 
 function statusOf(value: string) {
-    return STATUS[value] ?? { status: 'neutral' as const, label: value };
+    const known = STATUS[value];
+
+    return known === undefined
+        ? { status: 'neutral' as const, label: value }
+        : { status: known.status, label: t(known.label) };
 }
 
 export default function PostgresIndex({
@@ -78,7 +87,9 @@ export default function PostgresIndex({
             <div className="space-y-6">
                 <PageHeader
                     title="PostgreSQL"
-                    description="Database PostgreSQL untuk aplikasi akunmu. Tiap database punya role pemiliknya sendiri; aplikasi menyambung lewat 127.0.0.1 dengan password di bawah."
+                    description={t(
+                        "PostgreSQL databases for your account's apps. Each database has its own owner role; apps connect over 127.0.0.1 with the password below.",
+                    )}
                 />
 
                 <DatabasesPanel
@@ -109,14 +120,16 @@ function DatabasesPanel({
 }) {
     return (
         <Panel
-            title="Database"
-            description="Buat database PostgreSQL, unduh dump-nya, atau jalankan file SQL ke dalamnya."
+            title={t('Databases')}
+            description={t(
+                'Create a PostgreSQL database, download its dump, or run an SQL file in it.',
+            )}
         >
             <CreateDatabaseForm prefix={prefix} maxLength={maxLength} />
 
             {databases.length === 0 ? (
                 <p className="mt-6 text-sm text-muted-foreground">
-                    Belum ada database.
+                    {t('No databases yet.')}
                 </p>
             ) : (
                 <ul className="mt-6 divide-y rounded-xl border">
@@ -158,7 +171,7 @@ function CreateDatabaseForm({
         <form onSubmit={submit} className="space-y-4">
             <div className="flex flex-wrap items-end gap-4">
                 <div className="space-y-1.5">
-                    <Label htmlFor="name">Nama database</Label>
+                    <Label htmlFor="name">{t('Database name')}</Label>
                     <AffixInput
                         id="name"
                         prefix={prefix}
@@ -173,7 +186,7 @@ function CreateDatabaseForm({
                 </div>
                 <Button type="submit" disabled={form.processing}>
                     {form.processing && <Spinner />}
-                    Buat database
+                    {t('Create a database')}
                 </Button>
             </div>
             <label className="flex items-center gap-2 text-sm">
@@ -183,11 +196,11 @@ function CreateDatabaseForm({
                         form.setData('create_user', checked === true)
                     }
                 />
-                Buat role pemilik sekaligus
+                {t('Also create an owner role')}
             </label>
             {form.data.create_user && (
                 <div className="space-y-1.5">
-                    <Label htmlFor="user_name">Nama role</Label>
+                    <Label htmlFor="user_name">{t('Role name')}</Label>
                     <AffixInput
                         id="user_name"
                         prefix={prefix}
@@ -200,7 +213,9 @@ function CreateDatabaseForm({
                     />
                     <InputError message={form.errors.user_name} />
                     <p className="text-xs text-muted-foreground">
-                        Password role dibuat otomatis dan muncul di daftar role.
+                        {t(
+                            "The role's password is generated automatically and appears in the role list.",
+                        )}
                     </p>
                 </div>
             )}
@@ -223,13 +238,25 @@ function DatabaseRow({ database }: { database: PgDatabase }) {
                 <p className="mt-1 text-xs text-muted-foreground">
                     {formatBytes(database.size_bytes ?? 0)}
                     {database.users.length > 0 && (
-                        <> · pemilik: {database.users.join(', ')}</>
+                        <>
+                            {' · '}
+                            {tc(
+                                'owner: :names|owners: :names',
+                                database.users.length,
+                                { names: database.users.join(', ') },
+                            )}
+                        </>
                     )}
                     {database.import_status === 'running' && (
-                        <> · import berjalan…</>
+                        <> · {t('import running…')}</>
                     )}
                     {database.import_status === 'failed' && (
-                        <> · import gagal: {database.import_error}</>
+                        <>
+                            {' · '}
+                            {t('import failed: :error', {
+                                error: database.import_error,
+                            })}
+                        </>
                     )}
                 </p>
             </div>
@@ -240,11 +267,11 @@ function DatabaseRow({ database }: { database: PgDatabase }) {
                     size="sm"
                     onClick={() => setImporting((value) => !value)}
                 >
-                    Import
+                    {t('Import')}
                 </Button>
                 <Button asChild variant="outline" size="sm">
                     <a href={exportMethod.url(database.id)}>
-                        <Download className="size-4" /> Export
+                        <Download className="size-4" /> {t('Export')}
                     </a>
                 </Button>
                 <Form
@@ -259,7 +286,7 @@ function DatabaseRow({ database }: { database: PgDatabase }) {
                             disabled={processing}
                         >
                             {processing && <Spinner />}
-                            Hapus
+                            {t('Delete')}
                         </Button>
                     )}
                 </Form>
@@ -274,8 +301,9 @@ function DatabaseRow({ database }: { database: PgDatabase }) {
                         <>
                             <div className="space-y-1.5">
                                 <Label htmlFor={`path-${database.id}`}>
-                                    Path file SQL di home (mis. backup.sql atau
-                                    backup.sql.gz)
+                                    {t(
+                                        'Path to the SQL file in your home folder (e.g. backup.sql or backup.sql.gz)',
+                                    )}
                                 </Label>
                                 <Input
                                     id={`path-${database.id}`}
@@ -291,7 +319,7 @@ function DatabaseRow({ database }: { database: PgDatabase }) {
                                 disabled={processing}
                             >
                                 {processing && <Spinner />}
-                                Jalankan import
+                                {t('Run import')}
                             </Button>
                         </>
                     )}
@@ -316,8 +344,10 @@ function RolesPanel({
 }) {
     return (
         <Panel
-            title="Role"
-            description="Role PostgreSQL yang memiliki database. Password tampil di sini untuk dipakai aplikasimu."
+            title={t('Roles')}
+            description={t(
+                'PostgreSQL roles that own databases. Their passwords are shown here for your apps to use.',
+            )}
         >
             <CreateRoleForm
                 databases={databases}
@@ -327,7 +357,7 @@ function RolesPanel({
 
             {roles.length === 0 ? (
                 <p className="mt-6 text-sm text-muted-foreground">
-                    Belum ada role.
+                    {t('No roles yet.')}
                 </p>
             ) : (
                 <ul className="mt-6 divide-y rounded-xl border">
@@ -380,7 +410,7 @@ function CreateRoleForm({
         <form onSubmit={submit} className="space-y-4">
             <div className="flex flex-wrap items-end gap-4">
                 <div className="space-y-1.5">
-                    <Label htmlFor="role_name">Nama role</Label>
+                    <Label htmlFor="role_name">{t('Role name')}</Label>
                     <AffixInput
                         id="role_name"
                         prefix={prefix}
@@ -395,12 +425,12 @@ function CreateRoleForm({
                 </div>
                 <Button type="submit" disabled={form.processing}>
                     {form.processing && <Spinner />}
-                    Buat role
+                    {t('Create a role')}
                 </Button>
             </div>
             {databases.length > 0 && (
                 <div className="space-y-1.5">
-                    <Label>Database yang dimiliki</Label>
+                    <Label>{t('Owned databases')}</Label>
                     <div className="flex flex-wrap gap-3">
                         {databases.map((database) => (
                             <label
@@ -444,7 +474,7 @@ function RoleRow({
 
     const copy = (value: string, what: string) => {
         void navigator.clipboard?.writeText(value);
-        toast.success(`${what} disalin.`);
+        toast.success(t(':what copied.', { what }));
     };
 
     const envExample = [
@@ -471,7 +501,7 @@ function RoleRow({
                         size="sm"
                         onClick={() => setOpen((value) => !value)}
                     >
-                        Koneksi
+                        {t('Connection')}
                     </Button>
                     <Form
                         {...rotate.form(role.id)}
@@ -485,7 +515,7 @@ function RoleRow({
                                 disabled={processing}
                             >
                                 {processing && <Spinner />}
-                                Ganti password
+                                {t('Change the role password')}
                             </Button>
                         )}
                     </Form>
@@ -501,7 +531,7 @@ function RoleRow({
                                 disabled={processing}
                             >
                                 {processing && <Spinner />}
-                                Hapus
+                                {t('Delete')}
                             </Button>
                         )}
                     </Form>
@@ -509,39 +539,46 @@ function RoleRow({
             </div>
             {owned.length > 0 && (
                 <p className="mt-1 text-xs text-muted-foreground">
-                    Memiliki:{' '}
-                    {owned.map((database) => database.name).join(', ')}
+                    {t('Owns: :databases', {
+                        databases: owned
+                            .map((database) => database.name)
+                            .join(', '),
+                    })}
                 </p>
             )}
             {open && (
                 <div className="mt-3 space-y-2 border-t pt-3">
                     <div className="grid gap-3 sm:grid-cols-2">
                         <ConnRow
-                            label="Host"
+                            label={t('Host')}
                             value={connection.host}
                             onCopy={copy}
                         />
                         <ConnRow
-                            label="Port"
+                            label={t('Port')}
                             value={String(connection.port)}
                             onCopy={copy}
                         />
-                        <ConnRow label="Role" value={role.name} onCopy={copy} />
                         <ConnRow
-                            label="Password"
+                            label={t('Role')}
+                            value={role.name}
+                            onCopy={copy}
+                        />
+                        <ConnRow
+                            label={t('Role password')}
                             value={role.password}
                             onCopy={copy}
                         />
                     </div>
                     <div className="flex items-center justify-between">
-                        <Label>Contoh .env (Laravel)</Label>
+                        <Label>{t('Example .env (Laravel)')}</Label>
                         <Button
                             type="button"
                             variant="ghost"
                             size="sm"
-                            onClick={() => copy(envExample, 'Blok .env')}
+                            onClick={() => copy(envExample, t('.env block'))}
                         >
-                            <Copy className="size-4" /> Salin
+                            <Copy className="size-4" /> {t('Copy')}
                         </Button>
                     </div>
                     <pre className="overflow-x-auto rounded-xl bg-muted p-4 text-xs">
@@ -576,7 +613,7 @@ function ConnRow({
                     variant="ghost"
                     size="sm"
                     onClick={() => onCopy(value, label)}
-                    aria-label={`Salin ${label}`}
+                    aria-label={t('Copy :label', { label })}
                 >
                     <Copy className="size-4" />
                 </Button>

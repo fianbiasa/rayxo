@@ -4,6 +4,7 @@ import { destroy } from '@/actions/Laravel/Passkeys/Http/Controllers/PasskeyRegi
 import PasskeyItem from '@/components/passkey-item';
 import PasskeyRegistration from '@/components/passkey-register';
 import SettingsCard from '@/components/settings-card';
+import { t } from '@/lib/i18n';
 import type { Passkey } from '@/types/auth';
 
 export type Props = {
@@ -18,9 +19,9 @@ const EmptyState = () => {
                 <KeyRound className="size-6" />
             </span>
             <div className="space-y-1">
-                <p className="font-semibold">Belum ada passkey</p>
+                <p className="font-semibold">{t('No passkeys yet')}</p>
                 <p className="text-sm text-muted-foreground">
-                    Tambahkan passkey untuk masuk tanpa kata sandi.
+                    {t('Add a passkey to sign in without a password.')}
                 </p>
             </div>
         </div>
@@ -48,8 +49,10 @@ export default function ManagePasskeys(props: Props) {
     return (
         <SettingsCard
             icon={Fingerprint}
-            title="Passkey"
-            description="Masuk tanpa kata sandi memakai sidik jari, wajah, atau kunci keamanan perangkat kamu."
+            title={t('Passkeys')}
+            description={t(
+                "Sign in without a password using your fingerprint, your face, or your device's security key.",
+            )}
         >
             <div className="overflow-hidden rounded-xl border">
                 {passkeys.length > 0 ? (

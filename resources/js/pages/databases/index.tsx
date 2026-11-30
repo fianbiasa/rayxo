@@ -40,6 +40,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { formatBytes, formatDateTime } from '@/lib/format';
+import { t, tc } from '@/lib/i18n';
 import { openSignOnTab, postSignOnTicket } from '@/lib/sign-on';
 import {
     destroy as destroyUser,
@@ -152,11 +153,14 @@ export default function DatabasesIndex({
 
     return (
         <>
-            <Head title="Databases" />
+            <Head title={t('MariaDB databases')} />
 
             <PageHeader
-                title="Databases"
-                description={`Database MariaDB untuk website kamu. Nama database dan user selalu diawali ${prefix}.`}
+                title={t('MariaDB databases')}
+                description={t(
+                    'MariaDB databases for your websites. Database and user names always start with :prefix.',
+                    { prefix },
+                )}
                 actions={
                     phpMyAdmin.available && (
                         <PhpMyAdminButton
@@ -170,12 +174,18 @@ export default function DatabasesIndex({
             />
 
             <Panel
-                title="Buat database"
-                description="Untuk WordPress dan aplikasi lain: buat database sekaligus user-nya."
+                title={t('Create a database')}
+                description={t(
+                    'For WordPress and other apps: create a database together with its user.',
+                )}
                 action={
                     limit !== null && (
                         <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-semibold whitespace-nowrap text-muted-foreground">
-                            {used} dari {limit} database
+                            {tc(
+                                ':used of :count database|:used of :count databases',
+                                limit,
+                                { used },
+                            )}
                         </span>
                     )
                 }
@@ -188,34 +198,52 @@ export default function DatabasesIndex({
                 {isAtLimit && (
                     <p className="mt-4 text-sm text-muted-foreground">
                         {limit === 0
-                            ? 'Paket kamu tidak termasuk database.'
-                            : `Paket kamu sudah mencapai batas ${limit} database.`}{' '}
-                        Hapus database yang tidak dipakai, atau minta paket yang
-                        lebih besar ke penyedia hosting kamu.
+                            ? t('Your package does not include databases.')
+                            : tc(
+                                  'Your package has reached its limit of :count database.|Your package has reached its limit of :count databases.',
+                                  limit,
+                              )}{' '}
+                        {t(
+                            "Delete databases you don't use, or ask your hosting provider for a bigger package.",
+                        )}
                     </p>
                 )}
             </Panel>
 
             <Panel
-                title="Daftar database"
-                description={`${databases.length} database · host ${connection.host}, port ${connection.port}`}
+                title={t('Database list')}
+                description={tc(
+                    ':count database · host :host, port :port|:count databases · host :host, port :port',
+                    databases.length,
+                    { host: connection.host, port: connection.port },
+                )}
                 flush
             >
                 {databases.length === 0 ? (
                     <EmptyState icon={<Database className="size-6" />}>
-                        Belum ada database.
+                        {t('No databases yet.')}
                     </EmptyState>
                 ) : (
                     <div className="overflow-x-auto">
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Database</th>
-                                    <th className={tableStyles.th}>Status</th>
-                                    <th className={tableStyles.th}>Ukuran</th>
-                                    <th className={tableStyles.th}>User</th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        {t('Databases')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Status')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Size')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Users')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -240,7 +268,11 @@ export default function DatabasesIndex({
                                             className={`${tableStyles.td} whitespace-nowrap text-muted-foreground`}
                                             title={
                                                 database.measured_at
-                                                    ? `Diukur ${formatDateTime(database.measured_at)}`
+                                                    ? t('Measured :date', {
+                                                          date: formatDateTime(
+                                                              database.measured_at,
+                                                          ),
+                                                      })
                                                     : undefined
                                             }
                                         >
@@ -253,7 +285,7 @@ export default function DatabasesIndex({
                                         <td className={tableStyles.td}>
                                             {database.users.length === 0 ? (
                                                 <span className="text-muted-foreground">
-                                                    Belum ada
+                                                    {t('None yet')}
                                                 </span>
                                             ) : (
                                                 <div className="flex flex-wrap gap-1">
@@ -284,8 +316,15 @@ export default function DatabasesIndex({
                                                                 href={exportDatabase.url(
                                                                     database.id,
                                                                 )}
-                                                                aria-label={`Export ${database.name}`}
-                                                                title="Export (.sql.gz)"
+                                                                aria-label={t(
+                                                                    'Export :name',
+                                                                    {
+                                                                        name: database.name,
+                                                                    },
+                                                                )}
+                                                                title={t(
+                                                                    'Export (.sql.gz)',
+                                                                )}
                                                             >
                                                                 <Download />
                                                             </a>
@@ -293,8 +332,13 @@ export default function DatabasesIndex({
                                                         <Button
                                                             variant="ghost"
                                                             size="icon"
-                                                            aria-label={`Import ke ${database.name}`}
-                                                            title="Import"
+                                                            aria-label={t(
+                                                                'Import into :name',
+                                                                {
+                                                                    name: database.name,
+                                                                },
+                                                            )}
+                                                            title={t('Import')}
                                                             disabled={
                                                                 database.import_status ===
                                                                 'running'
@@ -311,8 +355,15 @@ export default function DatabasesIndex({
                                                         <Button
                                                             variant="ghost"
                                                             size="icon"
-                                                            aria-label={`Periksa tabel ${database.name}`}
-                                                            title="Periksa, perbaiki, optimalkan"
+                                                            aria-label={t(
+                                                                'Check the tables of :name',
+                                                                {
+                                                                    name: database.name,
+                                                                },
+                                                            )}
+                                                            title={t(
+                                                                'Check, repair, optimize',
+                                                            )}
                                                             onClick={() =>
                                                                 openDialog({
                                                                     type: 'maintenance',
@@ -330,7 +381,12 @@ export default function DatabasesIndex({
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
-                                                        aria-label={`Hapus database ${database.name}`}
+                                                        aria-label={t(
+                                                            'Delete database :name',
+                                                            {
+                                                                name: database.name,
+                                                            },
+                                                        )}
                                                         onClick={() =>
                                                             openDialog({
                                                                 type: 'delete-database',
@@ -352,33 +408,43 @@ export default function DatabasesIndex({
             </Panel>
 
             <Panel
-                title="User database"
-                description="Akun yang dipakai aplikasi untuk masuk ke database. Hanya bisa terhubung dari server ini."
+                title={t('Database users')}
+                description={t(
+                    'Accounts that apps use to sign in to a database. They can only connect from this server.',
+                )}
                 action={
                     <Button
                         variant="outline"
                         size="sm"
                         onClick={() => openDialog({ type: 'add-user' })}
                     >
-                        <Plus /> Tambah user
+                        <Plus /> {t('Add user')}
                     </Button>
                 }
                 flush
             >
                 {database_users.length === 0 ? (
                     <EmptyState icon={<UserRound className="size-6" />}>
-                        Belum ada user database.
+                        {t('No database users yet.')}
                     </EmptyState>
                 ) : (
                     <div className="overflow-x-auto">
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>User</th>
-                                    <th className={tableStyles.th}>Status</th>
-                                    <th className={tableStyles.th}>Akses ke</th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        {t('Database user')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Status')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Access to')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -400,7 +466,7 @@ export default function DatabasesIndex({
                                             className={`${tableStyles.td} font-mono text-xs text-muted-foreground`}
                                         >
                                             {user.database_ids.length === 0
-                                                ? 'Belum ada'
+                                                ? t('None yet')
                                                 : user.database_ids
                                                       .map((id) =>
                                                           databaseNames.get(id),
@@ -416,7 +482,10 @@ export default function DatabasesIndex({
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
-                                                        aria-label={`Ubah user ${user.name}`}
+                                                        aria-label={t(
+                                                            'Edit user :name',
+                                                            { name: user.name },
+                                                        )}
                                                         onClick={() =>
                                                             openDialog({
                                                                 type: 'edit-user',
@@ -429,7 +498,10 @@ export default function DatabasesIndex({
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
-                                                        aria-label={`Hapus user ${user.name}`}
+                                                        aria-label={t(
+                                                            'Delete user :name',
+                                                            { name: user.name },
+                                                        )}
                                                         onClick={() =>
                                                             openDialog({
                                                                 type: 'delete-user',
@@ -472,9 +544,13 @@ export default function DatabasesIndex({
                         <ConfirmForm
                             key={`database-${action.database.id}`}
                             form={destroy.form(action.database.id)}
-                            title={`Hapus database ${action.database.name}?`}
-                            description="Semua tabel dan isinya ikut terhapus dan tidak bisa dikembalikan. User database-nya tetap ada."
-                            confirmLabel="Hapus database"
+                            title={t('Delete database :name?', {
+                                name: action.database.name,
+                            })}
+                            description={t(
+                                'All its tables and their contents are deleted with it and cannot be restored. Its database users are kept.',
+                            )}
+                            confirmLabel={t('Delete database')}
                             errorKey="database"
                             onSuccess={closeDialog}
                         />
@@ -483,9 +559,13 @@ export default function DatabasesIndex({
                         <ConfirmForm
                             key={`user-${action.user.id}`}
                             form={destroyUser.form(action.user.id)}
-                            title={`Hapus user ${action.user.name}?`}
-                            description="Aplikasi yang memakai user ini tidak bisa masuk ke database lagi. Database-nya tetap ada."
-                            confirmLabel="Hapus user"
+                            title={t('Delete user :name?', {
+                                name: action.user.name,
+                            })}
+                            description={t(
+                                'Apps that use this user can no longer sign in to the database. Its databases are kept.',
+                            )}
+                            confirmLabel={t('Delete user')}
                             errorKey="user"
                             onSuccess={closeDialog}
                         />
@@ -520,7 +600,7 @@ function ImportStatus({ database }: { database: DatabaseRow }) {
     if (database.import_status === 'running') {
         return (
             <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Spinner className="size-3" /> Import berjalan…
+                <Spinner className="size-3" /> {t('Import running…')}
             </div>
         );
     }
@@ -528,7 +608,7 @@ function ImportStatus({ database }: { database: DatabaseRow }) {
     if (database.import_status === 'failed') {
         return (
             <div className="mt-1 max-w-md text-xs break-words text-destructive">
-                Import gagal: {database.import_error}
+                {t('Import failed: :error', { error: database.import_error })}
             </div>
         );
     }
@@ -536,7 +616,9 @@ function ImportStatus({ database }: { database: DatabaseRow }) {
     if (database.import_status === 'done' && database.imported_at) {
         return (
             <div className="mt-1 text-xs text-muted-foreground">
-                Diimpor {formatDateTime(database.imported_at)}
+                {t('Imported :date', {
+                    date: formatDateTime(database.imported_at),
+                })}
             </div>
         );
     }
@@ -560,7 +642,7 @@ function PhpMyAdminButton({
     const http = useHttp<Record<string, never>, PhpMyAdminTicket>({});
 
     const open = async () => {
-        const tab = openSignOnTab('phpMyAdmin', 'Membuka phpMyAdmin…');
+        const tab = openSignOnTab('phpMyAdmin', t('Opening phpMyAdmin…'));
 
         let response: PhpMyAdminTicket | undefined;
 
@@ -576,7 +658,7 @@ function PhpMyAdminButton({
             });
         } catch {
             toast.error(
-                'phpMyAdmin tidak bisa dibuka. Coba lagi sebentar lagi.',
+                t('phpMyAdmin could not be opened. Try again in a moment.'),
             );
         }
 
@@ -597,12 +679,15 @@ function PhpMyAdminButton({
             onClick={open}
             title={
                 hasDatabases
-                    ? `Masuk otomatis ke semua database kamu; berlaku ${sessionMinutes} menit`
-                    : 'Buat database dulu'
+                    ? tc(
+                          'Signs you in to all your databases automatically; valid for :count minute|Signs you in to all your databases automatically; valid for :count minutes',
+                          sessionMinutes,
+                      )
+                    : t('Create a database first')
             }
         >
             {http.processing ? <Spinner /> : <ExternalLink />}
-            Buka phpMyAdmin
+            {t('Open phpMyAdmin')}
         </Button>
     );
 }
@@ -694,7 +779,9 @@ function CreateDatabaseForm({
             {({ processing, errors }) => (
                 <>
                     <div className="grid gap-2">
-                        <Label htmlFor="database-name">Nama database</Label>
+                        <Label htmlFor="database-name">
+                            {t('Database name')}
+                        </Label>
                         <PrefixedNameInput
                             id="database-name"
                             name="name"
@@ -712,7 +799,7 @@ function CreateDatabaseForm({
                                     );
                                 }
                             }}
-                            placeholder="wordpress"
+                            placeholder={t('wordpress')}
                             disabled={disabled}
                             invalid={Boolean(errors.name)}
                         />
@@ -734,7 +821,9 @@ function CreateDatabaseForm({
                             }
                         />
                         <Label htmlFor="create-user">
-                            Buat juga user baru dengan akses ke database ini
+                            {t(
+                                'Also create a new user with access to this database',
+                            )}
                         </Label>
                     </div>
 
@@ -742,7 +831,7 @@ function CreateDatabaseForm({
                         <div className="grid gap-5 sm:grid-cols-2">
                             <div className="grid content-start gap-2">
                                 <Label htmlFor="database-user-name">
-                                    Nama user
+                                    {t('Database username')}
                                 </Label>
                                 <PrefixedNameInput
                                     id="database-user-name"
@@ -754,7 +843,7 @@ function CreateDatabaseForm({
                                         setUserName(value);
                                         setIsUserNameEdited(true);
                                     }}
-                                    placeholder="wordpress"
+                                    placeholder={t('wordpress')}
                                     disabled={disabled}
                                     invalid={Boolean(errors.user_name)}
                                 />
@@ -762,24 +851,23 @@ function CreateDatabaseForm({
                             </div>
                             <div className="grid content-start gap-2">
                                 <Label htmlFor="database-user-password">
-                                    Password
+                                    {t('Database password')}
                                 </Label>
                                 <GeneratedPasswordInput
                                     id="database-user-password"
                                     value={password}
                                     onChange={setPassword}
                                     required
-                                    placeholder="Minimal 12 karakter"
+                                    placeholder={t('At least 12 characters')}
                                     disabled={disabled}
                                     invalid={Boolean(errors.password)}
                                 />
                                 <InputError message={errors.password} />
                             </div>
                             <p className="text-xs text-muted-foreground sm:col-span-2">
-                                Simpan password ini untuk pengaturan aplikasi
-                                kamu (misalnya wp-config.php). Panel tidak bisa
-                                menampilkannya lagi, tapi kamu bisa menggantinya
-                                kapan saja.
+                                {t(
+                                    "Save this password for your app's settings (such as wp-config.php). The panel cannot show it again, but you can change it at any time.",
+                                )}
                             </p>
                         </div>
                     )}
@@ -791,7 +879,7 @@ function CreateDatabaseForm({
                             disabled={processing || disabled}
                         >
                             {processing ? <Spinner /> : <Database />}
-                            Buat database
+                            {t('Create a database')}
                         </Button>
                     </div>
                 </>
@@ -840,19 +928,25 @@ function UserForm({
                     <DialogHeader>
                         <DialogTitle>
                             {user
-                                ? `Ubah user ${user.name}`
-                                : 'Tambah user database'}
+                                ? t('Edit user :name', { name: user.name })
+                                : t('Add a database user')}
                         </DialogTitle>
                         <DialogDescription>
                             {user
-                                ? 'Kosongkan password untuk tetap memakai yang sekarang.'
-                                : 'User hanya bisa terhubung dari server ini (localhost).'}
+                                ? t(
+                                      'Leave the password empty to keep the current one.',
+                                  )
+                                : t(
+                                      'The user can only connect from this server (localhost).',
+                                  )}
                         </DialogDescription>
                     </DialogHeader>
 
                     {!user && (
                         <div className="grid gap-2">
-                            <Label htmlFor="new-user-name">Nama user</Label>
+                            <Label htmlFor="new-user-name">
+                                {t('Database username')}
+                            </Label>
                             <PrefixedNameInput
                                 id="new-user-name"
                                 name="name"
@@ -860,7 +954,7 @@ function UserForm({
                                 maxLength={maxLength}
                                 value={name}
                                 onChange={setName}
-                                placeholder="app"
+                                placeholder={t('app')}
                                 invalid={Boolean(errors.name)}
                             />
                             <InputError message={errors.name} />
@@ -869,7 +963,9 @@ function UserForm({
 
                     <div className="grid gap-2">
                         <Label htmlFor="user-password">
-                            {user ? 'Password baru' : 'Password'}
+                            {user
+                                ? t('New database password')
+                                : t('Database password')}
                         </Label>
                         <GeneratedPasswordInput
                             id="user-password"
@@ -878,8 +974,8 @@ function UserForm({
                             required={!user}
                             placeholder={
                                 user
-                                    ? 'Tetap memakai password sekarang'
-                                    : 'Minimal 12 karakter'
+                                    ? t('Keep the current password')
+                                    : t('At least 12 characters')
                             }
                             invalid={Boolean(errors.password)}
                         />
@@ -888,11 +984,11 @@ function UserForm({
 
                     <fieldset className="grid gap-3">
                         <legend className="mb-2 text-sm font-medium">
-                            Akses ke database
+                            {t('Access to databases')}
                         </legend>
                         {databases.length === 0 ? (
                             <p className="text-sm text-muted-foreground">
-                                Belum ada database.
+                                {t('No databases yet.')}
                             </p>
                         ) : (
                             databases.map((database) => (
@@ -935,12 +1031,12 @@ function UserForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing ? <Spinner /> : <KeyRound />}
-                            {user ? 'Simpan' : 'Tambah user'}
+                            {user ? t('Save') : t('Add user')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -981,7 +1077,7 @@ function ConfirmForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button

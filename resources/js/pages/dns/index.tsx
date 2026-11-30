@@ -13,6 +13,7 @@ import { Panel } from '@/components/panel';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { DomainSwitcher } from '@/components/domain-switcher';
+import { t, tc } from '@/lib/i18n';
 import { index as dnsIndex, reset as resetZone } from '@/routes/dns';
 import { destroy, store, update } from '@/routes/dns/records';
 
@@ -81,7 +82,9 @@ export default function DnsIndex({
 
             <PageHeader
                 title="DNS"
-                description="Record DNS domain kamu di server ini: alamat website, email, dan verifikasi layanan lain."
+                description={t(
+                    'DNS records for your domains on this server: website addresses, email, and verification for other services.',
+                )}
                 actions={
                     zone !== null && (
                         <Button
@@ -89,7 +92,7 @@ export default function DnsIndex({
                             onClick={() => openDialog({ type: 'create' })}
                             disabled={records.length >= max_records}
                         >
-                            <Plus /> Tambah record
+                            <Plus /> {t('Add record')}
                         </Button>
                     )
                 }
@@ -109,22 +112,26 @@ export default function DnsIndex({
             <DnsSyncState sync={sync} />
 
             {zone === null ? (
-                <Panel title="Belum ada zone DNS">
+                <Panel title={t('No DNS zones yet')}>
                     <div className="flex flex-col items-center gap-3 px-6 pt-4 pb-10 text-center">
                         <span className="flex size-14 items-center justify-center rounded-full bg-accent text-accent-foreground">
                             <Network className="size-6" />
                         </span>
                         <p className="max-w-sm text-sm text-muted-foreground">
-                            Zone DNS dibuat otomatis saat kamu menambahkan
-                            domain di halaman Domains.
+                            {t(
+                                'DNS zones are created automatically when you add a domain on the Domain names page.',
+                            )}
                         </p>
                     </div>
                 </Panel>
             ) : (
                 <>
                     <Panel
-                        title="Nameserver"
-                        description={`Record di bawah hanya dipakai kalau nameserver ${zone.name} di registrar domain mengarah ke server ini.`}
+                        title={t('Nameservers')}
+                        description={t(
+                            'The records below are used only if the nameservers of :domain at the domain registrar point to this server.',
+                            { domain: zone.name },
+                        )}
                     >
                         <div className="grid gap-3 text-sm">
                             <ul className="grid gap-1 font-mono font-semibold">
@@ -135,29 +142,33 @@ export default function DnsIndex({
                                 ))}
                             </ul>
                             <p className="text-muted-foreground">
-                                Kalau domain memakai DNS lain, misalnya
-                                Cloudflare, atur record-nya di sana; record di
-                                sini tidak dipakai.
+                                {t(
+                                    'If the domain uses another DNS service, such as Cloudflare, set its records there; the records here are not used.',
+                                )}
                             </p>
                         </div>
                     </Panel>
 
                     <Panel
-                        title={`Record ${zone.name}`}
-                        description={`${records.length} dari ${max_records} record`}
+                        title={t('Records for :zone', { zone: zone.name })}
+                        description={tc(
+                            ':used of :count record|:used of :count records',
+                            max_records,
+                            { used: records.length },
+                        )}
                         action={
                             <Button
                                 variant="outline"
                                 onClick={() => openDialog({ type: 'reset' })}
                             >
-                                <RotateCcw /> Reset
+                                <RotateCcw /> {t('Reset')}
                             </Button>
                         }
                         flush
                     >
                         {records.length === 0 ? (
                             <p className="px-6 pt-2 pb-8 text-sm text-muted-foreground">
-                                Zone ini belum punya record.
+                                {t('This zone has no records yet.')}
                             </p>
                         ) : (
                             <DnsRecordsTable
@@ -192,20 +203,21 @@ export default function DnsIndex({
                                 }
                                 title={
                                     action.type === 'edit'
-                                        ? 'Ubah record'
-                                        : 'Tambah record'
+                                        ? t('Edit record')
+                                        : t('Add record')
                                 }
-                                description={
-                                    <>
-                                        Di zone{' '}
+                                description={t('In the :zone zone.', {
+                                    zone: (
                                         <span className="font-mono">
                                             {zone.name}
                                         </span>
-                                        .
-                                    </>
-                                }
+                                    ),
+                                })}
                                 suffix={`.${zone.name}`}
-                                nameHelp={`Kosongkan atau isi @ untuk ${zone.name} sendiri.`}
+                                nameHelp={t(
+                                    'Leave it empty or enter @ for :zone itself.',
+                                    { zone: zone.name },
+                                )}
                                 types={types}
                                 record={
                                     action.type === 'edit'
@@ -219,9 +231,15 @@ export default function DnsIndex({
                             <DnsConfirmForm
                                 key={`delete-${action.record.id}`}
                                 form={destroy.form(action.record.id)}
-                                title={`Hapus record ${action.record.type} ${action.record.name}?`}
-                                description={`Record ini hilang dari zone ${zone.name}.`}
-                                confirm="Hapus record"
+                                title={t('Delete :type record :name?', {
+                                    type: action.record.type,
+                                    name: action.record.name,
+                                })}
+                                description={t(
+                                    'This record will be removed from the :zone zone.',
+                                    { zone: zone.name },
+                                )}
+                                confirm={t('Delete record')}
                                 onSuccess={closeDialog}
                             />
                         )}
@@ -229,9 +247,13 @@ export default function DnsIndex({
                             <DnsConfirmForm
                                 key="reset"
                                 form={resetZone.form(zone.id)}
-                                title={`Reset zone ${zone.name}?`}
-                                description="Semua record diganti dengan record bawaan dan record subdomain. Record yang kamu tambahkan sendiri hilang."
-                                confirm="Reset zone"
+                                title={t('Reset the :zone zone?', {
+                                    zone: zone.name,
+                                })}
+                                description={t(
+                                    'All records will be replaced with the default records and the subdomain records. Records you added yourself will be removed.',
+                                )}
+                                confirm={t('Reset zone')}
                                 onSuccess={closeDialog}
                             />
                         )}

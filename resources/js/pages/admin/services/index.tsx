@@ -24,6 +24,8 @@ import {
 } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { formatBytes, formatDateTime, formatRelative } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tk } from '@/lib/i18n';
 import { act, rebuild } from '@/routes/admin/services';
 import {
     rewrite as driftRewrite,
@@ -81,32 +83,40 @@ type Props = {
 
 type Pending = { service: ServiceStatus; action: ServiceAction };
 
-const actionLabels: Record<ServiceAction, string> = {
-    start: 'Start',
-    stop: 'Stop',
-    restart: 'Restart',
-    reload: 'Reload',
+const actionLabels: Record<ServiceAction, TranslationKey> = {
+    start: tk('Start'),
+    stop: tk('Stop'),
+    restart: tk('Restart'),
+    reload: tk('Reload config'),
 };
 
-const outcomeLabels: Record<WatchdogEvent['outcome'], string> = {
-    restarted: 'Dinyalakan lagi',
-    restart_failed: 'Gagal dinyalakan',
-    gave_up: 'Dibiarkan',
+/** What a confirmation asks before an action runs. */
+const actionQuestions: Record<ServiceAction, TranslationKey> = {
+    start: tk('Start :service?'),
+    stop: tk('Stop :service?'),
+    restart: tk('Restart :service?'),
+    reload: tk('Reload :service?'),
+};
+
+const outcomeLabels: Record<WatchdogEvent['outcome'], TranslationKey> = {
+    restarted: tk('Restarted'),
+    restart_failed: tk('Restart failed'),
+    gave_up: tk('Given up'),
 };
 
 function serviceBadge(service: ServiceStatus) {
     switch (service.active) {
         case 'active':
         case 'reloading':
-            return <StatusBadge status="active" label="Berjalan" />;
+            return <StatusBadge status="active" label={t('Running')} />;
         case 'activating':
-            return <StatusBadge status="running" label="Menyala…" />;
+            return <StatusBadge status="running" label={t('Starting…')} />;
         case 'deactivating':
-            return <StatusBadge status="removing" label="Berhenti…" />;
+            return <StatusBadge status="removing" label={t('Stopping…')} />;
         case 'failed':
-            return <StatusBadge status="failed" label="Gagal" />;
+            return <StatusBadge status="failed" label={t('Failed')} />;
         default:
-            return <StatusBadge status="cancelled" label="Berhenti" />;
+            return <StatusBadge status="cancelled" label={t('Stopped')} />;
     }
 }
 
@@ -114,13 +124,25 @@ function serviceBadge(service: ServiceStatus) {
 function consequence({ service, action }: Pending): string {
     switch (action) {
         case 'stop':
-            return `${service.label} berhenti dan tidak menyala lagi saat server di-boot ulang, sampai di-Start dari sini. Watchdog juga tidak akan menyalakannya.`;
+            return t(
+                ":service stops and won't start when the server reboots, until it is started again from here. The watchdog won't start it either.",
+                { service: service.label },
+            );
         case 'restart':
-            return `${service.label} berhenti sebentar lalu menyala lagi. Koneksi yang sedang berjalan bisa terputus.`;
+            return t(
+                ':service stops for a moment and then starts again. Connections in progress may be dropped.',
+                { service: service.label },
+            );
         case 'reload':
-            return `${service.label} memuat ulang konfigurasinya tanpa memutus koneksi.`;
+            return t(
+                ':service reloads its configuration without dropping connections.',
+                { service: service.label },
+            );
         default:
-            return `${service.label} dinyalakan dan menyala otomatis lagi saat boot.`;
+            return t(
+                ':service is started, and starts automatically again at boot.',
+                { service: service.label },
+            );
     }
 }
 
@@ -179,18 +201,20 @@ export default function ServicesIndex({ report, error, drift }: Props) {
 
     return (
         <>
-            <Head title="Services" />
+            <Head title={t('Services')} />
 
             <PageHeader
-                title="Services"
-                description="Service sistem yang dipakai server ini. Watchdog agent menyalakan lagi otomatis service yang mati, tiap menit."
+                title={t('Services')}
+                description={t(
+                    "The system services this server uses. Every minute, the agent's watchdog automatically restarts any service that is down.",
+                )}
                 actions={
                     <Button
                         variant="secondary"
                         onClick={() => setConfirmingRebuild(true)}
                     >
                         <FileCog />
-                        Tulis ulang konfigurasi
+                        {t('Rewrite configuration')}
                     </Button>
                 }
             />
@@ -204,30 +228,30 @@ export default function ServicesIndex({ report, error, drift }: Props) {
 
             {report !== null && (
                 <>
-                    <Panel title="Service sistem" flush>
+                    <Panel title={t('System services')} flush>
                         <div className="overflow-x-auto">
                             <table className={tableStyles.table}>
                                 <thead className={tableStyles.head}>
                                     <tr>
                                         <th className={tableStyles.th}>
-                                            Service
+                                            {t('Service')}
                                         </th>
                                         <th className={tableStyles.th}>
-                                            Status
+                                            {t('Status')}
                                         </th>
                                         <th
                                             className={`${tableStyles.th} hidden md:table-cell`}
                                         >
-                                            Sejak
+                                            {t('Since')}
                                         </th>
                                         <th
                                             className={`${tableStyles.th} hidden text-right sm:table-cell`}
                                         >
-                                            Memori
+                                            {t('Memory')}
                                         </th>
                                         <th className={tableStyles.th}>
                                             <span className="sr-only">
-                                                Aksi
+                                                {t('Actions')}
                                             </span>
                                         </th>
                                     </tr>
@@ -249,38 +273,47 @@ export default function ServicesIndex({ report, error, drift }: Props) {
 
                     <div className="grid gap-6 lg:grid-cols-2">
                         <Panel
-                            title="PHP website"
-                            description="Satu pool PHP-FPM per akun dan versi PHP."
+                            title={t('PHP websites')}
+                            description={t(
+                                'One PHP-FPM pool per account and PHP version.',
+                            )}
                         >
                             <p className="text-3xl font-extrabold tabular-nums">
                                 {report.pools.running}
                                 <span className="text-base font-semibold text-muted-foreground">
                                     {' '}
-                                    dari {report.pools.total} berjalan
+                                    {t('of :total running', {
+                                        total: report.pools.total,
+                                    })}
                                 </span>
                             </p>
                             {report.pools.failed.length > 0 && (
                                 <p className="mt-3 text-sm text-destructive-foreground">
-                                    Gagal:{' '}
-                                    <span className="font-mono text-xs">
-                                        {report.pools.failed.join(', ')}
-                                    </span>
+                                    {t('Failed: :pools', {
+                                        pools: (
+                                            <span className="font-mono text-xs">
+                                                {report.pools.failed.join(', ')}
+                                            </span>
+                                        ),
+                                    })}
                                 </p>
                             )}
                             <p className="mt-3 text-sm text-muted-foreground">
-                                Pool akun yang di-suspend memang berhenti.
-                                Watchdog menyalakan lagi pool lain yang mati.
+                                {t(
+                                    'Pools of suspended accounts are stopped on purpose. The watchdog starts again any other pool that stops.',
+                                )}
                             </p>
                         </Panel>
 
                         <Panel
-                            title="Watchdog"
-                            description="Kejadian terbaru sejak agent terakhir menyala."
+                            title={t('Watchdog')}
+                            description={t(
+                                'Recent events since the agent last started.',
+                            )}
                         >
                             {report.events.length === 0 ? (
                                 <p className="text-sm text-muted-foreground">
-                                    Belum ada service yang perlu dinyalakan
-                                    lagi.
+                                    {t('No service has needed restarting yet.')}
                                 </p>
                             ) : (
                                 <ul className="divide-y text-sm">
@@ -296,9 +329,11 @@ export default function ServicesIndex({ report, error, drift }: Props) {
                                                         ? 'active'
                                                         : 'failed'
                                                 }
-                                                label={
-                                                    outcomeLabels[event.outcome]
-                                                }
+                                                label={t(
+                                                    outcomeLabels[
+                                                        event.outcome
+                                                    ],
+                                                )}
                                             />
                                             <span className="font-semibold">
                                                 {event.label}
@@ -341,8 +376,9 @@ export default function ServicesIndex({ report, error, drift }: Props) {
                         <>
                             <DialogHeader>
                                 <DialogTitle>
-                                    {actionLabels[pending.action]}{' '}
-                                    {pending.service.label}?
+                                    {t(actionQuestions[pending.action], {
+                                        service: pending.service.label,
+                                    })}
                                 </DialogTitle>
                                 <DialogDescription>
                                     {consequence(pending)}
@@ -358,7 +394,7 @@ export default function ServicesIndex({ report, error, drift }: Props) {
                             <DialogFooter className="gap-2">
                                 <DialogClose asChild>
                                     <Button type="button" variant="secondary">
-                                        Batal
+                                        {t('Cancel')}
                                     </Button>
                                 </DialogClose>
                                 <Button
@@ -371,7 +407,7 @@ export default function ServicesIndex({ report, error, drift }: Props) {
                                     onClick={run}
                                 >
                                     {processing && <Spinner />}
-                                    {actionLabels[pending.action]}
+                                    {t(actionLabels[pending.action])}
                                 </Button>
                             </DialogFooter>
                         </>
@@ -386,25 +422,23 @@ export default function ServicesIndex({ report, error, drift }: Props) {
                 <DialogContent className="rounded-2xl">
                     <DialogHeader>
                         <DialogTitle>
-                            Tulis ulang konfigurasi server?
+                            {t('Rewrite the server configuration?')}
                         </DialogTitle>
                         <DialogDescription>
-                            Konfigurasi Nginx, Apache dan PHP setiap website,
-                            kuota disk, crontab dan folder FTP setiap akun
-                            ditulis ulang dari database panel. Pakai ini kalau
-                            ada file konfigurasi yang terhapus atau diubah
-                            manual. Website tetap jalan selama prosesnya.
+                            {t(
+                                "The Nginx, Apache and PHP configuration of every website, and the disk quota, crontab and FTP folders of every account, are rewritten from the panel's database. Use this when a configuration file was deleted or changed by hand. Websites keep running throughout.",
+                            )}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button disabled={rebuilding} onClick={runRebuild}>
                             {rebuilding && <Spinner />}
-                            Tulis ulang
+                            {t('Rewrite')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -429,7 +463,7 @@ function ServiceRow({
                 <div className="font-semibold">{service.label}</div>
                 <div className="font-mono text-xs text-muted-foreground">
                     {service.unit}
-                    {!service.enabled && ' · tidak menyala saat boot'}
+                    {!service.enabled && ` · ${t("doesn't start at boot")}`}
                 </div>
             </td>
             <td className={tableStyles.td}>{serviceBadge(service)}</td>
@@ -446,7 +480,7 @@ function ServiceRow({
             <td className="px-4 py-2">
                 {!service.can_control ? (
                     <span className="block text-right text-xs text-muted-foreground">
-                        hanya status
+                        {t('status only')}
                     </span>
                 ) : (
                     <div className="flex justify-end gap-1">
@@ -455,25 +489,25 @@ function ServiceRow({
                                 <Button
                                     size="sm"
                                     variant="ghost"
-                                    title="Reload"
-                                    aria-label="Reload"
+                                    title={t('Reload config')}
+                                    aria-label={t('Reload config')}
                                     onClick={() => onAction('reload')}
                                 >
                                     <RefreshCw />
                                     <span className="hidden xl:inline">
-                                        Reload
+                                        {t('Reload config')}
                                     </span>
                                 </Button>
                                 <Button
                                     size="sm"
                                     variant="ghost"
-                                    title="Restart"
-                                    aria-label="Restart"
+                                    title={t('Restart')}
+                                    aria-label={t('Restart')}
                                     onClick={() => onAction('restart')}
                                 >
                                     <RotateCw />
                                     <span className="hidden xl:inline">
-                                        Restart
+                                        {t('Restart')}
                                     </span>
                                 </Button>
                                 {service.can_stop && (
@@ -481,13 +515,13 @@ function ServiceRow({
                                         size="sm"
                                         variant="ghost"
                                         className="text-destructive-foreground"
-                                        title="Stop"
-                                        aria-label="Stop"
+                                        title={t('Stop')}
+                                        aria-label={t('Stop')}
                                         onClick={() => onAction('stop')}
                                     >
                                         <Square />
                                         <span className="hidden xl:inline">
-                                            Stop
+                                            {t('Stop')}
                                         </span>
                                     </Button>
                                 )}
@@ -495,12 +529,14 @@ function ServiceRow({
                         ) : (
                             <Button
                                 size="sm"
-                                title="Start"
-                                aria-label="Start"
+                                title={t('Start')}
+                                aria-label={t('Start')}
                                 onClick={() => onAction('start')}
                             >
                                 <Play />
-                                <span className="hidden xl:inline">Start</span>
+                                <span className="hidden xl:inline">
+                                    {t('Start')}
+                                </span>
                             </Button>
                         )}
                     </div>
@@ -513,35 +549,35 @@ function ServiceRow({
 function kindLabel(kind: string): string {
     switch (kind) {
         case 'nginx-vhost':
-            return 'Vhost Nginx';
+            return t('Nginx vhost');
         case 'apache-vhost':
-            return 'Vhost Apache';
+            return t('Apache vhost');
         case 'php-pool':
-            return 'Pool PHP-FPM';
+            return t('PHP-FPM pool');
         case 'php-pool-master':
-            return 'Pool PHP-FPM (master)';
+            return t('PHP-FPM pool (master)');
         case 'php-guard':
             return 'php-guard';
         case 'htpasswd':
-            return 'Folder berpassword (htpasswd)';
+            return t('Password-protected folder (htpasswd)');
         case 'suspended-page':
-            return 'Halaman suspend';
+            return t('Suspension page');
         case 'cgroup-slice':
-            return 'Batas resource (slice)';
+            return t('Resource limits (slice)');
         case 'cgroup-dropin':
-            return 'Batas resource (sesi)';
+            return t('Resource limits (session)');
         case 'login-site':
-            return 'Domain login reseller';
+            return t('Reseller login domain');
         case 'redis-conf':
-            return 'Config Redis';
+            return t('Redis config');
         case 'node-env':
-            return 'Node.js (environment)';
+            return t('Node.js (environment)');
         case 'node-unit':
-            return 'Node.js (service)';
+            return t('Node.js (service)');
         case 'dns-zone':
-            return 'Zone DNS';
+            return t('DNS zone');
         case 'mail-sieve':
-            return 'Filter email (Sieve)';
+            return t('Email filters (Sieve)');
         case 'waf-engine':
             return 'ModSecurity (WAF)';
         default:
@@ -573,8 +609,10 @@ function DriftPanel({ drift }: { drift: Drift }) {
 
     return (
         <Panel
-            title="Config drift"
-            description="Konfigurasi yang dikelola RAYXO tapi berbeda dari yang seharusnya di server (diedit tangan, rusak, atau belum ter-apply ulang)."
+            title={t('Config drift')}
+            description={t(
+                'Configuration managed by RAYXO that differs on the server from what it should be (edited by hand, damaged, or not re-applied yet).',
+            )}
             action={
                 <Button
                     variant="outline"
@@ -583,19 +621,21 @@ function DriftPanel({ drift }: { drift: Drift }) {
                     disabled={scanning}
                 >
                     {scanning ? <Spinner /> : <RefreshCw />}
-                    Scan sekarang
+                    {t('Scan now')}
                 </Button>
             }
         >
             <p className="mb-4 text-xs text-muted-foreground">
                 {drift.last_scan
-                    ? `Scan terakhir ${formatRelative(drift.last_scan)}.`
-                    : 'Belum pernah di-scan.'}
+                    ? t('Last scan :time.', {
+                          time: formatRelative(drift.last_scan),
+                      })
+                    : t('Not scanned yet.')}
             </p>
 
             {drift.items.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                    Tidak ada drift terdeteksi.
+                    {t('No drift detected.')}
                 </p>
             ) : (
                 <ul className="space-y-3">
@@ -608,8 +648,8 @@ function DriftPanel({ drift }: { drift: Drift }) {
                                             status="failed"
                                             label={
                                                 item.missing
-                                                    ? 'Hilang'
-                                                    : 'Berbeda'
+                                                    ? t('Missing')
+                                                    : t('Differs')
                                             }
                                         />
                                         <span className="text-sm font-medium">
@@ -636,13 +676,13 @@ function DriftPanel({ drift }: { drift: Drift }) {
                                     ) : (
                                         <FileCog />
                                     )}
-                                    Tulis ulang
+                                    {t('Rewrite')}
                                 </Button>
                             </div>
                             {item.diff && (
                                 <details className="mt-2 text-sm">
                                     <summary className="cursor-pointer text-muted-foreground">
-                                        Lihat perbedaan
+                                        {t('Show the differences')}
                                     </summary>
                                     <pre className="mt-2 max-h-72 overflow-auto rounded-xl bg-muted p-3 text-xs leading-relaxed whitespace-pre-wrap">
                                         {item.diff}

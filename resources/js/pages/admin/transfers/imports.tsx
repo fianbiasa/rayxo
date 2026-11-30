@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { formatBytes, formatDateTime } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tk } from '@/lib/i18n';
 import { index as transfersIndex } from '@/routes/admin/transfers';
 import { store } from '@/routes/admin/transfers/imports';
 
@@ -46,14 +48,17 @@ type Props = {
     folder: string;
 };
 
-const statusLabels: Record<string, string> = {
-    queued: 'Antre',
-    reading: 'Membaca backup',
-    converting: 'Diubah ke format RAYXO',
-    restoring: 'Isinya dipulihkan',
-    completed: 'Selesai',
-    failed: 'Gagal',
+const statusLabels: Record<string, TranslationKey> = {
+    queued: tk('Queued'),
+    reading: tk('Reading the backup'),
+    converting: tk('Converting to the RAYXO format'),
+    restoring: tk('Restoring the contents'),
+    completed: tk('Completed'),
+    failed: tk('Failed'),
 };
+
+/** The command that makes a full backup of a cPanel account, run as root. */
+const cpanelBackupCommand = '/scripts/pkgacct username';
 
 export default function AccountImports({
     imports,
@@ -105,72 +110,99 @@ export default function AccountImports({
         );
     };
 
+    const copyCommand = `scp backup-file root@this-server:${folder}/`;
+
     return (
         <>
-            <Head title="Impor akun" />
+            <Head title={t('Import accounts')} />
 
             <PageHeader
-                title="Impor akun"
-                description="Buat akun hosting di server ini dari backup akun cPanel atau DirectAdmin."
+                title={t('Import accounts')}
+                description={t(
+                    'Create hosting accounts on this server from cPanel or DirectAdmin account backups.',
+                )}
                 actions={
                     <Button variant="outline" asChild>
                         <Link href={transfersIndex()}>
                             <ArrowLeftRight />
-                            Dari server RAYXO
+                            {t('From a RAYXO server')}
                         </Link>
                     </Button>
                 }
             />
 
             <Panel
-                title="1. Siapkan backupnya"
-                description="Backup lengkap akun berisi file situs, database, email, dan pengaturannya. Server asal tidak diubah."
+                title={t('1. Prepare the backup')}
+                description={t(
+                    'A full account backup holds its website files, databases, email and settings. The source server is not changed.',
+                )}
             >
                 <ol className="grid list-decimal gap-3 pl-5 text-sm">
                     <li>
-                        <strong>cPanel:</strong> sebagai root (WHM),{' '}
-                        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
-                            /scripts/pkgacct username
-                        </code>{' '}
-                        menghasilkan{' '}
-                        <code className="font-mono text-xs">
-                            /home/cpmove-username.tar.gz
-                        </code>
-                        . Tanpa akses root, pemilik akun bisa membuatnya di
-                        cPanel: Backup, lalu Download a Full Account Backup.
+                        <strong>cPanel:</strong>{' '}
+                        {t(
+                            'as root (WHM), :command creates :file. Without root access, the account owner can create it in cPanel: Backup, then Download a Full Account Backup.',
+                            {
+                                command: (
+                                    <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
+                                        {cpanelBackupCommand}
+                                    </code>
+                                ),
+                                file: (
+                                    <code className="font-mono text-xs">
+                                        /home/cpmove-username.tar.gz
+                                    </code>
+                                ),
+                            },
+                        )}
                         <br />
-                        <strong>DirectAdmin:</strong> di Admin Backup/Transfer,
-                        buat backup akun yang dipilih ke folder lokal; hasilnya{' '}
-                        <code className="font-mono text-xs">
-                            /home/admin/admin_backups/user.admin.username.tar.zst
-                        </code>
-                        . Pemilik akun juga bisa membuatnya sendiri di
-                        DirectAdmin: Create/Restore Backups.
+                        <strong>DirectAdmin:</strong>{' '}
+                        {t(
+                            'in Admin Backup/Transfer, back up the chosen accounts to a local folder; the result is :file. The account owner can also create it themselves in DirectAdmin: Create/Restore Backups.',
+                            {
+                                file: (
+                                    <code className="font-mono text-xs">
+                                        /home/admin/admin_backups/user.admin.username.tar.zst
+                                    </code>
+                                ),
+                            },
+                        )}
                     </li>
                     <li>
-                        Salin file itu ke server ini, ke folder{' '}
-                        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
-                            {folder}
-                        </code>
-                        , misalnya dengan{' '}
-                        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs break-all">
-                            scp file-backup root@server-ini:{folder}/
-                        </code>
-                        . Selama impor, disk server ini perlu ruang sekitar tiga
-                        kali ukuran file itu.
+                        {t(
+                            "Copy the file to this server, into the :folder folder, for example with :command. During the import, this server's disk needs free space of about three times the file's size.",
+                            {
+                                folder: (
+                                    <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
+                                        {folder}
+                                    </code>
+                                ),
+                                command: (
+                                    <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs break-all">
+                                        {copyCommand}
+                                    </code>
+                                ),
+                            },
+                        )}
                     </li>
-                    <li>Pilih filenya di bawah, lalu mulai impor.</li>
+                    <li>
+                        {t('Choose the file below, then start the import.')}
+                    </li>
                 </ol>
             </Panel>
 
             <Panel
-                title="2. Impor akun"
-                description="Ikut pindah: domain dan domain tambahan (addon), subdomain, parked domain atau pointer, file situs, database beserta pengguna dan password-nya, akun email beserta password dan isinya, forwarder, dan cron job. Tidak ikut: password login panel asal (diganti password di bawah), SSL (dibuat lagi), record DNS buatan sendiri, akun FTP, dan SSH key."
+                title={t('2. Import the account')}
+                description={t(
+                    'Included: the domain and addon domains, subdomains, parked domains or pointers, website files, databases with their users and passwords, email accounts with their passwords and contents, forwarders and cron jobs. Not included: the login password of the source panel (replaced by the password below), SSL (issued again), custom DNS records, FTP accounts and SSH keys.',
+                )}
             >
                 <div className="grid gap-4 sm:max-w-xl">
                     <div className="grid gap-2">
                         <div className="flex items-center justify-between gap-2">
-                            <Label htmlFor="import-file">File backup</Label>
+                            <Label htmlFor="import-file">
+                                {t('Backup file')}
+                            </Label>
                             <Button
                                 variant="ghost"
                                 size="sm"
@@ -178,13 +210,15 @@ export default function AccountImports({
                                 disabled={refreshing}
                             >
                                 {refreshing ? <Spinner /> : <RefreshCw />}
-                                Muat ulang
+                                {t('Reload')}
                             </Button>
                         </div>
                         {files.items.length === 0 ? (
                             <p className="rounded-xl border border-dashed px-4 py-3 text-sm text-muted-foreground">
                                 {files.error ??
-                                    `Belum ada file baru di ${folder}.`}
+                                    t('No new files in :folder yet.', {
+                                        folder,
+                                    })}
                             </p>
                         ) : (
                             <Select
@@ -194,7 +228,9 @@ export default function AccountImports({
                                 }
                             >
                                 <SelectTrigger id="import-file">
-                                    <SelectValue placeholder="Pilih file" />
+                                    <SelectValue
+                                        placeholder={t('Choose a file')}
+                                    />
                                 </SelectTrigger>
                                 <SelectContent className="rounded-xl">
                                     {files.items.map((file) => (
@@ -213,7 +249,7 @@ export default function AccountImports({
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="import-username">Username</Label>
+                        <Label htmlFor="import-username">{t('Username')}</Label>
                         <Input
                             id="import-username"
                             value={form.username}
@@ -223,19 +259,21 @@ export default function AccountImports({
                                     username: event.target.value,
                                 })
                             }
-                            placeholder="Kosongkan untuk memakai username di panel asal"
+                            placeholder={t(
+                                'Leave it empty to use the username from the source panel',
+                            )}
                             autoComplete="off"
                         />
                         <p className="text-xs text-muted-foreground">
-                            Nama database dan penggunanya mengikuti username
-                            ini. Kalau berbeda dari panel asal, pengaturan situs
-                            yang menyebut nama database lama perlu disesuaikan.
+                            {t(
+                                'The names of the databases and their users follow this username. If it differs from the source panel, website settings that mention the old database names need updating.',
+                            )}
                         </p>
                         <InputError message={errors.username} />
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="import-email">Email</Label>
+                        <Label htmlFor="import-email">{t('Email')}</Label>
                         <Input
                             id="import-email"
                             type="email"
@@ -243,13 +281,17 @@ export default function AccountImports({
                             onChange={(event) =>
                                 setForm({ ...form, email: event.target.value })
                             }
-                            placeholder="Kosongkan untuk memakai email kontak di panel asal"
+                            placeholder={t(
+                                'Leave it empty to use the contact email from the source panel',
+                            )}
                         />
                         <InputError message={errors.email} />
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="import-password">Password panel</Label>
+                        <Label htmlFor="import-password">
+                            {t('Panel password')}
+                        </Label>
                         <GeneratedPasswordInput
                             id="import-password"
                             value={form.password}
@@ -257,14 +299,16 @@ export default function AccountImports({
                                 setForm({ ...form, password })
                             }
                             required
-                            placeholder="Password baru untuk login ke panel"
+                            placeholder={t(
+                                'A new password to sign in to the panel',
+                            )}
                             invalid={!!errors.password}
                         />
                         <InputError message={errors.password} />
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="import-package">Paket</Label>
+                        <Label htmlFor="import-package">{t('Package')}</Label>
                         <Select
                             value={form.package}
                             onValueChange={(value) =>
@@ -276,7 +320,7 @@ export default function AccountImports({
                             </SelectTrigger>
                             <SelectContent className="rounded-xl">
                                 <SelectItem value="none">
-                                    Tanpa paket
+                                    {t('No package')}
                                 </SelectItem>
                                 {packages.map((item) => (
                                     <SelectItem
@@ -289,8 +333,9 @@ export default function AccountImports({
                             </SelectContent>
                         </Select>
                         <p className="text-xs text-muted-foreground">
-                            Pastikan paketnya cukup untuk jumlah domain,
-                            database, dan akun email di panel asal.
+                            {t(
+                                'Make sure the package covers the number of domains, databases and email accounts on the source panel.',
+                            )}
                         </p>
                         <InputError message={errors.package_id} />
                     </div>
@@ -305,7 +350,7 @@ export default function AccountImports({
                             }
                         >
                             {processing ? <Spinner /> : <Upload />}
-                            Impor
+                            {t('Start import')}
                         </Button>
                     </div>
                 </div>
@@ -313,23 +358,33 @@ export default function AccountImports({
 
             <Panel
                 flush
-                title="Riwayat impor"
-                description="Setelah akun dibuat di sini, domain, database, email, dan file-nya kembali di latar belakang; perkembangannya ada di menu Backup bagian Akun yang dibuat lagi dari backup. Setelah selesai, arahkan DNS domain-domainnya ke server ini."
+                title={t('Import history')}
+                description={`${t(
+                    'Once the account is created here, its domains, databases, email and files are restored in the background; follow the progress in the Backups menu, under Accounts recreated from backups.',
+                )} ${t('Once it is done, point the DNS of its domains to this server.')}`}
             >
                 {imports.length === 0 ? (
                     <div className="flex flex-col items-center gap-2 px-6 pt-4 pb-10 text-center text-sm text-muted-foreground">
                         <FileArchive className="size-8" />
-                        Belum ada akun yang diimpor.
+                        {t('No accounts imported yet.')}
                     </div>
                 ) : (
                     <div className="overflow-x-auto">
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Akun</th>
-                                    <th className={tableStyles.th}>File</th>
-                                    <th className={tableStyles.th}>Mulai</th>
-                                    <th className={tableStyles.th}>Status</th>
+                                    <th className={tableStyles.th}>
+                                        {t('Account')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('File')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Started')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Status')}
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y">
@@ -366,7 +421,15 @@ export default function AccountImports({
                                             <StatusBadge
                                                 status={item.status}
                                                 label={
-                                                    statusLabels[item.status]
+                                                    statusLabels[
+                                                        item.status
+                                                    ] === undefined
+                                                        ? undefined
+                                                        : t(
+                                                              statusLabels[
+                                                                  item.status
+                                                              ],
+                                                          )
                                                 }
                                             />
                                             {item.error && (
@@ -377,8 +440,10 @@ export default function AccountImports({
                                             {item.notes.length > 0 && (
                                                 <details className="mt-1 max-w-md text-xs text-muted-foreground">
                                                     <summary className="cursor-pointer">
-                                                        Catatan (
-                                                        {item.notes.length})
+                                                        {t('Notes (:count)', {
+                                                            count: item.notes
+                                                                .length,
+                                                        })}
                                                     </summary>
                                                     <ul className="mt-1 grid list-disc gap-1 pl-4">
                                                         {item.notes.map(

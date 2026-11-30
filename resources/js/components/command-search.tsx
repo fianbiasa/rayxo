@@ -8,6 +8,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { useNavigation } from '@/hooks/use-navigation';
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { NavItem } from '@/types';
 
@@ -72,7 +73,7 @@ export function CommandSearch() {
             >
                 <Search className="size-[18px]" />
                 <span className="flex-1 truncate">
-                    Cari halaman atau menu...
+                    {t('Search for a page or menu...')}
                 </span>
                 <kbd className="hidden rounded-md border bg-muted px-1.5 py-0.5 text-[11px] font-medium sm:inline">
                     ⌘ K
@@ -81,9 +82,9 @@ export function CommandSearch() {
 
             <Dialog open={open} onOpenChange={onOpenChange}>
                 <DialogContent className="gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-lg">
-                    <DialogTitle className="sr-only">Cari</DialogTitle>
+                    <DialogTitle className="sr-only">{t('Search')}</DialogTitle>
                     <DialogDescription className="sr-only">
-                        Ketik nama halaman, lalu tekan Enter.
+                        {t('Type the name of a page, then press Enter.')}
                     </DialogDescription>
                     <div className="flex items-center gap-3 border-b px-4">
                         <Search className="size-[18px] text-muted-foreground" />
@@ -110,14 +111,14 @@ export function CommandSearch() {
                                     go(results[selected]);
                                 }
                             }}
-                            placeholder="Cari halaman atau menu..."
+                            placeholder={t('Search for a page or menu...')}
                             className="h-14 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
                         />
                     </div>
                     <ul className="max-h-80 overflow-y-auto p-2">
                         {results.length === 0 && (
                             <li className="px-3 py-6 text-center text-sm text-muted-foreground">
-                                Tidak ada yang cocok dengan "{query}".
+                                {t('Nothing matches ":query".', { query })}
                             </li>
                         )}
                         {results.map((item, index) => (

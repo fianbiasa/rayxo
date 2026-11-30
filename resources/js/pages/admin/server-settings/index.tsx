@@ -3,6 +3,7 @@ import {
     ArrowUpCircle,
     CheckCircle2,
     Clock,
+    Languages,
     Mail,
     MailCheck,
     Network,
@@ -45,7 +46,9 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import { useLanguage } from '@/hooks/use-language';
 import { formatDateTime, formatRelative } from '@/lib/format';
+import { t, tk } from '@/lib/i18n';
 import {
     bandwidth as updateBandwidth,
     customSmtp as updateCustomSmtp,
@@ -53,6 +56,7 @@ import {
     hostname as updateHostname,
     hostnameCertificate,
     ioncube as updateIonCube,
+    locale as updateLocale,
     mailLimits as updateMailLimits,
     nameservers as updateNameservers,
     phpUploads,
@@ -154,6 +158,7 @@ type Props = {
     update: UpdateInfo;
     telegram_bot: string | null;
     security_policy: SecurityPolicy;
+    default_locale: string;
 };
 
 type Waf = { mode: 'off' | 'detection' | 'on' };
@@ -206,6 +211,7 @@ export default function ServerSettings({
     update,
     telegram_bot,
     security_policy,
+    default_locale,
 }: Props) {
     const { start, stop } = usePoll(
         5_000,
@@ -230,11 +236,13 @@ export default function ServerSettings({
 
     return (
         <>
-            <Head title="Pengaturan Server" />
+            <Head title={t('Server Settings')} />
 
             <PageHeader
-                title="Pengaturan Server"
-                description="Hostname dan SSL panel, zona waktu server, ukuran upload yang boleh dipakai website, batas kirim email, dan nameserver DNS."
+                title={t('Server Settings')}
+                description={t(
+                    "The panel's hostname and SSL, the server timezone, the upload size websites may use, email send limits, and DNS nameservers.",
+                )}
             />
 
             {error !== null && (
@@ -283,6 +291,8 @@ export default function ServerSettings({
                 <UploadPanel uploads={php_uploads} />
             </div>
 
+            <LanguagePanel current={default_locale} />
+
             <MailLimitPanel limits={mail_limits} />
 
             <SecurityPolicyPanel policy={security_policy} />
@@ -293,14 +303,16 @@ export default function ServerSettings({
 
             <IonCubePanel ioncube={ioncube} />
             <Panel
-                title="Antivirus (ClamAV)"
-                description="Status, mode pindai, pindai sesuai permintaan, dan karantina file terinfeksi kini punya halaman sendiri."
+                title={t('Antivirus (ClamAV)')}
+                description={t(
+                    'Status, scan modes, on-demand scans and the quarantine of infected files now have their own page.',
+                )}
             >
                 <Button
                     variant="outline"
                     onClick={() => router.visit(antivirusIndex().url)}
                 >
-                    Buka halaman Antivirus
+                    {t('Open the Antivirus page')}
                 </Button>
             </Panel>
             <WafPanel waf={waf} />
@@ -362,8 +374,10 @@ function HostnamePanel({
 
     return (
         <Panel
-            title="Hostname & SSL"
-            description="Sertifikat ini dipakai panel, phpMyAdmin dan FTP. Let's Encrypt memperpanjangnya otomatis."
+            title={t('Hostname & SSL')}
+            description={t(
+                "This certificate is used by the panel, phpMyAdmin and FTP. Let's Encrypt renews it automatically.",
+            )}
             action={
                 <Button
                     variant="secondary"
@@ -372,26 +386,31 @@ function HostnamePanel({
                 >
                     {request.pending ? <Spinner /> : <ShieldCheck />}
                     {request.pending
-                        ? 'Sedang meminta sertifikat…'
-                        : 'Terbitkan ulang SSL'}
+                        ? t('Requesting a certificate…')
+                        : t('Reissue SSL')}
                 </Button>
             }
         >
             <dl className="grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-                <Detail label="Hostname">
+                <Detail label={t('Hostname')}>
                     <span className="font-mono">{hostname || '—'}</span>
                 </Detail>
-                <Detail label="Sertifikat">
+                <Detail label={t('Certificate')}>
                     {certificate === null ? (
-                        <StatusBadge status="failed" label="Tidak terbaca" />
+                        <StatusBadge status="failed" label={t('Unreadable')} />
                     ) : certificate.lets_encrypt ? (
                         <StatusBadge status="active" label="Let's Encrypt" />
                     ) : (
-                        <StatusBadge status="suspended" label="Self-signed" />
+                        <StatusBadge
+                            status="suspended"
+                            label={t('Self-signed')}
+                        />
                     )}
                 </Detail>
-                <Detail label="Penerbit">{certificate?.issuer || '—'}</Detail>
-                <Detail label="Berlaku sampai">
+                <Detail label={t('Issuer')}>
+                    {certificate?.issuer || '—'}
+                </Detail>
+                <Detail label={t('Valid until')}>
                     {certificate
                         ? `${formatDateTime(certificate.expires_at)} (${formatRelative(certificate.expires_at)})`
                         : '—'}
@@ -402,10 +421,10 @@ function HostnamePanel({
                 <Alert className="mt-5">
                     <ShieldAlert />
                     <AlertDescription>
-                        Panel masih memakai sertifikat self-signed, jadi browser
-                        menampilkan peringatan. Pastikan A record {hostname}{' '}
-                        mengarah ke server ini dan port 80 terbuka, lalu
-                        terbitkan ulang SSL.
+                        {t(
+                            'The panel still uses a self-signed certificate, so browsers show a warning. Make sure the A record of :hostname points to this server and port 80 is open, then reissue SSL.',
+                            { hostname },
+                        )}
                     </AlertDescription>
                 </Alert>
             )}
@@ -414,7 +433,9 @@ function HostnamePanel({
                 <Alert variant="destructive" className="mt-5">
                     <ShieldAlert />
                     <AlertDescription className="break-words">
-                        Permintaan terakhir gagal: {request.error}
+                        {t('The last request failed: :error', {
+                            error: request.error,
+                        })}
                     </AlertDescription>
                 </Alert>
             )}
@@ -429,13 +450,13 @@ function HostnamePanel({
                 <DialogContent className="rounded-2xl">
                     <DialogHeader>
                         <DialogTitle>
-                            Terbitkan ulang SSL {hostname}?
+                            {t('Reissue SSL for :hostname?', { hostname })}
                         </DialogTitle>
                         <DialogDescription>
-                            Let's Encrypt memeriksa dulu bahwa {hostname} sampai
-                            ke server ini lewat port 80. Sertifikat yang masih
-                            berlaku lebih dari 30 hari dipakai lagi; panel dan
-                            FTP lalu memakai sertifikat Let's Encrypt itu.
+                            {t(
+                                "Let's Encrypt first checks that :hostname reaches this server through port 80. A certificate that is still valid for more than 30 days is reused; the panel and FTP then use that Let's Encrypt certificate.",
+                                { hostname },
+                            )}
                         </DialogDescription>
                     </DialogHeader>
                     {actionError && (
@@ -446,12 +467,12 @@ function HostnamePanel({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button disabled={processing} onClick={issue}>
                             {processing && <Spinner />}
-                            Terbitkan ulang
+                            {t('Reissue')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -474,8 +495,10 @@ function HostnameChangePanel({
 
     return (
         <Panel
-            title="Ganti hostname"
-            description="Semua yang memakai hostname ikut diganti: SSL panel, phpMyAdmin, FTP, email panel (Postfix & DKIM) dan alamat panel."
+            title={t('Change hostname')}
+            description={t(
+                "Everything that uses the hostname changes along with it: the panel's SSL, phpMyAdmin, FTP, the panel's email (Postfix & DKIM) and the panel's address.",
+            )}
             action={
                 <Button
                     variant="secondary"
@@ -483,59 +506,75 @@ function HostnameChangePanel({
                     onClick={() => setOpen(true)}
                 >
                     <PencilLine />
-                    Ganti hostname
+                    {t('Change hostname')}
                 </Button>
             }
         >
             {change === null ? (
                 <p className="text-sm text-muted-foreground">
-                    Syaratnya sama seperti saat instalasi: A record hostname
-                    baru mengarah ke IP server ini, dan PTR (reverse DNS) IP
-                    server mengarah ke hostname baru, diatur lewat provider VPS.
-                    Kalau belum benar, tidak ada yang diubah.
+                    {t(
+                        "The requirements are the same as during installation: the A record of the new hostname points to this server's IP, and the PTR (reverse DNS) of the server's IP points to the new hostname, set through your VPS provider. If they are not right yet, nothing is changed.",
+                    )}
                 </p>
             ) : change.running ? (
                 <Alert>
                     <Spinner />
                     <AlertDescription>
-                        Mengganti hostname ke{' '}
-                        <span className="font-mono">
-                            {change.hostname ?? ''}
-                        </span>
-                        … Panel sempat tidak menjawab sebentar saat layanannya
-                        dijalankan ulang; halaman ini diperbarui sendiri.
+                        {t(
+                            'Changing the hostname to :hostname… The panel stops answering for a moment while its services restart; this page updates itself.',
+                            {
+                                hostname: (
+                                    <span className="font-mono">
+                                        {change.hostname ?? ''}
+                                    </span>
+                                ),
+                            },
+                        )}
                     </AlertDescription>
                 </Alert>
             ) : change.exit_code === 0 ? (
                 <Alert>
                     <CheckCircle2 />
                     <AlertDescription>
-                        Hostname sekarang{' '}
-                        <span className="font-mono">
-                            {change.hostname ?? ''}
-                        </span>
-                        . Buka panel di{' '}
-                        <a
-                            className="font-medium underline"
-                            href={panelUrl(change.hostname ?? '')}
-                        >
-                            {panelUrl(change.hostname ?? '')}
-                        </a>
-                        , lalu perbarui rekaman SPF, DKIM dan DMARC di DNS
-                        sesuai /etc/rayxo/dns-records.txt.
+                        {t(
+                            'The hostname is now :hostname. Open the panel at :address, then update the SPF, DKIM and DMARC records in DNS as listed in /etc/rayxo/dns-records.txt.',
+                            {
+                                hostname: (
+                                    <span className="font-mono">
+                                        {change.hostname ?? ''}
+                                    </span>
+                                ),
+                                address: (
+                                    <a
+                                        className="font-medium underline"
+                                        href={panelUrl(change.hostname ?? '')}
+                                    >
+                                        {panelUrl(change.hostname ?? '')}
+                                    </a>
+                                ),
+                            },
+                        )}
                     </AlertDescription>
                 </Alert>
             ) : (
                 <Alert variant="destructive">
                     <ShieldAlert />
                     <AlertDescription className="break-words">
-                        Hostname tidak diganti ke{' '}
-                        <span className="font-mono">
-                            {change.hostname ?? ''}
-                        </span>
-                        :{' '}
-                        {change.error ||
-                            'proses berhenti sebelum selesai; lihat log di bawah.'}
+                        {t(
+                            'The hostname was not changed to :hostname: :error',
+                            {
+                                hostname: (
+                                    <span className="font-mono">
+                                        {change.hostname ?? ''}
+                                    </span>
+                                ),
+                                error:
+                                    change.error ||
+                                    t(
+                                        'the process stopped before it finished; see the log below.',
+                                    ),
+                            },
+                        )}
                     </AlertDescription>
                 </Alert>
             )}
@@ -543,7 +582,7 @@ function HostnameChangePanel({
             {change !== null && change.log.length > 0 && (
                 <details className="mt-4 text-sm" open={change.running}>
                     <summary className="cursor-pointer text-muted-foreground">
-                        Log proses
+                        {t('Process log')}
                     </summary>
                     <pre className="mt-2 max-h-72 overflow-auto rounded-xl bg-muted p-3 text-xs leading-relaxed whitespace-pre-wrap">
                         {change.log.join('\n')}
@@ -563,30 +602,30 @@ function HostnameChangePanel({
                             <>
                                 <DialogHeader>
                                     <DialogTitle>
-                                        Ganti hostname server
+                                        {t('Change the server hostname')}
                                     </DialogTitle>
                                     <DialogDescription>
-                                        Sekarang{' '}
-                                        <span className="font-mono">
-                                            {current}
-                                        </span>
-                                        . Sebelum lanjut, arahkan A record
-                                        hostname baru ke server ini dan minta
-                                        provider VPS mengatur PTR ke hostname
-                                        baru. Prosesnya beberapa menit; setelah
-                                        selesai panel dibuka lewat hostname
-                                        baru.
+                                        {t(
+                                            'Currently :hostname. Before you continue, point the A record of the new hostname to this server and ask your VPS provider to set the PTR to the new hostname. It takes a few minutes; afterwards the panel opens at the new hostname.',
+                                            {
+                                                hostname: (
+                                                    <span className="font-mono">
+                                                        {current}
+                                                    </span>
+                                                ),
+                                            },
+                                        )}
                                     </DialogDescription>
                                 </DialogHeader>
                                 <Field
                                     id="hostname"
-                                    label="Hostname baru"
+                                    label={t('New hostname')}
                                     error={errors.hostname}
                                 >
                                     <Input
                                         id="hostname"
                                         name="hostname"
-                                        placeholder="server2.domainmu.com"
+                                        placeholder="server2.yourdomain.com"
                                         autoComplete="off"
                                         className="rounded-xl font-mono"
                                         required
@@ -598,12 +637,12 @@ function HostnameChangePanel({
                                             type="button"
                                             variant="secondary"
                                         >
-                                            Batal
+                                            {t('Cancel')}
                                         </Button>
                                     </DialogClose>
                                     <Button type="submit" disabled={processing}>
                                         {processing && <Spinner />}
-                                        Ganti hostname
+                                        {t('Change hostname')}
                                     </Button>
                                 </DialogFooter>
                             </>
@@ -655,8 +694,11 @@ function PortPanel({
 
     return (
         <Panel
-            title="Port panel"
-            description={`Panel sekarang di port ${current}. Port baru dibuka dulu berdampingan, lalu dipakai setelah dikonfirmasi lewat port itu; kalau tidak dikonfirmasi dalam 5 menit, port baru ditutup lagi otomatis.`}
+            title={t('Panel port')}
+            description={t(
+                'The panel is now on port :port. A new port is first opened alongside it, then used once you confirm it through that port; if it is not confirmed within 5 minutes, the new port is closed again automatically.',
+                { port: current },
+            )}
         >
             {actionError && (
                 <Alert variant="destructive" className="mb-4">
@@ -669,8 +711,12 @@ function PortPanel({
                 <Alert>
                     <Spinner />
                     <AlertDescription>
-                        Memindahkan panel ke port {change.panel_port}… Halaman
-                        ini diperbarui sendiri.
+                        {t(
+                            'Moving the panel to port :port… This page updates itself.',
+                            {
+                                port: change.panel_port,
+                            },
+                        )}
                     </AlertDescription>
                 </Alert>
             ) : trial !== null && onTrialPort ? (
@@ -678,9 +724,10 @@ function PortPanel({
                     <Alert>
                         <CheckCircle2 />
                         <AlertDescription>
-                            Port {trial.port} bisa dijangkau dari jaringan kamu.
-                            Pakai port ini untuk panel? Port {trial.previous}{' '}
-                            ditutup setelahnya.
+                            {t(
+                                'Port :port can be reached from your network. Use this port for the panel? Port :previous is closed afterwards.',
+                                { port: trial.port, previous: trial.previous },
+                            )}
                         </AlertDescription>
                     </Alert>
                     <div className="flex flex-wrap gap-2">
@@ -689,14 +736,14 @@ function PortPanel({
                             onClick={() => send('confirm')}
                         >
                             {processing && <Spinner />}
-                            Pakai port {trial.port}
+                            {t('Use port :port', { port: trial.port })}
                         </Button>
                         <Button
                             variant="secondary"
                             disabled={processing}
                             onClick={() => send('cancel')}
                         >
-                            Batalkan
+                            {t('Cancel port trial')}
                         </Button>
                     </div>
                 </div>
@@ -705,18 +752,21 @@ function PortPanel({
                     <Alert>
                         <Clock />
                         <AlertDescription>
-                            Port {trial.port} dibuka sementara sampai{' '}
-                            {formatDateTime(trial.expires_at)}. Buka{' '}
-                            <a
-                                className="font-medium underline"
-                                href={trialUrl}
-                            >
-                                {trialUrl}
-                            </a>{' '}
-                            lalu konfirmasi di sana. Kalau halaman itu tidak
-                            terbuka, port {trial.port} kemungkinan diblokir
-                            firewall provider; biarkan saja, nanti ditutup
-                            otomatis.
+                            {t(
+                                "Port :port is open temporarily until :time. Open :address and confirm there. If that page doesn't open, port :port is probably blocked by the provider's firewall; leave it, it closes automatically later.",
+                                {
+                                    port: trial.port,
+                                    time: formatDateTime(trial.expires_at),
+                                    address: (
+                                        <a
+                                            className="font-medium underline"
+                                            href={trialUrl}
+                                        >
+                                            {trialUrl}
+                                        </a>
+                                    ),
+                                },
+                            )}
                         </AlertDescription>
                     </Alert>
                     <div>
@@ -726,7 +776,7 @@ function PortPanel({
                             onClick={() => send('cancel')}
                         >
                             {processing && <Spinner />}
-                            Batalkan
+                            {t('Cancel port trial')}
                         </Button>
                     </div>
                 </div>
@@ -744,25 +794,36 @@ function PortPanel({
                                     <Alert>
                                         <CheckCircle2 />
                                         <AlertDescription>
-                                            Panel sekarang di port{' '}
-                                            {change.panel_port}.
+                                            {t(
+                                                'The panel is now on port :port.',
+                                                {
+                                                    port: change.panel_port,
+                                                },
+                                            )}
                                         </AlertDescription>
                                     </Alert>
                                 ) : (
                                     <Alert variant="destructive">
                                         <ShieldAlert />
                                         <AlertDescription className="break-words">
-                                            Panel tidak dipindah ke port{' '}
-                                            {change.panel_port}:{' '}
-                                            {change.error ||
-                                                'proses berhenti sebelum selesai.'}
+                                            {t(
+                                                'The panel was not moved to port :port: :error',
+                                                {
+                                                    port: change.panel_port,
+                                                    error:
+                                                        change.error ||
+                                                        t(
+                                                            'the process stopped before it finished.',
+                                                        ),
+                                                },
+                                            )}
                                         </AlertDescription>
                                     </Alert>
                                 ))}
                             <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
                                 <Field
                                     id="port"
-                                    label="Port baru"
+                                    label={t('New port')}
                                     error={errors.port}
                                 >
                                     <Input
@@ -771,19 +832,20 @@ function PortPanel({
                                         type="number"
                                         min={1024}
                                         max={65535}
-                                        placeholder="misalnya 8443"
+                                        placeholder={t('e.g. 8443')}
                                         className="rounded-xl"
                                         required
                                     />
                                 </Field>
                                 <Button type="submit" disabled={trying}>
                                     {trying && <Spinner />}
-                                    Coba port ini
+                                    {t('Try this port')}
                                 </Button>
                             </div>
                             <p className="text-sm text-muted-foreground">
-                                Buka dulu port itu di firewall atau security
-                                group provider VPS.
+                                {t(
+                                    "Open that port first in your VPS provider's firewall or security group.",
+                                )}
                             </p>
                         </>
                     )}
@@ -808,8 +870,10 @@ function TimezonePanel({
 
     return (
         <Panel
-            title="Zona waktu"
-            description="Dipakai jadwal cron job dan log server. Website punya zona waktunya sendiri di pengaturan PHP."
+            title={t('Timezone')}
+            description={t(
+                "Used by cron job schedules and the server's logs. Websites have their own timezone in their PHP settings.",
+            )}
         >
             <Form
                 {...updateTimezone.form()}
@@ -820,7 +884,7 @@ function TimezonePanel({
                     <>
                         <Field
                             id="timezone"
-                            label="Zona waktu server"
+                            label={t('Server timezone')}
                             error={errors.timezone}
                         >
                             <input
@@ -853,9 +917,74 @@ function TimezonePanel({
                                 disabled={processing || value === current}
                             >
                                 {processing ? <Spinner /> : <Clock />}
-                                Simpan zona waktu
+                                {t('Save timezone')}
                             </Button>
                         </div>
+                    </>
+                )}
+            </Form>
+        </Panel>
+    );
+}
+
+/**
+ * The panel's default language: the sign-in pages, email, the API and
+ * every account that has not picked a language use it. Saving reloads the
+ * page, which may now be in the new language too.
+ */
+function LanguagePanel({ current }: { current: string }) {
+    const { locales } = useLanguage();
+    const [value, setValue] = useState(current);
+
+    return (
+        <Panel
+            title={t('Default language')}
+            description={t(
+                'For the sign-in pages, email, the API, and every account that has not picked a language of its own.',
+            )}
+        >
+            <Form
+                {...updateLocale.form()}
+                options={{ preserveScroll: true }}
+                onSuccess={() => window.location.reload()}
+                className="flex flex-wrap items-center gap-4"
+            >
+                {({ processing, errors }) => (
+                    <>
+                        <input type="hidden" name="locale" value={value} />
+                        <Select value={value} onValueChange={setValue}>
+                            <SelectTrigger
+                                id="default-locale"
+                                aria-label={t('Default language')}
+                                aria-invalid={errors.locale ? true : undefined}
+                                className="w-72 rounded-xl bg-card px-3.5 data-[size=default]:h-11"
+                            >
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent className="rounded-xl">
+                                {locales.map((locale) => (
+                                    <SelectItem
+                                        key={locale.value}
+                                        value={locale.value}
+                                        lang={locale.value}
+                                    >
+                                        {locale.label}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                        <Button
+                            type="submit"
+                            disabled={processing || value === current}
+                        >
+                            {processing ? <Spinner /> : <Languages />}
+                            {t('Save language')}
+                        </Button>
+                        {errors.locale && (
+                            <p className="w-full text-xs text-destructive">
+                                {errors.locale}
+                            </p>
+                        )}
                     </>
                 )}
             </Form>
@@ -873,8 +1002,10 @@ function UploadPanel({
 
     return (
         <Panel
-            title="Batas upload PHP"
-            description="Website yang belum memilih ukurannya sendiri memakai ukuran bawaan. Menyimpan perubahan menerapkan ulang semua website."
+            title={t('PHP upload limit')}
+            description={t(
+                "Websites that haven't chosen their own size use the default size. Saving changes reapplies every website.",
+            )}
         >
             <Form
                 {...phpUploads.form()}
@@ -886,7 +1017,7 @@ function UploadPanel({
                         <div className="grid gap-4 sm:grid-cols-2">
                             <SizeField
                                 id="limit"
-                                label="Maksimum yang boleh dipilih"
+                                label={t('Largest size allowed')}
                                 value={limit}
                                 sizes={uploads.sizes}
                                 onChange={setLimit}
@@ -894,7 +1025,7 @@ function UploadPanel({
                             />
                             <SizeField
                                 id="default"
-                                label="Ukuran bawaan"
+                                label={t('Default size')}
                                 value={fallback}
                                 sizes={uploads.sizes}
                                 onChange={setFallback}
@@ -911,7 +1042,7 @@ function UploadPanel({
                                 }
                             >
                                 {processing ? <Spinner /> : <Upload />}
-                                Simpan batas upload
+                                {t('Save upload limit')}
                             </Button>
                         </div>
                     </>
@@ -932,8 +1063,10 @@ function UploadPanel({
 function TelegramPanel({ bot }: { bot: string | null }) {
     return (
         <Panel
-            title="Bot Telegram untuk notifikasi"
-            description="Buat bot di @BotFather (perintah /newbot), lalu tempel token-nya di sini. Setiap akun memilih sendiri notifikasi apa yang dikirim bot ke chat Telegram-nya, di Pengaturan > Notifikasi."
+            title={t('Telegram bot for notifications')}
+            description={t(
+                'Create a bot with @BotFather (the /newbot command), then paste its token here. Each account chooses which notifications the bot sends to its Telegram chat, under Settings > Notifications.',
+            )}
         >
             <div className="grid gap-4">
                 {bot !== null && (
@@ -949,7 +1082,7 @@ function TelegramPanel({ bot }: { bot: string | null }) {
                                 })
                             }
                         >
-                            Lepas bot
+                            {t('Remove bot')}
                         </Button>
                     </div>
                 )}
@@ -971,9 +1104,9 @@ function TelegramPanel({ bot }: { bot: string | null }) {
                                     placeholder={
                                         bot === null
                                             ? '123456789:AA…'
-                                            : 'Token baru untuk mengganti bot'
+                                            : t('New token to replace the bot')
                                     }
-                                    aria-label="Token bot"
+                                    aria-label={t('Bot token')}
                                     aria-invalid={
                                         errors.token ? true : undefined
                                     }
@@ -982,7 +1115,9 @@ function TelegramPanel({ bot }: { bot: string | null }) {
                             </div>
                             <Button type="submit" disabled={processing}>
                                 {processing && <Spinner />}
-                                {bot === null ? 'Pasang bot' : 'Ganti bot'}
+                                {bot === null
+                                    ? t('Set up bot')
+                                    : t('Change bot')}
                             </Button>
                         </>
                     )}
@@ -1012,35 +1147,46 @@ function UpdatePanel({
     const [channel, setChannel] = useState<UpdateInfo['channel']>(info.channel);
 
     const channels: { value: UpdateInfo['channel']; label: string }[] = [
-        { value: 'stable', label: 'Stable (rilis resmi)' },
-        { value: 'beta', label: 'Beta (termasuk pra-rilis)' },
+        { value: 'stable', label: t('Stable (official releases)') },
+        { value: 'beta', label: t('Beta (includes pre-releases)') },
     ];
 
     const latest = info.channel === 'beta' ? info.beta : info.stable;
 
     return (
         <Panel
-            title="Update panel"
-            description="Perbarui RAYXO langsung dari sini. Agent menjalankan setup.sh rilis baru di latar belakang; panel sempat tidak menjawab sebentar saat layanannya dijalankan ulang. Update ditolak saat ada backup atau task yang berjalan."
+            title={t('Panel update')}
+            description={t(
+                "Update RAYXO right from here. The agent runs the new release's setup.sh in the background; the panel stops answering for a moment while its services restart. Updates are refused while a backup or task is running.",
+            )}
         >
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
                 <span>
-                    Versi terpasang:{' '}
-                    <span className="font-mono font-medium">
-                        {info.installed || 'tidak diketahui'}
-                    </span>
+                    {t('Installed version: :version', {
+                        version: (
+                            <span className="font-mono font-medium">
+                                {info.installed || t('unknown')}
+                            </span>
+                        ),
+                    })}
                 </span>
                 {latest && (
                     <span className="text-muted-foreground">
-                        Terbaru ({info.channel}):{' '}
-                        <a
-                            className="font-mono underline"
-                            href={latest.notes_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                        >
-                            v{latest.version}
-                        </a>
+                        {t('Latest (:channel): :version', {
+                            channel: info.channel,
+                            version: (
+                                <a
+                                    className="font-mono underline"
+                                    href={latest.notes_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    {t('v:version', {
+                                        version: latest.version,
+                                    })}
+                                </a>
+                            ),
+                        })}
                     </span>
                 )}
             </div>
@@ -1053,7 +1199,7 @@ function UpdatePanel({
                 {({ processing }) => (
                     <>
                         <Label htmlFor="update-channel" className="text-sm">
-                            Channel
+                            {t('Channel')}
                         </Label>
                         <input type="hidden" name="channel" value={channel} />
                         <Select
@@ -1084,7 +1230,7 @@ function UpdatePanel({
                             variant="secondary"
                             disabled={processing || channel === info.channel}
                         >
-                            Simpan channel
+                            {t('Save channel')}
                         </Button>
                     </>
                 )}
@@ -1095,49 +1241,79 @@ function UpdatePanel({
                     <Alert>
                         <Spinner />
                         <AlertDescription>
-                            Memperbarui ke{' '}
-                            <span className="font-mono">v{change.version}</span>
-                            … Panel sempat tidak menjawab sebentar saat
-                            layanannya dijalankan ulang; halaman ini diperbarui
-                            sendiri.
+                            {t(
+                                'Updating to :version… The panel stops answering for a moment while its services restart; this page updates itself.',
+                                {
+                                    version: (
+                                        <span className="font-mono">
+                                            {t('v:version', {
+                                                version: change.version,
+                                            })}
+                                        </span>
+                                    ),
+                                },
+                            )}
                         </AlertDescription>
                     </Alert>
                 ) : change && change.exit_code === 0 ? (
                     <Alert>
                         <CheckCircle2 />
                         <AlertDescription>
-                            Panel sudah diperbarui ke{' '}
-                            <span className="font-mono">v{change.version}</span>
-                            .
+                            {t('The panel has been updated to :version.', {
+                                version: (
+                                    <span className="font-mono">
+                                        {t('v:version', {
+                                            version: change.version,
+                                        })}
+                                    </span>
+                                ),
+                            })}
                         </AlertDescription>
                     </Alert>
                 ) : change && change.exit_code !== null ? (
                     <Alert variant="destructive">
                         <ShieldAlert />
                         <AlertDescription className="break-words">
-                            Update ke{' '}
-                            <span className="font-mono">v{change.version}</span>{' '}
-                            gagal:{' '}
-                            {change.error ||
-                                'proses berhenti sebelum selesai; lihat log di bawah.'}
+                            {t('The update to :version failed: :error', {
+                                version: (
+                                    <span className="font-mono">
+                                        {t('v:version', {
+                                            version: change.version,
+                                        })}
+                                    </span>
+                                ),
+                                error:
+                                    change.error ||
+                                    t(
+                                        'the process stopped before it finished; see the log below.',
+                                    ),
+                            })}
                         </AlertDescription>
                     </Alert>
                 ) : info.available ? (
                     <div className="flex flex-wrap items-center gap-4">
                         <StatusBadge
                             status="suspended"
-                            label={`Update tersedia: v${info.available.version}`}
+                            label={t('Update available: v:version', {
+                                version: info.available.version,
+                            })}
                         />
                         <Button onClick={() => setOpen(true)}>
                             <ArrowUpCircle />
-                            Update ke v{info.available.version}
+                            {t('Update to v:version', {
+                                version: info.available.version,
+                            })}
                         </Button>
                     </div>
                 ) : (
                     <p className="text-sm text-muted-foreground">
                         {info.installed === ''
-                            ? 'Versi terpasang tidak terbaca (agent tidak menjawab).'
-                            : 'Panel sudah versi terbaru di channel ini.'}
+                            ? t(
+                                  "The installed version can't be read (the agent didn't answer).",
+                              )
+                            : t(
+                                  'The panel is on the latest version of this channel.',
+                              )}
                     </p>
                 )}
             </div>
@@ -1145,7 +1321,7 @@ function UpdatePanel({
             {change !== null && change.log.length > 0 && (
                 <details className="mt-4 text-sm" open={change.running}>
                     <summary className="cursor-pointer text-muted-foreground">
-                        Log proses
+                        {t('Process log')}
                     </summary>
                     <pre className="mt-2 max-h-72 overflow-auto rounded-xl bg-muted p-3 text-xs leading-relaxed whitespace-pre-wrap">
                         {change.log.join('\n')}
@@ -1164,21 +1340,29 @@ function UpdatePanel({
                         {({ processing }) => (
                             <>
                                 <DialogHeader>
-                                    <DialogTitle>Update panel</DialogTitle>
+                                    <DialogTitle>
+                                        {t('Panel update')}
+                                    </DialogTitle>
                                     <DialogDescription>
-                                        Perbarui dari{' '}
-                                        <span className="font-mono">
-                                            {info.installed || '?'}
-                                        </span>{' '}
-                                        ke{' '}
-                                        <span className="font-mono">
-                                            v{info.available?.version}
-                                        </span>
-                                        . Agent menjalankan setup.sh rilis baru;
-                                        beberapa menit, dan panel sempat tidak
-                                        menjawab saat layanan dijalankan ulang.
-                                        Pastikan tidak ada backup penting yang
-                                        sedang berjalan.
+                                        {t(
+                                            "Update from :from to :to. The agent runs the new release's setup.sh; it takes a few minutes, and the panel stops answering while its services restart. Make sure no important backup is running.",
+                                            {
+                                                from: (
+                                                    <span className="font-mono">
+                                                        {info.installed || '?'}
+                                                    </span>
+                                                ),
+                                                to: (
+                                                    <span className="font-mono">
+                                                        {t('v:version', {
+                                                            version:
+                                                                info.available
+                                                                    ?.version,
+                                                        })}
+                                                    </span>
+                                                ),
+                                            },
+                                        )}
                                     </DialogDescription>
                                 </DialogHeader>
                                 <DialogFooter className="gap-2">
@@ -1187,12 +1371,12 @@ function UpdatePanel({
                                             type="button"
                                             variant="secondary"
                                         >
-                                            Batal
+                                            {t('Cancel')}
                                         </Button>
                                     </DialogClose>
                                     <Button type="submit" disabled={processing}>
                                         {processing && <Spinner />}
-                                        Update sekarang
+                                        {t('Update now')}
                                     </Button>
                                 </DialogFooter>
                             </>
@@ -1208,21 +1392,23 @@ function WafPanel({ waf }: { waf: Waf }) {
     const [mode, setMode] = useState<Waf['mode']>(waf.mode);
 
     const badge: Record<Waf['mode'], { status: string; label: string }> = {
-        on: { status: 'active', label: 'Aktif' },
-        detection: { status: 'suspended', label: 'Deteksi saja' },
-        off: { status: 'neutral', label: 'Mati' },
+        on: { status: 'active', label: t('Active') },
+        detection: { status: 'suspended', label: t('Detection only') },
+        off: { status: 'neutral', label: t('Off') },
     };
 
     const options: { value: Waf['mode']; label: string }[] = [
-        { value: 'off', label: 'Mati' },
-        { value: 'detection', label: 'Deteksi saja (catat, tidak blokir)' },
-        { value: 'on', label: 'Aktif (blokir)' },
+        { value: 'off', label: t('Off') },
+        { value: 'detection', label: t("Detection only (log, don't block)") },
+        { value: 'on', label: t('On (block)') },
     ];
 
     return (
         <Panel
-            title="ModSecurity (WAF)"
-            description="Firewall aplikasi web dengan OWASP Core Rule Set, melindungi situs dari SQLi, XSS, dan serangan web umum. Ini mode bawaan untuk semua website; tiap domain bisa menimpanya di Pengaturan web. Mulai dari 'Deteksi saja' untuk melihat false-positive di log audit sebelum benar-benar memblokir."
+            title={t('ModSecurity (WAF)')}
+            description={t(
+                "A web application firewall with the OWASP Core Rule Set, protecting sites from SQLi, XSS and common web attacks. This is the default mode for every website; each domain can override it in Web settings. Start with 'Detection only' to find false positives in the audit log before actually blocking.",
+            )}
         >
             <Form
                 {...updateWaf.form()}
@@ -1265,7 +1451,7 @@ function WafPanel({ waf }: { waf: Waf }) {
                             disabled={processing || mode === waf.mode}
                         >
                             {processing ? <Spinner /> : <ShieldCheck />}
-                            Simpan mode
+                            {t('Save mode')}
                         </Button>
                         {errors.mode && (
                             <p className="w-full text-xs text-destructive">
@@ -1288,8 +1474,10 @@ function CustomSmtpPanel({ customSmtp }: { customSmtp: CustomSmtp }) {
 
     return (
         <Panel
-            title="SMTP kustom (email panel)"
-            description="Secara bawaan panel mengirim emailnya sendiri (notifikasi, reset kata sandi, tiket) lewat mail server yang dipasang installer. Aktifkan SMTP kustom untuk memakai server SMTP lain; kalau dimatikan atau dikosongkan, email bawaan server yang dipakai."
+            title={t('Custom SMTP (panel email)')}
+            description={t(
+                "By default the panel sends its own email (notifications, password resets, tickets) through the mail server the installer set up. Turn on custom SMTP to use another SMTP server; when it is off or left empty, the server's built-in email is used.",
+            )}
         >
             <Form
                 {...updateCustomSmtp.form()}
@@ -1307,32 +1495,32 @@ function CustomSmtpPanel({ customSmtp }: { customSmtp: CustomSmtp }) {
                                 }
                             />
                             <span className="text-sm font-medium">
-                                Aktifkan SMTP kustom
+                                {t('Turn on custom SMTP')}
                             </span>
                             <StatusBadge
                                 status={s.enabled ? 'active' : 'neutral'}
-                                label={s.enabled ? 'Aktif' : 'Mati'}
+                                label={s.enabled ? t('Active') : t('Off')}
                             />
                         </label>
 
                         <div className="grid gap-4 sm:grid-cols-2">
                             <Field
                                 id="smtp-host"
-                                label="Host SMTP"
+                                label={t('SMTP host')}
                                 error={errors.host}
                             >
                                 <Input
                                     id="smtp-host"
                                     name="host"
                                     defaultValue={s.host}
-                                    placeholder="smtp.contoh.com"
+                                    placeholder="smtp.example.com"
                                     autoComplete="off"
                                     className="rounded-xl"
                                 />
                             </Field>
                             <Field
                                 id="smtp-port"
-                                label="Port"
+                                label={t('Port')}
                                 error={errors.port}
                             >
                                 <Input
@@ -1347,7 +1535,7 @@ function CustomSmtpPanel({ customSmtp }: { customSmtp: CustomSmtp }) {
                             </Field>
                             <Field
                                 id="smtp-encryption"
-                                label="Keamanan"
+                                label={t('Security')}
                                 error={errors.encryption}
                             >
                                 <input
@@ -1371,20 +1559,20 @@ function CustomSmtpPanel({ customSmtp }: { customSmtp: CustomSmtp }) {
                                     </SelectTrigger>
                                     <SelectContent className="rounded-xl">
                                         <SelectItem value="tls">
-                                            STARTTLS (umumnya port 587)
+                                            {t('STARTTLS (usually port 587)')}
                                         </SelectItem>
                                         <SelectItem value="ssl">
-                                            SSL/TLS (umumnya port 465)
+                                            {t('SSL/TLS (usually port 465)')}
                                         </SelectItem>
                                         <SelectItem value="none">
-                                            Tanpa enkripsi
+                                            {t('No encryption')}
                                         </SelectItem>
                                     </SelectContent>
                                 </Select>
                             </Field>
                             <Field
                                 id="smtp-username"
-                                label="Username"
+                                label={t('Username')}
                                 error={errors.username}
                             >
                                 <Input
@@ -1397,7 +1585,7 @@ function CustomSmtpPanel({ customSmtp }: { customSmtp: CustomSmtp }) {
                             </Field>
                             <Field
                                 id="smtp-password"
-                                label="Password"
+                                label={t('SMTP password')}
                                 error={errors.password}
                             >
                                 <Input
@@ -1407,7 +1595,9 @@ function CustomSmtpPanel({ customSmtp }: { customSmtp: CustomSmtp }) {
                                     autoComplete="new-password"
                                     placeholder={
                                         s.password_set
-                                            ? 'Tersimpan — isi untuk mengganti'
+                                            ? t(
+                                                  'Saved — enter a new one to change it',
+                                              )
                                             : ''
                                     }
                                     className="rounded-xl"
@@ -1415,7 +1605,7 @@ function CustomSmtpPanel({ customSmtp }: { customSmtp: CustomSmtp }) {
                             </Field>
                             <Field
                                 id="smtp-from-address"
-                                label="Email pengirim (from)"
+                                label={t('Sender email (from)')}
                                 error={errors.from_address}
                             >
                                 <Input
@@ -1423,21 +1613,21 @@ function CustomSmtpPanel({ customSmtp }: { customSmtp: CustomSmtp }) {
                                     name="from_address"
                                     type="email"
                                     defaultValue={s.from_address}
-                                    placeholder="panel@contoh.com"
+                                    placeholder="panel@example.com"
                                     autoComplete="off"
                                     className="rounded-xl"
                                 />
                             </Field>
                             <Field
                                 id="smtp-from-name"
-                                label="Nama pengirim"
+                                label={t('Sender name')}
                                 error={errors.from_name}
                             >
                                 <Input
                                     id="smtp-from-name"
                                     name="from_name"
                                     defaultValue={s.from_name}
-                                    placeholder="Panel RAYXO"
+                                    placeholder={t('RAYXO Panel')}
                                     autoComplete="off"
                                     className="rounded-xl"
                                 />
@@ -1446,17 +1636,18 @@ function CustomSmtpPanel({ customSmtp }: { customSmtp: CustomSmtp }) {
 
                         <Button type="submit" disabled={processing}>
                             {processing ? <Spinner /> : <Mail />}
-                            Simpan SMTP
+                            {t('Save SMTP')}
                         </Button>
                     </>
                 )}
             </Form>
 
             <div className="mt-5 space-y-3 border-t pt-5">
-                <p className="text-sm font-medium">Kirim email tes</p>
+                <p className="text-sm font-medium">{t('Send a test email')}</p>
                 <p className="text-xs text-muted-foreground">
-                    Simpan dulu pengaturannya, lalu kirim tes memakai
-                    konfigurasi yang tersimpan.
+                    {t(
+                        'Save the settings first, then send a test using the saved configuration.',
+                    )}
                 </p>
                 <Form
                     {...testCustomSmtp.form()}
@@ -1467,14 +1658,14 @@ function CustomSmtpPanel({ customSmtp }: { customSmtp: CustomSmtp }) {
                         <>
                             <Field
                                 id="smtp-test-email"
-                                label="Kirim ke"
+                                label={t('Send to')}
                                 error={errors.email}
                             >
                                 <Input
                                     id="smtp-test-email"
                                     name="email"
                                     type="email"
-                                    placeholder="kamu@contoh.com"
+                                    placeholder="you@example.com"
                                     autoComplete="off"
                                     className="w-64 rounded-xl"
                                     required
@@ -1486,7 +1677,7 @@ function CustomSmtpPanel({ customSmtp }: { customSmtp: CustomSmtp }) {
                                 disabled={processing}
                             >
                                 {processing ? <Spinner /> : <Send />}
-                                Kirim tes
+                                {t('Send test')}
                             </Button>
                         </>
                     )}
@@ -1499,8 +1690,10 @@ function CustomSmtpPanel({ customSmtp }: { customSmtp: CustomSmtp }) {
 function IonCubePanel({ ioncube }: { ioncube: IonCube }) {
     return (
         <Panel
-            title="ionCube Loader"
-            description="Dibutuhkan aplikasi PHP yang dienkripsi dengan ionCube, misalnya WHMCS. ionCube Loader adalah perangkat lunak gratis tapi tertutup milik ionCube Ltd; saat dinyalakan, server mengunduhnya dari ioncube.com dan memasangnya untuk semua versi PHP yang didukung ionCube."
+            title={t('ionCube Loader')}
+            description={t(
+                'Needed by PHP applications encoded with ionCube, such as WHMCS. ionCube Loader is free but closed-source software from ionCube Ltd; when turned on, the server downloads it from ioncube.com and installs it for every PHP version ionCube supports.',
+            )}
         >
             <Form
                 {...updateIonCube.form()}
@@ -1514,8 +1707,12 @@ function IonCubePanel({ ioncube }: { ioncube: IonCube }) {
                             status={ioncube.enabled ? 'active' : 'neutral'}
                             label={
                                 ioncube.enabled
-                                    ? `Aktif${ioncube.loader ? ` (v${ioncube.loader})` : ''}`
-                                    : 'Mati'
+                                    ? ioncube.loader
+                                        ? t('Active (v:version)', {
+                                              version: ioncube.loader,
+                                          })
+                                        : t('Active')
+                                    : t('Off')
                             }
                         />
                         <Button
@@ -1525,13 +1722,15 @@ function IonCubePanel({ ioncube }: { ioncube: IonCube }) {
                         >
                             {processing && <Spinner />}
                             {ioncube.enabled
-                                ? 'Matikan ionCube'
-                                : 'Nyalakan ionCube'}
+                                ? t('Turn off ionCube')
+                                : t('Turn on ionCube')}
                         </Button>
                         <p className="w-full text-xs text-muted-foreground">
                             {ioncube.enabled
-                                ? `Dipakai PHP ${ioncube.versions.join(', ')}.${ioncube.missing.length > 0 ? ` Tidak tersedia untuk PHP ${ioncube.missing.join(', ')}.` : ''}`
-                                : 'Proses ini mengunduh sekitar 20 MB dan memuat ulang semua pool PHP, jadi bisa memakan waktu sekitar satu menit.'}
+                                ? `${t('Used by PHP :versions.', { versions: ioncube.versions.join(', ') })}${ioncube.missing.length > 0 ? ` ${t('Not available for PHP :versions.', { versions: ioncube.missing.join(', ') })}` : ''}`
+                                : t(
+                                      'This downloads about 20 MB and reloads every PHP pool, so it can take about a minute.',
+                                  )}
                         </p>
                         <InputError message={errors.enabled} />
                     </>
@@ -1544,8 +1743,10 @@ function IonCubePanel({ ioncube }: { ioncube: IonCube }) {
 function DatabaseRemotePanel({ enabled }: { enabled: boolean }) {
     return (
         <Panel
-            title="Akses database dari luar"
-            description="Buka MariaDB di port 3306 untuk host yang diizinkan masing-masing akun di halaman Databases. User database tetap hanya bisa masuk dari host yang diizinkan akunnya."
+            title={t('Remote database access')}
+            description={t(
+                'Opens MariaDB on port 3306 to the hosts each account allows on its MariaDB databases page. Database users can still only connect from the hosts their account allows.',
+            )}
         >
             <Form
                 {...updateDatabaseRemoteAccess.form()}
@@ -1558,7 +1759,9 @@ function DatabaseRemotePanel({ enabled }: { enabled: boolean }) {
                         <StatusBadge
                             status={enabled ? 'active' : 'neutral'}
                             label={
-                                enabled ? 'Terbuka' : 'Hanya dari server ini'
+                                enabled
+                                    ? t('Open to remote hosts')
+                                    : t('Only from this server')
                             }
                         />
                         <Button
@@ -1567,12 +1770,14 @@ function DatabaseRemotePanel({ enabled }: { enabled: boolean }) {
                             disabled={processing}
                         >
                             {processing && <Spinner />}
-                            {enabled ? 'Tutup akses luar' : 'Buka akses luar'}
+                            {enabled
+                                ? t('Close remote access')
+                                : t('Open remote access')}
                         </Button>
                         <p className="w-full text-xs text-muted-foreground">
-                            MariaDB di-restart, jadi website kehilangan
-                            database-nya beberapa detik. Port 3306 juga perlu
-                            dibuka di firewall penyedia VPS.
+                            {t(
+                                "MariaDB restarts, so websites lose their database for a few seconds. Port 3306 also has to be opened in the VPS provider's firewall.",
+                            )}
                         </p>
                         <InputError message={errors.enabled} />
                     </>
@@ -1592,8 +1797,10 @@ function BandwidthPanel({ suspendOverLimit }: { suspendOverLimit: boolean }) {
 
     return (
         <Panel
-            title="Batas bandwidth"
-            description="Bandwidth dihitung dari log website, email, dan FTP setiap 15 menit, per bulan kalender. Batasnya diatur di paket."
+            title={t('Bandwidth limit')}
+            description={t(
+                'Bandwidth is counted from the website, email and FTP logs every 15 minutes, per calendar month. The limit is set in the package.',
+            )}
         >
             <Form
                 {...updateBandwidth.form()}
@@ -1618,13 +1825,14 @@ function BandwidthPanel({ suspendOverLimit }: { suspendOverLimit: boolean }) {
                             />
                             <div className="grid gap-1">
                                 <Label htmlFor="suspend_over_limit">
-                                    Suspend otomatis akun yang melewati batas
-                                    bandwidth paketnya
+                                    {t(
+                                        "Automatically suspend accounts that go over their package's bandwidth limit",
+                                    )}
                                 </Label>
                                 <p className="text-xs text-muted-foreground">
-                                    Akun dibuka kembali otomatis saat bulan
-                                    berganti. Tanpa ini, pemakaian di atas batas
-                                    hanya ditampilkan.
+                                    {t(
+                                        'Accounts are unsuspended automatically when the month changes. Without this, usage over the limit is only shown.',
+                                    )}
                                 </p>
                             </div>
                         </div>
@@ -1632,7 +1840,7 @@ function BandwidthPanel({ suspendOverLimit }: { suspendOverLimit: boolean }) {
                         <div>
                             <Button type="submit" disabled={processing}>
                                 {processing && <Spinner />}
-                                Simpan
+                                {t('Save')}
                             </Button>
                         </div>
                     </>
@@ -1648,8 +1856,11 @@ function MailLimitPanel({ limits }: { limits: MailLimits }) {
 
     return (
         <Panel
-            title="Batas kirim email"
-            description={`Dihitung per penerima dalam 24 jam, untuk email yang dikirim akun hosting (lewat login SMTP, webmail, maupun PHP mail() dan cron). Email yang melewati batas ditolak sementara dan dicoba lagi nanti, tidak dibuang. Kosongkan untuk tanpa batas. Bawaan per akun: ${limits.default_account}.`}
+            title={t('Email send limits')}
+            description={t(
+                'Counted per recipient over 24 hours, for email sent by hosting accounts (through SMTP login, webmail, or PHP mail() and cron). Email over the limit is deferred and retried later, not dropped. Leave empty for no limit. Default per account: :limit.',
+                { limit: limits.default_account },
+            )}
         >
             <Form
                 {...updateMailLimits.form()}
@@ -1661,7 +1872,7 @@ function MailLimitPanel({ limits }: { limits: MailLimits }) {
                         <div className="grid gap-4 sm:grid-cols-2">
                             <Field
                                 id="account"
-                                label="Per akun hosting"
+                                label={t('Per hosting account')}
                                 error={errors.account}
                             >
                                 <Input
@@ -1669,7 +1880,7 @@ function MailLimitPanel({ limits }: { limits: MailLimits }) {
                                     name="account"
                                     type="number"
                                     min={1}
-                                    placeholder="Tanpa batas"
+                                    placeholder={t('Unlimited')}
                                     value={account}
                                     onChange={(event) =>
                                         setAccount(event.target.value)
@@ -1679,7 +1890,9 @@ function MailLimitPanel({ limits }: { limits: MailLimits }) {
                             </Field>
                             <Field
                                 id="server"
-                                label="Seluruh server (semua akun digabung)"
+                                label={t(
+                                    'Whole server (all accounts combined)',
+                                )}
                                 error={errors.server}
                             >
                                 <Input
@@ -1687,7 +1900,7 @@ function MailLimitPanel({ limits }: { limits: MailLimits }) {
                                     name="server"
                                     type="number"
                                     min={1}
-                                    placeholder="Tanpa batas"
+                                    placeholder={t('Unlimited')}
                                     value={server}
                                     onChange={(event) =>
                                         setServer(event.target.value)
@@ -1708,7 +1921,7 @@ function MailLimitPanel({ limits }: { limits: MailLimits }) {
                                 }
                             >
                                 {processing ? <Spinner /> : <MailCheck />}
-                                Simpan batas kirim
+                                {t('Save send limits')}
                             </Button>
                         </div>
                     </>
@@ -1719,9 +1932,9 @@ function MailLimitPanel({ limits }: { limits: MailLimits }) {
 }
 
 const securityRoleLabels = {
-    admin: 'Admin',
-    reseller: 'Reseller',
-    user: 'Akun hosting',
+    admin: tk('Admin'),
+    reseller: tk('Reseller'),
+    user: tk('Hosting accounts'),
 } as const;
 
 /**
@@ -1752,13 +1965,15 @@ function SecurityPolicyPanel({ policy }: { policy: SecurityPolicy }) {
 
     return (
         <Panel
-            title="Kebijakan keamanan"
-            description="Wajibkan verifikasi dua langkah untuk admin dan reseller, dan atur panjang minimum kata sandi per peran. Panjang minimum hanya bisa memperkuat; server tidak pernah menurunkannya di bawah bawaan."
+            title={t('Security policy')}
+            description={t(
+                'Require two-factor authentication for admins and resellers, and set the minimum password length per role. The minimum can only make passwords stronger; the server never lowers it below the default.',
+            )}
         >
             <form onSubmit={submit} className="grid gap-6">
                 <fieldset className="grid gap-3">
                     <legend className="mb-1 text-sm font-medium">
-                        Wajib verifikasi dua langkah (2FA)
+                        {t('Require two-factor authentication (2FA)')}
                     </legend>
                     {(['admin', 'reseller'] as const).map((role) => (
                         <label
@@ -1769,7 +1984,7 @@ function SecurityPolicyPanel({ policy }: { policy: SecurityPolicy }) {
                                 checked={data.require_2fa.includes(role)}
                                 onCheckedChange={() => toggleRole(role)}
                             />
-                            {securityRoleLabels[role]}
+                            {t(securityRoleLabels[role])}
                         </label>
                     ))}
                     <InputError message={errors.require_2fa} />
@@ -1780,7 +1995,9 @@ function SecurityPolicyPanel({ policy }: { policy: SecurityPolicy }) {
                         <Field
                             key={role}
                             id={`min-${role}`}
-                            label={`Panjang minimum — ${securityRoleLabels[role]}`}
+                            label={t('Minimum length — :role', {
+                                role: t(securityRoleLabels[role]),
+                            })}
                             error={fieldErrors[`password_min_length.${role}`]}
                         >
                             <Input
@@ -1804,7 +2021,7 @@ function SecurityPolicyPanel({ policy }: { policy: SecurityPolicy }) {
                 <div>
                     <Button type="submit" disabled={processing}>
                         {processing ? <Spinner /> : <ShieldCheck />}
-                        Simpan kebijakan keamanan
+                        {t('Save security policy')}
                     </Button>
                 </div>
             </form>
@@ -1830,8 +2047,10 @@ function NameserverPanel({
 
     return (
         <Panel
-            title="Nameserver"
-            description="Dicantumkan di setiap zone DNS server ini. Arahkan nameserver domain customer ke nama-nama ini; menyimpan perubahan menulis ulang semua zone."
+            title={t('Nameservers')}
+            description={t(
+                "Listed in every DNS zone on this server. Point your customers' domain nameservers to these names; saving changes rewrites every zone.",
+            )}
         >
             <Form
                 {...updateNameservers.form()}
@@ -1843,7 +2062,7 @@ function NameserverPanel({
                         <div className="grid gap-4 sm:grid-cols-2">
                             <Field
                                 id="ns1"
-                                label="Nameserver 1"
+                                label={t('Nameserver 1')}
                                 error={errors.ns1}
                             >
                                 <Input
@@ -1862,7 +2081,7 @@ function NameserverPanel({
                             </Field>
                             <Field
                                 id="ns2"
-                                label="Nameserver 2"
+                                label={t('Nameserver 2')}
                                 error={errors.ns2}
                             >
                                 <Input
@@ -1874,26 +2093,30 @@ function NameserverPanel({
                                     }
                                     autoComplete="off"
                                     spellCheck={false}
-                                    placeholder="Opsional"
+                                    placeholder={t('Optional')}
                                     className="font-mono"
                                     aria-invalid={errors.ns2 ? true : undefined}
                                 />
                             </Field>
                         </div>
                         <p className="text-sm text-muted-foreground">
-                            Buat A record untuk setiap nameserver
-                            {publicIp !== null && (
-                                <>
-                                    {' '}
-                                    yang mengarah ke{' '}
-                                    <span className="font-mono">
-                                        {publicIp}
-                                    </span>
-                                </>
+                            {publicIp !== null
+                                ? t(
+                                      'Create an A record pointing to :ip for each nameserver.',
+                                      {
+                                          ip: (
+                                              <span className="font-mono">
+                                                  {publicIp}
+                                              </span>
+                                          ),
+                                      },
+                                  )
+                                : t(
+                                      'Create an A record for each nameserver.',
+                                  )}{' '}
+                            {t(
+                                "If a nameserver uses a domain whose zone is also on this server, also register it as a glue record at that domain's registrar.",
                             )}
-                            . Kalau nameserver memakai domain yang zonenya juga
-                            di server ini, daftarkan juga sebagai glue record di
-                            registrar domain itu.
                         </p>
                         <div>
                             <Button
@@ -1901,7 +2124,7 @@ function NameserverPanel({
                                 disabled={processing || isUnchanged}
                             >
                                 {processing ? <Spinner /> : <Network />}
-                                Simpan nameserver
+                                {t('Save nameservers')}
                             </Button>
                         </div>
                     </>

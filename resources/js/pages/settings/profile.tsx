@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import { t, tk } from '@/lib/i18n';
 import { edit } from '@/routes/profile';
 import type { Auth } from '@/types';
 import { send } from '@/routes/verification';
@@ -27,12 +28,12 @@ export default function Profile({
 
     return (
         <>
-            <Head title="Pengaturan profil" />
+            <Head title={t('Profile settings')} />
 
             <SettingsCard
                 icon={UserRound}
-                title="Profil"
-                description="Perbarui nama dan alamat email kamu."
+                title={t('Profile')}
+                description={t('Update your name and email address.')}
             >
                 <Form
                     {...ProfileController.update.form()}
@@ -45,7 +46,7 @@ export default function Profile({
                         <>
                             <div className="grid gap-5 sm:grid-cols-2">
                                 <div className="grid content-start gap-2">
-                                    <Label htmlFor="name">Nama</Label>
+                                    <Label htmlFor="name">{t('Name')}</Label>
 
                                     <Input
                                         id="name"
@@ -53,14 +54,14 @@ export default function Profile({
                                         name="name"
                                         required
                                         autoComplete="name"
-                                        placeholder="Nama lengkap"
+                                        placeholder={t('Full name')}
                                     />
 
                                     <InputError message={errors.name} />
                                 </div>
 
                                 <div className="grid content-start gap-2">
-                                    <Label htmlFor="email">Email</Label>
+                                    <Label htmlFor="email">{t('Email')}</Label>
 
                                     <Input
                                         id="email"
@@ -69,7 +70,7 @@ export default function Profile({
                                         name="email"
                                         required
                                         autoComplete="username"
-                                        placeholder="nama@email.com"
+                                        placeholder="name@email.com"
                                     />
 
                                     <InputError message={errors.email} />
@@ -82,15 +83,17 @@ export default function Profile({
                                         <MailWarning className="mt-0.5 size-5 shrink-0 text-warning-foreground" />
                                         <div className="space-y-1.5">
                                             <p className="text-foreground">
-                                                Alamat email kamu belum
-                                                diverifikasi.{' '}
+                                                {t(
+                                                    'Your email address is not verified yet.',
+                                                )}{' '}
                                                 <Link
                                                     href={send()}
                                                     as="button"
                                                     className="font-semibold text-primary underline-offset-4 hover:underline"
                                                 >
-                                                    Kirim ulang email
-                                                    verifikasi.
+                                                    {t(
+                                                        'Resend the verification email.',
+                                                    )}
                                                 </Link>
                                             </p>
 
@@ -98,8 +101,9 @@ export default function Profile({
                                                 'verification-link-sent' && (
                                                 <p className="flex items-center gap-1.5 font-medium text-success-foreground">
                                                     <CircleCheck className="size-4" />
-                                                    Tautan verifikasi baru sudah
-                                                    dikirim ke email kamu.
+                                                    {t(
+                                                        'A new verification link has been sent to your email.',
+                                                    )}
                                                 </p>
                                             )}
                                         </div>
@@ -112,7 +116,7 @@ export default function Profile({
                                     data-test="update-profile-button"
                                 >
                                     {processing && <Spinner />}
-                                    Simpan
+                                    {t('Save')}
                                 </Button>
                             </div>
                         </>
@@ -126,7 +130,7 @@ export default function Profile({
 Profile.layout = {
     breadcrumbs: [
         {
-            title: 'Pengaturan profil',
+            title: tk('Profile settings'),
             href: edit(),
         },
     ],

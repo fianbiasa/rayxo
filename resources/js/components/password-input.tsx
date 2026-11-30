@@ -2,6 +2,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import type { ComponentProps, Ref } from 'react';
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 export default function PasswordInput({
@@ -24,9 +25,7 @@ export default function PasswordInput({
                 onClick={() => setShowPassword((prev) => !prev)}
                 className="absolute inset-y-0 right-0 flex items-center rounded-r-xl px-3.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                 aria-label={
-                    showPassword
-                        ? 'Sembunyikan kata sandi'
-                        : 'Tampilkan kata sandi'
+                    showPassword ? t('Hide password') : t('Show password')
                 }
                 tabIndex={-1}
             >

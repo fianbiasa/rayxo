@@ -1,3 +1,5 @@
+import { t } from '@/lib/i18n';
+
 /**
  * Helpers of the file manager pages: paths relative to the home, which
  * files open in the editor or the preview, and the requests Inertia does
@@ -163,11 +165,11 @@ function xsrfToken(): string {
 /** The message to show for a failed request. */
 function failureMessage(status: number, body: string): string {
     if (status === 419) {
-        return 'Sesi kamu sudah habis. Muat ulang halaman, lalu coba lagi.';
+        return t('Your session has expired. Reload the page, then try again.');
     }
 
     if (status === 413) {
-        return 'Server menolak bagian upload yang terlalu besar.';
+        return t('The server refused a part of the upload that was too large.');
     }
 
     try {
@@ -183,7 +185,9 @@ function failureMessage(status: number, body: string): string {
         // Not JSON: fall through to the general message.
     }
 
-    return `Permintaan gagal (HTTP ${status}). Coba lagi sebentar lagi.`;
+    return t('The request failed (HTTP :status). Try again in a moment.', {
+        status,
+    });
 }
 
 /** Send JSON to the panel and return its answer, or throw its message. */
@@ -257,7 +261,7 @@ function sendChunk(
             }
         };
         request.onerror = () =>
-            reject(new Error('Koneksi terputus saat mengunggah.'));
+            reject(new Error(t('The connection was lost while uploading.')));
         request.send(form);
     });
 }

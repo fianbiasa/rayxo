@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { formatBytes, formatDateTime, formatRelative } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tc, tk } from '@/lib/i18n';
 import { destroy, retry } from '@/routes/admin/mail-queue';
 
 type QueuedMessage = {
@@ -37,12 +39,12 @@ type Props = {
 /**
  * Where a message waits, as a badge: the queues of Postfix in words.
  */
-const queues: Record<string, { status: string; label: string }> = {
-    deferred: { status: 'suspended', label: 'Tertunda' },
-    active: { status: 'running', label: 'Sedang dikirim' },
-    incoming: { status: 'queued', label: 'Masuk antrean' },
-    maildrop: { status: 'queued', label: 'Menunggu' },
-    hold: { status: 'cancelled', label: 'Ditahan' },
+const queues: Record<string, { status: string; label: TranslationKey }> = {
+    deferred: { status: 'suspended', label: tk('Deferred') },
+    active: { status: 'running', label: tk('Sending') },
+    incoming: { status: 'queued', label: tk('Incoming') },
+    maildrop: { status: 'queued', label: tk('Waiting') },
+    hold: { status: 'cancelled', label: tk('On hold') },
 };
 
 export default function MailQueue({ queue, error }: Props) {
@@ -88,11 +90,13 @@ export default function MailQueue({ queue, error }: Props) {
 
     return (
         <>
-            <Head title="Antrean Email" />
+            <Head title={t('Mail Queue')} />
 
             <PageHeader
-                title="Antrean Email"
-                description="Email dari server ini yang belum terkirim. Tertunda: server tujuan belum menerimanya, dan Postfix mencoba lagi otomatis sampai 5 hari. Menunggu: belum diproses, termasuk yang ditahan batas kirim harian; email itu berangkat sendiri begitu batasnya longgar lagi."
+                title={t('Mail Queue')}
+                description={t(
+                    "Email from this server that hasn't been sent yet. Deferred: the receiving server hasn't accepted it yet, and Postfix retries automatically for up to 5 days. Waiting: not processed yet, including email held back by the daily send limit; it goes out by itself once the limit frees up again.",
+                )}
                 actions={
                     <div className="flex flex-wrap gap-2">
                         <Button
@@ -103,14 +107,14 @@ export default function MailQueue({ queue, error }: Props) {
                             }
                         >
                             <RefreshCw />
-                            Muat ulang
+                            {t('Reload')}
                         </Button>
                         <Button
                             disabled={busy || messages.length === 0}
                             onClick={() => retryMessages()}
                         >
                             {busy ? <Spinner /> : <RotateCw />}
-                            Kirim ulang semua
+                            {t('Retry all')}
                         </Button>
                     </div>
                 }
@@ -131,27 +135,36 @@ export default function MailQueue({ queue, error }: Props) {
             )}
 
             {queue !== null && messages.length === 0 && (
-                <Panel title="Antrean kosong">
+                <Panel title={t('The queue is empty')}>
                     <p className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Inbox className="size-4" />
-                        Semua email dari server ini sudah terkirim.
+                        {t('All email from this server has been sent.')}
                     </p>
                 </Panel>
             )}
 
             {messages.length > 0 && (
                 <Panel
-                    title={`${queue?.total ?? 0} email di antrean`}
+                    title={tc(
+                        ':count message in the queue|:count messages in the queue',
+                        queue?.total ?? 0,
+                    )}
                     description={
                         (queue?.total ?? 0) > messages.length
-                            ? `Menampilkan ${messages.length} yang terbaru.`
+                            ? t('Showing the newest :count.', {
+                                  count: messages.length,
+                              })
                             : undefined
                     }
                     flush
                 >
                     {selected.length > 0 && (
                         <div className="flex items-center justify-between gap-3 border-t bg-muted/30 px-6 py-3 text-sm">
-                            <span>{selected.length} dipilih</span>
+                            <span>
+                                {t(':count selected', {
+                                    count: selected.length,
+                                })}
+                            </span>
                             <Button
                                 variant="destructive"
                                 size="sm"
@@ -159,7 +172,7 @@ export default function MailQueue({ queue, error }: Props) {
                                 onClick={() => setDeleting(selected)}
                             >
                                 <Trash2 />
-                                Hapus yang dipilih
+                                {t('Delete selected')}
                             </Button>
                         </div>
                     )}
@@ -169,7 +182,7 @@ export default function MailQueue({ queue, error }: Props) {
                                 <tr>
                                     <th className={`${tableStyles.th} w-10`}>
                                         <Checkbox
-                                            aria-label="Pilih semua"
+                                            aria-label={t('Select all')}
                                             checked={allSelected}
                                             onCheckedChange={(checked) =>
                                                 setSelected(
@@ -183,18 +196,24 @@ export default function MailQueue({ queue, error }: Props) {
                                             }
                                         />
                                     </th>
-                                    <th className={tableStyles.th}>Masuk</th>
                                     <th className={tableStyles.th}>
-                                        Pengirim dan penerima
+                                        {t('Arrived')}
                                     </th>
-                                    <th className={tableStyles.th}>Status</th>
+                                    <th className={tableStyles.th}>
+                                        {t('Sender and recipients')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Status')}
+                                    </th>
                                     <th
                                         className={`${tableStyles.th} hidden text-right sm:table-cell`}
                                     >
-                                        Ukuran
+                                        {t('Size')}
                                     </th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -236,16 +255,20 @@ export default function MailQueue({ queue, error }: Props) {
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>
-                            Hapus {deleting?.length ?? 0} email dari antrean?
+                            {tc(
+                                'Delete :count message from the queue?|Delete :count messages from the queue?',
+                                deleting?.length ?? 0,
+                            )}
                         </DialogTitle>
                         <DialogDescription>
-                            Email yang dihapus tidak akan dikirim dan tidak bisa
-                            dikembalikan. Pengirimnya tidak diberi tahu.
+                            {t(
+                                "Deleted messages won't be sent and can't be brought back. The sender isn't told.",
+                            )}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>
                         <DialogClose asChild>
-                            <Button variant="secondary">Batal</Button>
+                            <Button variant="secondary">{t('Cancel')}</Button>
                         </DialogClose>
                         <Button
                             variant="destructive"
@@ -255,7 +278,7 @@ export default function MailQueue({ queue, error }: Props) {
                             }
                         >
                             {busy ? <Spinner /> : <Trash2 />}
-                            Hapus
+                            {t('Delete')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -280,16 +303,17 @@ function MessageRow({
     onDelete: () => void;
 }) {
     const arrived = new Date(message.arrived_at * 1000).toISOString();
-    const badge = queues[message.queue] ?? {
-        status: 'queued',
-        label: message.queue,
-    };
+    const known = queues[message.queue];
+    const badge =
+        known === undefined
+            ? { status: 'queued', label: message.queue }
+            : { status: known.status, label: t(known.label) };
 
     return (
         <tr className={tableStyles.row}>
             <td className={`${tableStyles.td} w-10 align-top`}>
                 <Checkbox
-                    aria-label={`Pilih ${message.id}`}
+                    aria-label={t('Select :name', { name: message.id })}
                     checked={selected}
                     onCheckedChange={(checked) => onSelect(checked === true)}
                 />
@@ -305,9 +329,7 @@ function MessageRow({
             </td>
             <td className={`${tableStyles.td} align-top`}>
                 <div className="font-medium break-all">
-                    {message.sender === ''
-                        ? '(tanpa pengirim)'
-                        : message.sender}
+                    {message.sender === '' ? t('(no sender)') : message.sender}
                 </div>
                 <ul className="mt-1 grid gap-1 text-xs text-muted-foreground">
                     {message.recipients.map((recipient) => (
@@ -340,7 +362,7 @@ function MessageRow({
                             onClick={onRetry}
                         >
                             <RotateCw />
-                            Kirim ulang
+                            {t('Retry')}
                         </Button>
                     )}
                     <Button
@@ -348,7 +370,7 @@ function MessageRow({
                         size="sm"
                         disabled={busy}
                         onClick={onDelete}
-                        aria-label={`Hapus ${message.id}`}
+                        aria-label={t('Delete :name', { name: message.id })}
                     >
                         <Trash2 />
                     </Button>

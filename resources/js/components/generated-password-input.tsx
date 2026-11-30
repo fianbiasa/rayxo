@@ -2,6 +2,7 @@ import { Wand2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { t } from '@/lib/i18n';
 
 const uppercase = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const lowercase = 'abcdefghijkmnopqrstuvwxyz';
@@ -103,7 +104,7 @@ export function GeneratedPasswordInput({
                     setIsVisible(true);
                 }}
             >
-                <Wand2 /> Buat
+                <Wand2 /> {t('Generate')}
             </Button>
         </div>
     );

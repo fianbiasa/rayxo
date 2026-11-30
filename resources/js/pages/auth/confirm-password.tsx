@@ -4,6 +4,7 @@ import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import { t, tk } from '@/lib/i18n';
 import { store } from '@/routes/password/confirm';
 import {
     index as confirmOptions,
@@ -14,27 +15,27 @@ import PasskeyVerify from '@/components/passkey-verify';
 export default function ConfirmPassword() {
     return (
         <>
-            <Head title="Konfirmasi kata sandi" />
+            <Head title={t('Confirm password')} />
 
             <PasskeyVerify
                 routes={{
                     options: confirmOptions(),
                     submit: confirmStore(),
                 }}
-                label="Konfirmasi dengan passkey"
-                loadingLabel="Mengonfirmasi..."
-                separator="Atau konfirmasi dengan kata sandi"
+                label={t('Confirm with a passkey')}
+                loadingLabel={t('Confirming...')}
+                separator={t('Or confirm with your password')}
             />
 
             <Form {...store.form()} resetOnSuccess={['password']}>
                 {({ processing, errors }) => (
                     <div className="flex flex-col gap-6">
                         <div className="grid gap-2">
-                            <Label htmlFor="password">Kata sandi</Label>
+                            <Label htmlFor="password">{t('Password')}</Label>
                             <PasswordInput
                                 id="password"
                                 name="password"
-                                placeholder="Kata sandi"
+                                placeholder={t('Password')}
                                 autoComplete="current-password"
                                 autoFocus
                             />
@@ -48,7 +49,7 @@ export default function ConfirmPassword() {
                             data-test="confirm-password-button"
                         >
                             {processing && <Spinner />}
-                            Konfirmasi kata sandi
+                            {t('Confirm password')}
                         </Button>
                     </div>
                 )}
@@ -58,7 +59,8 @@ export default function ConfirmPassword() {
 }
 
 ConfirmPassword.layout = {
-    title: 'Konfirmasi kata sandi',
-    description:
-        'Ini area yang dilindungi. Konfirmasi kata sandi kamu sebelum melanjutkan.',
+    title: tk('Confirm password'),
+    description: tk(
+        'This is a protected area. Confirm your password before you continue.',
+    ),
 };

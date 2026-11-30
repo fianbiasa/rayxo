@@ -1,5 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tk } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
@@ -9,27 +11,29 @@ type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
  * with its label and color. Busy statuses pulse, so a page that refreshes
  * itself shows it is still working.
  */
-const statuses: Record<string, { label: string; tone: Tone; busy?: boolean }> =
-    {
-        active: { label: 'Aktif', tone: 'success' },
-        success: { label: 'Berhasil', tone: 'success' },
-        pending: { label: 'Disiapkan', tone: 'info', busy: true },
-        queued: { label: 'Antre', tone: 'info', busy: true },
-        running: { label: 'Berjalan', tone: 'info', busy: true },
-        deleting: { label: 'Dihapus', tone: 'warning', busy: true },
-        removing: { label: 'Dilepas', tone: 'warning', busy: true },
-        replacing: { label: 'Diganti', tone: 'info', busy: true },
-        suspended: { label: 'Suspend', tone: 'warning' },
-        failed: { label: 'Gagal', tone: 'danger' },
-        cancelled: { label: 'Dibatalkan', tone: 'neutral' },
-        completed: { label: 'Selesai', tone: 'success' },
-        skipped: { label: 'Dilewati', tone: 'warning' },
-        backing_up: { label: 'Backup', tone: 'info', busy: true },
-        downloading: { label: 'Mengunduh', tone: 'info', busy: true },
-        restoring: { label: 'Dipulihkan', tone: 'info', busy: true },
-        reading: { label: 'Membaca', tone: 'info', busy: true },
-        converting: { label: 'Mengubah', tone: 'info', busy: true },
-    };
+const statuses: Record<
+    string,
+    { label: TranslationKey; tone: Tone; busy?: boolean }
+> = {
+    active: { label: tk('Active'), tone: 'success' },
+    success: { label: tk('Succeeded'), tone: 'success' },
+    pending: { label: tk('Setting up'), tone: 'info', busy: true },
+    queued: { label: tk('Queued'), tone: 'info', busy: true },
+    running: { label: tk('Running'), tone: 'info', busy: true },
+    deleting: { label: tk('Deleting'), tone: 'warning', busy: true },
+    removing: { label: tk('Removing'), tone: 'warning', busy: true },
+    replacing: { label: tk('Replacing'), tone: 'info', busy: true },
+    suspended: { label: tk('Suspended'), tone: 'warning' },
+    failed: { label: tk('Failed'), tone: 'danger' },
+    cancelled: { label: tk('Cancelled'), tone: 'neutral' },
+    completed: { label: tk('Completed'), tone: 'success' },
+    skipped: { label: tk('Skipped'), tone: 'warning' },
+    backing_up: { label: tk('Backing up'), tone: 'info', busy: true },
+    downloading: { label: tk('Downloading'), tone: 'info', busy: true },
+    restoring: { label: tk('Restoring'), tone: 'info', busy: true },
+    reading: { label: tk('Reading'), tone: 'info', busy: true },
+    converting: { label: tk('Converting'), tone: 'info', busy: true },
+};
 
 const tones: Record<Tone, string> = {
     success: 'bg-success/10 text-success-foreground ring-success/20',
@@ -64,7 +68,7 @@ export function StatusBadge({
     className?: string;
 }) {
     const known = statuses[status] ?? {
-        label: status,
+        label: undefined,
         tone: 'neutral' as Tone,
     };
 
@@ -87,7 +91,7 @@ export function StatusBadge({
                     )}
                 />
             )}
-            {label ?? known.label}
+            {label ?? (known.label === undefined ? status : t(known.label))}
         </span>
     );
 }

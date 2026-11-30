@@ -4,8 +4,10 @@ namespace App\Models;
 
 use App\Enums\AccountStatus;
 use App\Enums\Role;
+use App\Services\ServerSettingsService;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Contracts\Translation\HasLocalePreference;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -51,6 +53,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property int|null $ipv4_address_id The IPv4 address of its own a hosting account's websites are served on; null is the server's.
  * @property int|null $ipv6_address_id The same for IPv6.
  * @property string|null $cron_email Where cron mails the output of the account's jobs; null mails nothing.
+ * @property string|null $locale The language the account picked for the panel ("id", "en"); null follows the server's default.
  * @property Carbon|null $last_login_at
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
@@ -61,7 +64,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  */
 #[Fillable(['username', 'name', 'email', 'password'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
-class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
+class User extends Authenticatable implements HasLocalePreference, MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
@@ -120,6 +123,16 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         $hash = md5(Str::lower(trim($this->email)));
 
         return "https://www.gravatar.com/avatar/{$hash}?d=404&s=160";
+    }
+
+    /**
+     * The language of the panel for this account, which its email (such as
+     * a password reset) and alerts are written in: the one it picked, else
+     * the server's default.
+     */
+    public function preferredLocale(): string
+    {
+        return $this->locale ?? app(ServerSettingsService::class)->defaultLocale();
     }
 
     /**

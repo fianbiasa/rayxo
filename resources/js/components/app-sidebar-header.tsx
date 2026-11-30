@@ -10,6 +10,7 @@ import { SidebarTrigger } from '@/components/ui/sidebar';
 import { UserInfo } from '@/components/user-info';
 import { UserMenuContent } from '@/components/user-menu-content';
 import { useAppearance } from '@/hooks/use-appearance';
+import { t } from '@/lib/i18n';
 import type { BreadcrumbItem as BreadcrumbItemType } from '@/types';
 
 /**
@@ -33,7 +34,11 @@ export function AppSidebarHeader(_props: {
                 <button
                     type="button"
                     onClick={() => updateAppearance(dark ? 'light' : 'dark')}
-                    aria-label={dark ? 'Pakai tema terang' : 'Pakai tema gelap'}
+                    aria-label={
+                        dark
+                            ? t('Switch to light theme')
+                            : t('Switch to dark theme')
+                    }
                     className="flex size-11 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-card hover:text-foreground hover:shadow-card"
                 >
                     {dark ? (

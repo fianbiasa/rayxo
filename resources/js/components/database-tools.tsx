@@ -16,6 +16,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { uploadFile } from '@/lib/file-manager';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tc, tk } from '@/lib/i18n';
 import {
     destroy as destroyRemoteHost,
     store as storeRemoteHost,
@@ -37,15 +39,15 @@ export type RemoteAccess = {
 export function RemoteAccessPanel({ remote }: { remote: RemoteAccess }) {
     return (
         <Panel
-            title="Akses dari luar server"
-            description={`Izinkan aplikasi di komputer atau server lain terhubung ke database kamu, dengan user database yang sama. Paling banyak ${remote.max} host.`}
+            title={t('Remote access')}
+            description={`${t('Allow apps on other computers or servers to connect to your databases, using the same database users.')} ${tc('At most :count host.|At most :count hosts.', remote.max)}`}
         >
             <div className="grid gap-5">
                 {!remote.enabled && (
                     <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
-                        Administrator belum membuka akses database dari luar
-                        server. Host yang ditambahkan di sini baru bisa
-                        terhubung setelah dibuka.
+                        {t(
+                            'The administrator has not opened remote database access yet. Hosts added here can only connect once it is open.',
+                        )}
                     </p>
                 )}
 
@@ -62,8 +64,10 @@ export function RemoteAccessPanel({ remote }: { remote: RemoteAccess }) {
                                     name="host"
                                     required
                                     maxLength={64}
-                                    placeholder="203.0.113.7, 192.168.1.0/24 atau %"
-                                    aria-label="Host"
+                                    placeholder={t(
+                                        '203.0.113.7, 192.168.1.0/24 or %',
+                                    )}
+                                    aria-label={t('Host')}
                                     className="font-mono"
                                     aria-invalid={
                                         errors.host ? true : undefined
@@ -73,7 +77,7 @@ export function RemoteAccessPanel({ remote }: { remote: RemoteAccess }) {
                             </div>
                             <Button disabled={processing}>
                                 {processing ? <Spinner /> : <Plus />}
-                                Izinkan
+                                {t('Allow')}
                             </Button>
                         </>
                     )}
@@ -81,7 +85,9 @@ export function RemoteAccessPanel({ remote }: { remote: RemoteAccess }) {
 
                 {remote.hosts.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                        Belum ada; database hanya bisa dipakai dari server ini.
+                        {t(
+                            'None yet; databases can only be used from this server.',
+                        )}
                     </p>
                 ) : (
                     <ul className="divide-y rounded-xl border">
@@ -93,13 +99,15 @@ export function RemoteAccessPanel({ remote }: { remote: RemoteAccess }) {
                                 <span className="flex items-center gap-2 font-mono text-sm">
                                     <Globe className="size-4 text-muted-foreground" />
                                     {host.host === '%'
-                                        ? '% (semua host)'
+                                        ? t('% (any host)')
                                         : host.host}
                                 </span>
                                 <Button
                                     variant="ghost"
                                     size="icon"
-                                    aria-label={`Hapus ${host.host}`}
+                                    aria-label={t('Remove :host', {
+                                        host: host.host,
+                                    })}
                                     onClick={() =>
                                         router.delete(
                                             destroyRemoteHost.url(host.id),
@@ -116,12 +124,16 @@ export function RemoteAccessPanel({ remote }: { remote: RemoteAccess }) {
 
                 {remote.host && (
                     <p className="text-sm text-muted-foreground">
-                        Dari luar, hubungkan ke{' '}
-                        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
-                            {remote.host}
-                        </code>{' '}
-                        port 3306. Port itu mungkin juga perlu dibuka di
-                        firewall penyedia VPS.
+                        {t(
+                            "From outside, connect to :host on port 3306. That port may also need to be opened in the VPS provider's firewall.",
+                            {
+                                host: (
+                                    <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+                                        {remote.host}
+                                    </code>
+                                ),
+                            },
+                        )}
                     </p>
                 )}
             </div>
@@ -175,7 +187,7 @@ export function DatabaseImportForm({
             setError(
                 exception instanceof Error
                     ? exception.message
-                    : 'Upload gagal.',
+                    : t('Upload failed.'),
             );
 
             return;
@@ -189,7 +201,7 @@ export function DatabaseImportForm({
                 onSuccess,
                 onError: (errors) => {
                     setProgress(null);
-                    setError(Object.values(errors)[0] ?? 'Import gagal.');
+                    setError(Object.values(errors)[0] ?? t('Import failed.'));
                 },
             },
         );
@@ -198,16 +210,18 @@ export function DatabaseImportForm({
     return (
         <form onSubmit={submit} className="grid gap-5">
             <DialogHeader>
-                <DialogTitle>Import ke {database.name}</DialogTitle>
+                <DialogTitle>
+                    {t('Import into :name', { name: database.name })}
+                </DialogTitle>
                 <DialogDescription>
-                    File .sql atau .sql.gz (misalnya hasil export phpMyAdmin
-                    atau mysqldump). Isinya dijalankan di database ini dan bisa
-                    menimpa tabel yang namanya sama.
+                    {t(
+                        'A .sql or .sql.gz file (such as an export from phpMyAdmin or mysqldump). It runs in this database and can overwrite tables with the same names.',
+                    )}
                 </DialogDescription>
             </DialogHeader>
 
             <div className="grid gap-2">
-                <Label htmlFor="import-file">File</Label>
+                <Label htmlFor="import-file">{t('File')}</Label>
                 <Input
                     id="import-file"
                     type="file"
@@ -231,7 +245,7 @@ export function DatabaseImportForm({
             <DialogFooter className="gap-2">
                 <DialogClose asChild>
                     <Button type="button" variant="secondary">
-                        Batal
+                        {t('Cancel')}
                     </Button>
                 </DialogClose>
                 <Button
@@ -240,35 +254,42 @@ export function DatabaseImportForm({
                 >
                     {progress !== null ? <Spinner /> : <FileUp />}
                     {progress !== null && progress < 1
-                        ? `Mengunggah ${Math.round(progress * 100)}%`
-                        : 'Import'}
+                        ? t('Uploading :percent%', {
+                              percent: Math.round(progress * 100),
+                          })
+                        : t('Import')}
                 </Button>
             </DialogFooter>
         </form>
     );
 }
 
-const operations: { value: string; label: string; description: string }[] = [
+const operations: {
+    value: string;
+    label: TranslationKey;
+    description: TranslationKey;
+}[] = [
     {
         value: 'check',
-        label: 'Periksa',
-        description: 'Cek apakah ada tabel yang rusak.',
+        label: tk('Check'),
+        description: tk('Check whether any tables are damaged.'),
     },
     {
         value: 'repair',
-        label: 'Perbaiki',
-        description:
-            'Perbaiki tabel MyISAM/Aria yang rusak; tabel InnoDB memperbaiki dirinya sendiri.',
+        label: tk('Repair'),
+        description: tk(
+            'Repair damaged MyISAM/Aria tables; InnoDB tables repair themselves.',
+        ),
     },
     {
         value: 'optimize',
-        label: 'Optimalkan',
-        description: 'Rapikan tabel dan kembalikan ruang yang tidak terpakai.',
+        label: tk('Optimize'),
+        description: tk('Tidy up the tables and reclaim unused space.'),
     },
     {
         value: 'analyze',
-        label: 'Analisis',
-        description: 'Perbarui statistik indeks supaya query lebih cepat.',
+        label: tk('Analyze'),
+        description: tk('Update the index statistics so queries run faster.'),
     },
 ];
 
@@ -298,10 +319,13 @@ export function DatabaseMaintenanceForm({
     return (
         <div className="grid gap-5">
             <DialogHeader>
-                <DialogTitle>Periksa tabel {database.name}</DialogTitle>
+                <DialogTitle>
+                    {t('Check the tables of :name', { name: database.name })}
+                </DialogTitle>
                 <DialogDescription>
-                    Dijalankan di semua tabel database ini. Pada database besar
-                    bisa makan waktu beberapa menit.
+                    {t(
+                        'Runs on every table of this database. On a large database it can take a few minutes.',
+                    )}
                 </DialogDescription>
             </DialogHeader>
 
@@ -322,9 +346,11 @@ export function DatabaseMaintenanceForm({
                             className="mt-1 accent-primary"
                         />
                         <span className="grid gap-0.5">
-                            <span className="font-medium">{option.label}</span>
+                            <span className="font-medium">
+                                {t(option.label)}
+                            </span>
                             <span className="text-xs text-muted-foreground">
-                                {option.description}
+                                {t(option.description)}
                             </span>
                         </span>
                     </label>
@@ -335,19 +361,19 @@ export function DatabaseMaintenanceForm({
 
             {lines !== null && (
                 <pre className="max-h-64 overflow-auto rounded-xl bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap">
-                    {lines.length === 0 ? 'Tidak ada tabel.' : lines.join('\n')}
+                    {lines.length === 0 ? t('No tables.') : lines.join('\n')}
                 </pre>
             )}
 
             <DialogFooter className="gap-2">
                 <DialogClose asChild>
                     <Button type="button" variant="secondary">
-                        Tutup
+                        {t('Close')}
                     </Button>
                 </DialogClose>
                 <Button onClick={run} disabled={http.processing}>
                     {http.processing ? <Spinner /> : <Wrench />}
-                    Jalankan
+                    {t('Run')}
                 </Button>
             </DialogFooter>
         </div>

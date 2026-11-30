@@ -8,7 +8,9 @@ use App\Jobs\SendVerificationCode;
 use App\Models\NotificationChannel;
 use App\Models\User;
 use App\Support\NotificationEvents;
+use Closure;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -134,8 +136,10 @@ class NotificationService
     /**
      * An alert about a hosting account, for the account itself, its
      * reseller and the administrators.
+     *
+     * @param  Closure(): array{0: string, 1: string}  $message  the subject and body, see send()
      */
-    public function aboutAccount(User $account, string $event, string $subject, string $body, string $key, int $hours = self::DEDUPE_HOURS): int
+    public function aboutAccount(User $account, string $event, Closure $message, string $key, int $hours = self::DEDUPE_HOURS): int
     {
         $recipients = collect([$account]);
 
@@ -143,15 +147,17 @@ class NotificationService
             $recipients->push($account->owner);
         }
 
-        return $this->send($recipients->merge($this->admins()), $event, $subject, $body, $key, $hours);
+        return $this->send($recipients->merge($this->admins()), $event, $message, $key, $hours);
     }
 
     /**
      * An alert about the server, for the administrators.
+     *
+     * @param  Closure(): array{0: string, 1: string}  $message  the subject and body, see send()
      */
-    public function toAdmins(string $event, string $subject, string $body, string $key, int $hours = self::DEDUPE_HOURS): int
+    public function toAdmins(string $event, Closure $message, string $key, int $hours = self::DEDUPE_HOURS): int
     {
-        return $this->send($this->admins(), $event, $subject, $body, $key, $hours);
+        return $this->send($this->admins(), $event, $message, $key, $hours);
     }
 
     /**
@@ -160,9 +166,14 @@ class NotificationService
      * An unverified target is skipped. Returns how many channels it was queued
      * for.
      *
+     * The message gives the subject and body, written with __(): it is called
+     * in each recipient's language, so everyone reads the alert in the
+     * language they use the panel in.
+     *
      * @param  Collection<int, User>  $recipients
+     * @param  Closure(): array{0: string, 1: string}  $message
      */
-    public function send(Collection $recipients, string $event, string $subject, string $body, string $key, int $hours = self::DEDUPE_HOURS): int
+    public function send(Collection $recipients, string $event, Closure $message, string $key, int $hours = self::DEDUPE_HOURS): int
     {
         if (! Cache::add('alert:'.$key, true, now()->addHours($hours))) {
             return 0;
@@ -177,11 +188,34 @@ class NotificationService
             ->filter(fn (NotificationChannel $channel): bool => in_array($event, $channel->events, true)
                 && in_array($event, NotificationEvents::for($channel->user->role), true));
 
+        $written = [];
+
         foreach ($channels as $channel) {
+            $locale = $channel->user->preferredLocale();
+            [$subject, $body] = $written[$locale] ??= $this->inLocale($locale, $message);
+
             DeliverAlert::dispatch($channel->id, $subject, $body);
         }
 
         return $channels->count();
+    }
+
+    /**
+     * Write the alert's subject and body in a language.
+     *
+     * @param  Closure(): array{0: string, 1: string}  $message
+     * @return array{0: string, 1: string}
+     */
+    private function inLocale(string $locale, Closure $message): array
+    {
+        $current = App::getLocale();
+        App::setLocale($locale);
+
+        try {
+            return $message();
+        } finally {
+            App::setLocale($current);
+        }
     }
 
     /**

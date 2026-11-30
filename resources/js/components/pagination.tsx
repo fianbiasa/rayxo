@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 import { Button } from '@/components/ui/button';
+import { t } from '@/lib/i18n';
 import type { Paginated } from '@/types';
 
 export function Pagination<T>({ page }: { page: Paginated<T> }) {
@@ -9,33 +10,37 @@ export function Pagination<T>({ page }: { page: Paginated<T> }) {
 
     return (
         <nav
-            aria-label="Halaman"
+            aria-label={t('Pagination')}
             className="flex items-center justify-between gap-4 text-sm text-muted-foreground"
         >
             <span>
-                {page.from}–{page.to} dari {page.total}
+                {t(':from–:to of :total', {
+                    from: page.from,
+                    to: page.to,
+                    total: page.total,
+                })}
             </span>
             <div className="flex gap-2">
                 {page.prev_page_url ? (
                     <Button variant="outline" size="sm" asChild>
                         <Link href={page.prev_page_url} preserveScroll>
-                            Sebelumnya
+                            {t('Previous')}
                         </Link>
                     </Button>
                 ) : (
                     <Button variant="outline" size="sm" disabled>
-                        Sebelumnya
+                        {t('Previous')}
                     </Button>
                 )}
                 {page.next_page_url ? (
                     <Button variant="outline" size="sm" asChild>
                         <Link href={page.next_page_url} preserveScroll>
-                            Berikutnya
+                            {t('Next')}
                         </Link>
                     </Button>
                 ) : (
                     <Button variant="outline" size="sm" disabled>
-                        Berikutnya
+                        {t('Next')}
                     </Button>
                 )}
             </div>

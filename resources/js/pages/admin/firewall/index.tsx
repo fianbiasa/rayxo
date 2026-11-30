@@ -18,6 +18,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDateTime, formatRelative } from '@/lib/format';
+import { t } from '@/lib/i18n';
 import {
     apply as applyRoute,
     cancel as cancelRoute,
@@ -77,11 +78,13 @@ export default function FirewallIndex({ status, error }: Props) {
 
     return (
         <>
-            <Head title="Firewall" />
+            <Head title={t('Firewall')} />
 
             <PageHeader
-                title="Firewall"
-                description="Firewall server (nftables) yang kamu kelola dari sini. Mati sampai kamu nyalakan. Port layanan RAYXO (SSH, panel, web, email, FTP, DNS) selalu terbuka, dan setiap perubahan dicoba dulu — kalau tidak kamu konfirmasi dalam 5 menit, otomatis dikembalikan supaya kamu tidak terkunci."
+                title={t('Firewall')}
+                description={t(
+                    "The server's firewall (nftables), managed from here. It is off until you turn it on. RAYXO's service ports (SSH, panel, web, email, FTP, DNS) are always open, and every change is tried first — if you don't confirm it within 5 minutes, it is reverted automatically so you don't get locked out.",
+                )}
             />
 
             {error !== null && (
@@ -96,32 +99,49 @@ export default function FirewallIndex({ status, error }: Props) {
                     {status.pending && <PendingTrial trial={status.pending} />}
 
                     <Panel
-                        title="Status"
-                        description="Firewall hanya memblokir koneksi masuk. Koneksi keluar server dan balasan koneksi yang sedang berjalan tidak terpengaruh."
+                        title={t('Status')}
+                        description={t(
+                            "The firewall only blocks incoming connections. The server's outgoing connections and replies to connections already in progress are not affected.",
+                        )}
                     >
                         <div className="flex items-center gap-3">
                             {status.active.enabled ? (
-                                <StatusBadge status="active" label="Aktif" />
+                                <StatusBadge
+                                    status="active"
+                                    label={t('Active')}
+                                />
                             ) : (
-                                <StatusBadge status="cancelled" label="Mati" />
+                                <StatusBadge
+                                    status="cancelled"
+                                    label={t('Off')}
+                                />
                             )}
                             <span className="text-sm text-muted-foreground">
                                 {status.active.enabled
-                                    ? 'Firewall menyaring koneksi masuk sesuai aturan di bawah.'
-                                    : 'Semua port terbuka seperti biasa (diatur di provider VPS-mu).'}
+                                    ? t(
+                                          'The firewall filters incoming connections by the rules below.',
+                                      )
+                                    : t(
+                                          'All ports are open as usual (as configured at your VPS provider).',
+                                      )}
                             </span>
                         </div>
 
                         <div className="mt-4 text-sm">
-                            <div className="font-medium">Selalu terbuka</div>
+                            <div className="font-medium">
+                                {t('Always open')}
+                            </div>
                             <p className="mt-1 text-muted-foreground">
-                                Port layanan RAYXO tidak bisa ditutup, supaya
-                                kamu tidak terkunci:
+                                {t(
+                                    "RAYXO's service ports can't be closed, so you don't lock yourself out:",
+                                )}
                             </p>
                             <p className="mt-1 font-mono text-xs break-all text-muted-foreground">
-                                TCP {status.always_open_tcp.join(', ')},{' '}
-                                {status.ftp_passive} (FTP passive) · UDP{' '}
-                                {status.always_open_udp.join(', ')}
+                                {t('TCP :tcp, :ftp (passive FTP) · UDP :udp', {
+                                    tcp: status.always_open_tcp.join(', '),
+                                    ftp: status.ftp_passive,
+                                    udp: status.always_open_udp.join(', '),
+                                })}
                             </p>
                         </div>
                     </Panel>
@@ -157,17 +177,20 @@ function PendingTrial({ trial }: { trial: Trial }) {
             <AlertDescription>
                 <div className="space-y-3">
                     <p>
-                        Perubahan firewall sedang <strong>dicoba</strong>. Kalau
-                        kamu masih bisa membuka halaman ini, berarti aksesmu
-                        aman — konfirmasi supaya perubahan ini permanen. Kalau
-                        tidak dikonfirmasi, firewall otomatis dikembalikan{' '}
-                        <span
-                            className="whitespace-nowrap"
-                            title={formatDateTime(trial.expires_at)}
-                        >
-                            {formatRelative(trial.expires_at)}
-                        </span>
-                        .
+                        {t(
+                            "A firewall change is being :tried. If you can still open this page, your access is safe — confirm it to make the change permanent. If it isn't confirmed, the firewall reverts automatically :time.",
+                            {
+                                tried: <strong>{t('tried out')}</strong>,
+                                time: (
+                                    <span
+                                        className="whitespace-nowrap"
+                                        title={formatDateTime(trial.expires_at)}
+                                    >
+                                        {formatRelative(trial.expires_at)}
+                                    </span>
+                                ),
+                            },
+                        )}
                     </p>
                     <div className="flex gap-2">
                         <Button
@@ -176,7 +199,7 @@ function PendingTrial({ trial }: { trial: Trial }) {
                             onClick={() => send('confirm')}
                         >
                             {processing === 'confirm' && <Spinner />}
-                            Konfirmasi
+                            {t('Confirm')}
                         </Button>
                         <Button
                             size="sm"
@@ -185,7 +208,7 @@ function PendingTrial({ trial }: { trial: Trial }) {
                             onClick={() => send('cancel')}
                         >
                             {processing === 'cancel' && <Spinner />}
-                            Batalkan sekarang
+                            {t('Cancel now')}
                         </Button>
                     </div>
                 </div>
@@ -253,8 +276,10 @@ function Editor({ active }: { active: Config }) {
 
     return (
         <Panel
-            title="Aturan"
-            description="Port tambahan di luar layanan RAYXO, dan alamat yang selalu diizinkan atau selalu diblokir."
+            title={t('Rules')}
+            description={t(
+                "Extra ports beyond RAYXO's services, and addresses that are always allowed or always blocked.",
+            )}
         >
             <div className="flex items-center gap-3">
                 <input
@@ -265,42 +290,46 @@ function Editor({ active }: { active: Config }) {
                     onChange={(event) => setEnabled(event.target.checked)}
                 />
                 <label htmlFor="fw-enabled" className="text-sm font-medium">
-                    Nyalakan firewall
+                    {t('Turn on the firewall')}
                 </label>
             </div>
 
             <div className="mt-6 grid gap-6 lg:grid-cols-2">
                 <ListField
-                    label="Port TCP tambahan"
-                    placeholder="mis. 8080"
+                    label={t('Extra TCP ports')}
+                    placeholder={t('e.g. 8080')}
                     values={tcp}
                     onChange={setTcp}
                     valid={isPort}
-                    invalidMessage="Masukkan nomor port 1–65535."
+                    invalidMessage={t('Enter a port number from 1 to 65535.')}
                 />
                 <ListField
-                    label="Port UDP tambahan"
-                    placeholder="mis. 1194"
+                    label={t('Extra UDP ports')}
+                    placeholder={t('e.g. 1194')}
                     values={udp}
                     onChange={setUdp}
                     valid={isPort}
-                    invalidMessage="Masukkan nomor port 1–65535."
+                    invalidMessage={t('Enter a port number from 1 to 65535.')}
                 />
                 <ListField
-                    label="Selalu izinkan (IP/CIDR)"
-                    placeholder="mis. 203.0.113.7 atau 203.0.113.0/24"
+                    label={t('Always allow (IP/CIDR)')}
+                    placeholder={t('e.g. 203.0.113.7 or 203.0.113.0/24')}
                     values={allow}
                     onChange={setAllow}
                     valid={isIpOrCidr}
-                    invalidMessage="Masukkan alamat IP atau rentang CIDR yang benar."
+                    invalidMessage={t(
+                        'Enter a valid IP address or CIDR range.',
+                    )}
                 />
                 <ListField
-                    label="Selalu blokir (IP/CIDR)"
-                    placeholder="mis. 198.51.100.9"
+                    label={t('Always block (IP/CIDR)')}
+                    placeholder={t('e.g. 198.51.100.9')}
                     values={deny}
                     onChange={setDeny}
                     valid={isIpOrCidr}
-                    invalidMessage="Masukkan alamat IP atau rentang CIDR yang benar."
+                    invalidMessage={t(
+                        'Enter a valid IP address or CIDR range.',
+                    )}
                 />
             </div>
 
@@ -315,32 +344,31 @@ function Editor({ active }: { active: Config }) {
             <div className="mt-6">
                 <Button disabled={saving} onClick={onApply}>
                     {saving && <Spinner />}
-                    {enabled ? 'Terapkan firewall' : 'Matikan firewall'}
+                    {enabled
+                        ? t('Apply the firewall')
+                        : t('Turn off the firewall')}
                 </Button>
             </div>
 
             <Dialog open={confirming} onOpenChange={setConfirming}>
                 <DialogContent className="rounded-2xl">
                     <DialogHeader>
-                        <DialogTitle>Nyalakan firewall?</DialogTitle>
+                        <DialogTitle>{t('Turn on the firewall?')}</DialogTitle>
                         <DialogDescription>
-                            Firewall akan aktif untuk masa coba 5 menit.
-                            Pastikan kamu masih bisa membuka panel dan SSH
-                            setelahnya, lalu klik Konfirmasi di banner yang
-                            muncul. Kalau tidak dikonfirmasi, firewall otomatis
-                            dikembalikan ke keadaan sebelumnya — jadi kamu tidak
-                            akan terkunci.
+                            {t(
+                                "The firewall will be on for a 5-minute trial. Make sure you can still open the panel and SSH afterwards, then click Confirm in the banner that appears. If it isn't confirmed, the firewall reverts automatically to how it was before — so you won't be locked out.",
+                            )}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button disabled={saving} onClick={submit}>
                             {saving && <Spinner />}
-                            Terapkan untuk dicoba
+                            {t('Apply as a trial')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -425,7 +453,7 @@ function ListField({
                             {value}
                             <button
                                 type="button"
-                                aria-label={`Hapus ${value}`}
+                                aria-label={t('Delete :name', { name: value })}
                                 className="text-muted-foreground hover:text-foreground"
                                 onClick={() =>
                                     onChange(values.filter((v) => v !== value))

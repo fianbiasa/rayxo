@@ -6,9 +6,15 @@ import AppLayout from '@/layouts/app-layout';
 import AuthLayout from '@/layouts/auth-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 import { titleName } from '@/lib/branding';
+import { loadTranslations, reloadWhenTheLanguageChanges } from '@/lib/i18n';
 import { keepNumberFieldsFromTheWheel } from '@/lib/number-fields';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
+
+// The server sets the page's language; its translations load before the
+// first render, so no text ever shows in the wrong language.
+await loadTranslations(document.documentElement.lang);
+reloadWhenTheLanguageChanges();
 
 void createInertiaApp({
     title: (title) =>

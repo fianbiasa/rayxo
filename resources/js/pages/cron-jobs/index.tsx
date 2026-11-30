@@ -26,6 +26,8 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tc, tk } from '@/lib/i18n';
 import { destroy, store, update } from '@/routes/cron-jobs';
 import { update as updateEmail } from '@/routes/cron-jobs/email';
 import type { AccountLimits } from '@/types';
@@ -52,32 +54,32 @@ type Action =
     | { type: 'delete'; job: CronJobRow };
 
 const presets = [
-    { schedule: '* * * * *', label: 'Setiap menit' },
-    { schedule: '*/5 * * * *', label: 'Setiap 5 menit' },
-    { schedule: '*/15 * * * *', label: 'Setiap 15 menit' },
-    { schedule: '0 * * * *', label: 'Setiap jam' },
-    { schedule: '0 0 * * *', label: 'Setiap hari, jam 00:00' },
-    { schedule: '0 0 * * 0', label: 'Setiap Minggu, jam 00:00' },
-    { schedule: '0 0 1 * *', label: 'Setiap tanggal 1, jam 00:00' },
+    { schedule: '* * * * *', label: tk('Every minute') },
+    { schedule: '*/5 * * * *', label: tk('Every 5 minutes') },
+    { schedule: '*/15 * * * *', label: tk('Every 15 minutes') },
+    { schedule: '0 * * * *', label: tk('Every hour') },
+    { schedule: '0 0 * * *', label: tk('Every day at 00:00') },
+    { schedule: '0 0 * * 0', label: tk('Every Sunday at 00:00') },
+    { schedule: '0 0 1 * *', label: tk('Every month on the 1st at 00:00') },
 ];
 
-const specials: Record<string, string> = {
-    '@hourly': 'Setiap jam',
-    '@daily': 'Setiap hari, jam 00:00',
-    '@midnight': 'Setiap hari, jam 00:00',
-    '@weekly': 'Setiap Minggu, jam 00:00',
-    '@monthly': 'Setiap tanggal 1, jam 00:00',
-    '@yearly': 'Setiap 1 Januari, jam 00:00',
-    '@annually': 'Setiap 1 Januari, jam 00:00',
+const specials: Record<string, TranslationKey> = {
+    '@hourly': tk('Every hour'),
+    '@daily': tk('Every day at 00:00'),
+    '@midnight': tk('Every day at 00:00'),
+    '@weekly': tk('Every Sunday at 00:00'),
+    '@monthly': tk('Every month on the 1st at 00:00'),
+    '@yearly': tk('Every year on January 1 at 00:00'),
+    '@annually': tk('Every year on January 1 at 00:00'),
 };
 
 /** A schedule in words, when it is a common one. */
 function describeSchedule(schedule: string): string | null {
-    return (
+    const label: TranslationKey | undefined =
         presets.find((preset) => preset.schedule === schedule)?.label ??
-        specials[schedule] ??
-        null
-    );
+        specials[schedule];
+
+    return label === undefined ? null : t(label);
 }
 
 export default function CronJobsIndex({
@@ -140,31 +142,35 @@ export default function CronJobsIndex({
 
     return (
         <>
-            <Head title="Cron Jobs" />
+            <Head title={t('Cron Jobs')} />
 
             <PageHeader
-                title="Cron Jobs"
-                description="Jalankan perintah otomatis sesuai jadwal, misalnya scheduler Laravel atau backup harian."
+                title={t('Cron Jobs')}
+                description={t(
+                    'Run commands automatically on a schedule, such as the Laravel scheduler or a daily backup.',
+                )}
                 actions={
                     <Button
                         size="lg"
                         onClick={() => openDialog({ type: 'create' })}
                         disabled={isAtLimit}
                     >
-                        <Plus /> Tambah cron job
+                        <Plus /> {t('Add cron job')}
                     </Button>
                 }
             />
 
             {sync.pending && (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Spinner /> Perubahan sedang diterapkan ke server…
+                    <Spinner /> {t('Changes are being applied to the server…')}
                 </p>
             )}
             {sync.error !== null && (
                 <div className="rounded-2xl border border-destructive/30 bg-destructive/5 px-5 py-4 text-sm">
                     <p className="font-semibold text-destructive-foreground">
-                        Perubahan terakhir gagal diterapkan ke server.
+                        {t(
+                            'The last change could not be applied to the server.',
+                        )}
                     </p>
                     {sync.error !== '' && (
                         <p className="mt-1 text-muted-foreground">
@@ -175,12 +181,18 @@ export default function CronJobsIndex({
             )}
 
             <Panel
-                title="Daftar cron job"
-                description="Berjalan sebagai user akun kamu, di folder home, dengan zona waktu server."
+                title={t('Cron job list')}
+                description={t(
+                    "Jobs run as your account's user, in the home folder, in the server's timezone.",
+                )}
                 action={
                     limit !== null && (
                         <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-semibold whitespace-nowrap text-muted-foreground">
-                            {used} dari {limit} cron job
+                            {tc(
+                                ':used of :count cron job|:used of :count cron jobs',
+                                limit,
+                                { used },
+                            )}
                         </span>
                     )
                 }
@@ -193,8 +205,8 @@ export default function CronJobsIndex({
                         </span>
                         <p className="max-w-sm text-sm text-muted-foreground">
                             {limit === 0
-                                ? 'Paket kamu tidak termasuk cron job.'
-                                : 'Belum ada cron job.'}
+                                ? t('Your package does not include cron jobs.')
+                                : t('No cron jobs yet.')}
                         </p>
                     </div>
                 ) : (
@@ -202,11 +214,19 @@ export default function CronJobsIndex({
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Jadwal</th>
-                                    <th className={tableStyles.th}>Perintah</th>
-                                    <th className={tableStyles.th}>Status</th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        {t('Schedule')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Command')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Status')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -222,7 +242,7 @@ export default function CronJobsIndex({
                                             <div className="font-semibold">
                                                 {describeSchedule(
                                                     job.schedule,
-                                                ) ?? 'Jadwal khusus'}
+                                                ) ?? t('Custom schedule')}
                                             </div>
                                             <code className="font-mono text-xs text-muted-foreground">
                                                 {job.schedule}
@@ -247,8 +267,8 @@ export default function CronJobsIndex({
                                                 }
                                                 label={
                                                     job.enabled
-                                                        ? 'Aktif'
-                                                        : 'Dijeda'
+                                                        ? t('Active')
+                                                        : t('Paused')
                                                 }
                                             />
                                         </td>
@@ -259,13 +279,17 @@ export default function CronJobsIndex({
                                                     size="icon"
                                                     aria-label={
                                                         job.enabled
-                                                            ? 'Jeda cron job'
-                                                            : 'Jalankan lagi cron job'
+                                                            ? t(
+                                                                  'Pause cron job',
+                                                              )
+                                                            : t(
+                                                                  'Resume cron job',
+                                                              )
                                                     }
                                                     title={
                                                         job.enabled
-                                                            ? 'Jeda'
-                                                            : 'Jalankan lagi'
+                                                            ? t('Pause')
+                                                            : t('Resume')
                                                     }
                                                     onClick={() => toggle(job)}
                                                 >
@@ -278,7 +302,9 @@ export default function CronJobsIndex({
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
-                                                    aria-label="Ubah cron job"
+                                                    aria-label={t(
+                                                        'Edit cron job',
+                                                    )}
                                                     onClick={() =>
                                                         openDialog({
                                                             type: 'edit',
@@ -291,7 +317,9 @@ export default function CronJobsIndex({
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
-                                                    aria-label="Hapus cron job"
+                                                    aria-label={t(
+                                                        'Delete cron job',
+                                                    )}
                                                     onClick={() =>
                                                         openDialog({
                                                             type: 'delete',
@@ -342,7 +370,7 @@ export default function CronJobsIndex({
                                 <>
                                     <DialogHeader>
                                         <DialogTitle>
-                                            Hapus cron job?
+                                            {t('Delete cron job?')}
                                         </DialogTitle>
                                         <DialogDescription className="font-mono break-all">
                                             {action.job.command}
@@ -354,7 +382,7 @@ export default function CronJobsIndex({
                                                 type="button"
                                                 variant="secondary"
                                             >
-                                                Batal
+                                                {t('Cancel')}
                                             </Button>
                                         </DialogClose>
                                         <Button
@@ -363,7 +391,7 @@ export default function CronJobsIndex({
                                             disabled={processing}
                                         >
                                             {processing && <Spinner />}
-                                            Hapus cron job
+                                            {t('Delete cron job')}
                                         </Button>
                                     </DialogFooter>
                                 </>
@@ -402,11 +430,19 @@ function CronJobForm({
                 <>
                     <DialogHeader>
                         <DialogTitle>
-                            {job ? 'Ubah cron job' : 'Tambah cron job'}
+                            {job ? t('Edit cron job') : t('Add cron job')}
                         </DialogTitle>
                         <DialogDescription>
-                            Perintah berjalan sebagai user akun kamu, di{' '}
-                            <span className="font-mono">{home}</span>.
+                            {t(
+                                "Commands run as your account's user, in :home.",
+                                {
+                                    home: (
+                                        <span className="font-mono">
+                                            {home}
+                                        </span>
+                                    ),
+                                },
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -419,7 +455,7 @@ function CronJobForm({
                     )}
 
                     <div className="grid gap-2">
-                        <Label htmlFor="cron-schedule">Jadwal</Label>
+                        <Label htmlFor="cron-schedule">{t('Schedule')}</Label>
                         <div className="flex flex-col gap-2 sm:flex-row">
                             <Select
                                 value={preset}
@@ -430,7 +466,7 @@ function CronJobForm({
                                 }}
                             >
                                 <SelectTrigger
-                                    aria-label="Pilihan jadwal"
+                                    aria-label={t('Schedule preset')}
                                     className="w-full rounded-xl bg-card px-3.5 data-[size=default]:h-11 sm:w-60"
                                 >
                                     <SelectValue />
@@ -441,11 +477,11 @@ function CronJobForm({
                                             key={option.schedule}
                                             value={option.schedule}
                                         >
-                                            {option.label}
+                                            {t(option.label)}
                                         </SelectItem>
                                     ))}
                                     <SelectItem value="custom">
-                                        Jadwal khusus
+                                        {t('Custom schedule')}
                                     </SelectItem>
                                 </SelectContent>
                             </Select>
@@ -467,15 +503,16 @@ function CronJobForm({
                             />
                         </div>
                         <p className="text-xs text-muted-foreground">
-                            Lima kolom: menit, jam, tanggal, bulan, hari (0 =
-                            Minggu). Contoh: <code>30 2 * * *</code> = setiap
-                            hari jam 02:30.
+                            {t(
+                                'Five fields: minute, hour, day of the month, month, day of the week (0 = Sunday). Example: :example = every day at 02:30.',
+                                { example: <code>30 2 * * *</code> },
+                            )}
                         </p>
                         <InputError message={errors.schedule} />
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="cron-command">Perintah</Label>
+                        <Label htmlFor="cron-command">{t('Command')}</Label>
                         <Input
                             id="cron-command"
                             name="command"
@@ -484,29 +521,36 @@ function CronJobForm({
                             autoComplete="off"
                             spellCheck={false}
                             maxLength={1024}
-                            placeholder={`php ${home}/domains/contoh.com/public_html/artisan schedule:run`}
+                            placeholder={t(
+                                'php :home/domains/example.com/public_html/artisan schedule:run',
+                                { home },
+                            )}
                             className="font-mono"
                             aria-invalid={errors.command ? true : undefined}
                         />
                         <p className="text-xs text-muted-foreground">
-                            Tulis seperti di terminal (satu baris). Output
-                            dikirim ke email output cron kalau diisi; untuk
-                            menyimpannya ke file, tambahkan{' '}
-                            <code>&gt;&gt; {home}/cron.log 2&gt;&amp;1</code>.
+                            {t(
+                                'Write it as you would in a terminal (one line). The output is sent to the cron output email if one is set; to save it to a file, add :redirect.',
+                                {
+                                    redirect: (
+                                        <code>{`>> ${home}/cron.log 2>&1`}</code>
+                                    ),
+                                },
+                            )}
                         </p>
                         <InputError message={errors.command} />
                     </div>
 
                     <div className="grid gap-2">
                         <Label htmlFor="cron-description">
-                            Keterangan (opsional)
+                            {t('Description (optional)')}
                         </Label>
                         <Input
                             id="cron-description"
                             name="description"
                             defaultValue={job?.description ?? ''}
                             maxLength={100}
-                            placeholder="Scheduler toko online"
+                            placeholder={t('Online store scheduler')}
                         />
                         <InputError message={errors.description} />
                     </div>
@@ -514,12 +558,12 @@ function CronJobForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing ? <Spinner /> : <Clock />}
-                            {job ? 'Simpan' : 'Tambah cron job'}
+                            {job ? t('Save') : t('Add cron job')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -534,8 +578,10 @@ function CronJobForm({
 function CronEmailPanel({ email }: { email: string | null }) {
     return (
         <Panel
-            title="Email output"
-            description="Kirim output cron job ke email. Cron hanya mengirim email kalau job menghasilkan output."
+            title={t('Output email')}
+            description={t(
+                'Send the output of cron jobs by email. Cron only sends an email when a job produces output.',
+            )}
         >
             <Form
                 key={email ?? ''}
@@ -545,7 +591,7 @@ function CronEmailPanel({ email }: { email: string | null }) {
             >
                 {({ processing, errors }) => (
                     <>
-                        <Label htmlFor="cron-email">Alamat email</Label>
+                        <Label htmlFor="cron-email">{t('Email address')}</Label>
                         <div className="flex flex-col gap-2 sm:flex-row">
                             <Input
                                 id="cron-email"
@@ -554,7 +600,7 @@ function CronEmailPanel({ email }: { email: string | null }) {
                                 defaultValue={email ?? ''}
                                 maxLength={254}
                                 autoComplete="email"
-                                placeholder="Kosongkan agar tidak dikirim"
+                                placeholder={t('Leave empty to send nothing')}
                                 className="sm:flex-1"
                                 aria-invalid={
                                     errors.cron_email ? true : undefined
@@ -562,13 +608,18 @@ function CronEmailPanel({ email }: { email: string | null }) {
                             />
                             <Button type="submit" disabled={processing}>
                                 {processing ? <Spinner /> : <Mail />}
-                                Simpan
+                                {t('Save')}
                             </Button>
                         </div>
                         <p className="text-xs text-muted-foreground">
-                            Supaya satu job tidak mengirim email, tambahkan{' '}
-                            <code>&gt;/dev/null 2&gt;&amp;1</code> di akhir
-                            perintahnya.
+                            {t(
+                                'To keep one job from sending email, add :redirect at the end of its command.',
+                                {
+                                    redirect: (
+                                        <code>&gt;/dev/null 2&gt;&amp;1</code>
+                                    ),
+                                },
+                            )}
                         </p>
                         <InputError message={errors.cron_email} />
                     </>

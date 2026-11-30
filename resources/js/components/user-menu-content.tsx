@@ -1,13 +1,20 @@
 import { Link, router } from '@inertiajs/react';
-import { LogOut, Settings } from 'lucide-react';
+import { Languages, LogOut, Settings } from 'lucide-react';
 import {
     DropdownMenuGroup,
     DropdownMenuItem,
     DropdownMenuLabel,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
     DropdownMenuSeparator,
+    DropdownMenuSub,
+    DropdownMenuSubContent,
+    DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu';
 import { UserInfo } from '@/components/user-info';
+import { useLanguage } from '@/hooks/use-language';
 import { useMobileNavigation } from '@/hooks/use-mobile-navigation';
+import { t } from '@/lib/i18n';
 import { logout } from '@/routes';
 import { edit } from '@/routes/profile';
 import type { User } from '@/types';
@@ -18,6 +25,7 @@ type Props = {
 
 export function UserMenuContent({ user }: Props) {
     const cleanup = useMobileNavigation();
+    const { locale, locales, switchLanguage } = useLanguage();
 
     const handleLogout = () => {
         cleanup();
@@ -41,9 +49,36 @@ export function UserMenuContent({ user }: Props) {
                         onClick={cleanup}
                     >
                         <Settings className="mr-2" />
-                        Pengaturan
+                        {t('Settings')}
                     </Link>
                 </DropdownMenuItem>
+                <DropdownMenuSub>
+                    <DropdownMenuSubTrigger className="cursor-pointer">
+                        <Languages className="mr-2 text-muted-foreground" />
+                        {t('Language')}
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent className="rounded-xl">
+                        <DropdownMenuRadioGroup
+                            value={locale}
+                            onValueChange={(value) => {
+                                if (value !== locale) {
+                                    switchLanguage(value);
+                                }
+                            }}
+                        >
+                            {locales.map(({ value, label }) => (
+                                <DropdownMenuRadioItem
+                                    key={value}
+                                    value={value}
+                                    lang={value}
+                                    className="cursor-pointer"
+                                >
+                                    {label}
+                                </DropdownMenuRadioItem>
+                            ))}
+                        </DropdownMenuRadioGroup>
+                    </DropdownMenuSubContent>
+                </DropdownMenuSub>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
@@ -55,7 +90,7 @@ export function UserMenuContent({ user }: Props) {
                     data-test="logout-button"
                 >
                     <LogOut className="mr-2" />
-                    Keluar
+                    {t('Sign out')}
                 </Link>
             </DropdownMenuItem>
         </>

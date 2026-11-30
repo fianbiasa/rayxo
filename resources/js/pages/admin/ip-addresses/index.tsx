@@ -25,6 +25,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
+import { t, tc } from '@/lib/i18n';
 import type { AccountScope } from '@/lib/scoped-routes';
 import * as adminIpAddresses from '@/routes/admin/ip-addresses';
 import * as resellerIpAddresses from '@/routes/reseller/ip-addresses';
@@ -82,21 +83,32 @@ export default function IpAddressesIndex({
 
     return (
         <>
-            <Head title="Alamat IP" />
+            <Head title={t('IP addresses')} />
 
             <PageHeader
-                title="Alamat IP"
+                title={t('IP addresses')}
                 description={
                     isAdmin
-                        ? `Alamat IP tambahan server untuk website akun. Akun tanpa alamat sendiri memakai alamat utama server${mainAddress ? ` (${mainAddress})` : ''}.`
-                        : 'Alamat IP yang diberikan admin kepada Anda. Berikan ke akun lewat menu Alamat IP di daftar akun.'
+                        ? mainAddress
+                            ? t(
+                                  "Extra server IP addresses for account websites. Accounts without their own address use the server's main address (:address).",
+                                  { address: mainAddress },
+                              )
+                            : t(
+                                  "Extra server IP addresses for account websites. Accounts without their own address use the server's main address.",
+                              )
+                        : t(
+                              'The IP addresses the admin gave you. Give them to accounts through the IP addresses menu in the account list.',
+                          )
                 }
             />
 
             {isAdmin && (
                 <Panel
-                    title="Tambah alamat"
-                    description="Alamat yang belum ada di server ditambahkan RAYXO ke interface jaringan utama dan dipasang lagi setelah reboot. Pastikan provider VPS sudah mengarahkan alamat itu ke server ini."
+                    title={t('Add address')}
+                    description={t(
+                        "Addresses that aren't on the server yet are added by RAYXO to the main network interface and put back after a reboot. Make sure your VPS provider already routes the address to this server.",
+                    )}
                 >
                     <Form
                         {...adminIpAddresses.store.form()}
@@ -107,21 +119,25 @@ export default function IpAddressesIndex({
                         {({ processing, errors }) => (
                             <>
                                 <div className="grid gap-2">
-                                    <Label htmlFor="address">Alamat IP</Label>
+                                    <Label htmlFor="address">
+                                        {t('IP address')}
+                                    </Label>
                                     <Input
                                         id="address"
                                         name="address"
                                         required
                                         autoComplete="off"
                                         maxLength={45}
-                                        placeholder="mis. 203.0.113.10 atau 2001:db8::10"
+                                        placeholder={t(
+                                            'e.g. 203.0.113.10 or 2001:db8::10',
+                                        )}
                                         className="font-mono"
                                     />
                                     <InputError message={errors.address} />
                                 </div>
                                 <div className="grid gap-2">
                                     <Label htmlFor="prefix">
-                                        Prefix (opsional)
+                                        {t('Prefix (optional)')}
                                     </Label>
                                     <Input
                                         id="prefix"
@@ -136,7 +152,7 @@ export default function IpAddressesIndex({
                                 </div>
                                 <div className="grid gap-2">
                                     <Label htmlFor="note">
-                                        Catatan (opsional)
+                                        {t('Note (optional)')}
                                     </Label>
                                     <Input
                                         id="note"
@@ -152,7 +168,7 @@ export default function IpAddressesIndex({
                                     className="md:mt-7"
                                 >
                                     {processing ? <Spinner /> : <Plus />}
-                                    Tambah
+                                    {t('Add')}
                                 </Button>
                             </>
                         )}
@@ -162,8 +178,11 @@ export default function IpAddressesIndex({
 
             <Panel
                 flush
-                title="Alamat"
-                description={`${addresses.length} alamat`}
+                title={t('Addresses')}
+                description={tc(
+                    ':count address|:count addresses',
+                    addresses.length,
+                )}
             >
                 {addresses.length === 0 ? (
                     <div className="flex flex-col items-center gap-3 px-6 pt-4 pb-10 text-center">
@@ -172,8 +191,12 @@ export default function IpAddressesIndex({
                         </span>
                         <p className="text-sm text-muted-foreground">
                             {isAdmin
-                                ? 'Belum ada alamat tambahan. Semua akun memakai alamat utama server.'
-                                : 'Admin belum memberi Anda alamat IP.'}
+                                ? t(
+                                      "No extra addresses yet. Every account uses the server's main address.",
+                                  )
+                                : t(
+                                      "The admin hasn't given you any IP addresses yet.",
+                                  )}
                         </p>
                     </div>
                 ) : (
@@ -181,19 +204,27 @@ export default function IpAddressesIndex({
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Alamat</th>
+                                    <th className={tableStyles.th}>
+                                        {t('Address')}
+                                    </th>
                                     {isAdmin && (
                                         <th className={tableStyles.th}>
-                                            Milik
+                                            {t('Owned by')}
                                         </th>
                                     )}
-                                    <th className={tableStyles.th}>Jenis</th>
                                     <th className={tableStyles.th}>
-                                        Dipakai akun
+                                        {t('Type')}
                                     </th>
-                                    <th className={tableStyles.th}>Catatan</th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        {t('Used by')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Note')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -208,20 +239,23 @@ export default function IpAddressesIndex({
                                                 {row.address}/{row.prefix}
                                             </span>
                                             <p className="text-xs text-muted-foreground">
-                                                IPv{row.version}
+                                                {t('IPv:version', {
+                                                    version: row.version,
+                                                })}
                                                 {!row.added &&
-                                                    ' · sudah ada di server'}
+                                                    ` · ${t('already on the server')}`}
                                             </p>
                                         </td>
                                         {isAdmin && (
                                             <td className={tableStyles.td}>
-                                                {row.owner?.username ?? 'Admin'}
+                                                {row.owner?.username ??
+                                                    t('Admin')}
                                             </td>
                                         )}
                                         <td className={tableStyles.td}>
                                             {row.dedicated
-                                                ? 'Dedicated (satu akun)'
-                                                : 'Shared'}
+                                                ? t('Dedicated (one account)')
+                                                : t('Shared')}
                                         </td>
                                         <td className={tableStyles.td}>
                                             {row.accounts.length > 0 ? (
@@ -242,7 +276,13 @@ export default function IpAddressesIndex({
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
-                                                    aria-label={`Ubah ${row.address}`}
+                                                    aria-label={t(
+                                                        'Edit :address',
+                                                        {
+                                                            address:
+                                                                row.address,
+                                                        },
+                                                    )}
                                                     onClick={() =>
                                                         setEditing(row)
                                                     }
@@ -253,7 +293,12 @@ export default function IpAddressesIndex({
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
-                                                        aria-label={`Hapus ${row.address}`}
+                                                        aria-label={t(
+                                                            'Delete :name',
+                                                            {
+                                                                name: row.address,
+                                                            },
+                                                        )}
                                                         disabled={
                                                             row.accounts
                                                                 .length > 0
@@ -315,12 +360,18 @@ export default function IpAddressesIndex({
                                 <>
                                     <DialogHeader>
                                         <DialogTitle>
-                                            Hapus {removing.address}?
+                                            {t('Delete :name?', {
+                                                name: removing.address,
+                                            })}
                                         </DialogTitle>
                                         <DialogDescription>
                                             {removing.added
-                                                ? 'Alamat ini dilepas dari interface jaringan server.'
-                                                : 'Alamat ini tetap ada di server, hanya tidak bisa diberikan ke akun lagi.'}
+                                                ? t(
+                                                      "This address is removed from the server's network interface.",
+                                                  )
+                                                : t(
+                                                      "This address stays on the server; it just can't be given to accounts anymore.",
+                                                  )}
                                         </DialogDescription>
                                     </DialogHeader>
                                     <InputError message={errors.address} />
@@ -330,7 +381,7 @@ export default function IpAddressesIndex({
                                                 type="button"
                                                 variant="secondary"
                                             >
-                                                Batal
+                                                {t('Cancel')}
                                             </Button>
                                         </DialogClose>
                                         <Button
@@ -339,7 +390,7 @@ export default function IpAddressesIndex({
                                             disabled={processing}
                                         >
                                             {processing && <Spinner />}
-                                            Hapus alamat
+                                            {t('Delete address')}
                                         </Button>
                                     </DialogFooter>
                                 </>
@@ -382,16 +433,19 @@ function EditForm({
             {({ processing, errors }) => (
                 <>
                     <DialogHeader>
-                        <DialogTitle>Ubah {row.address}</DialogTitle>
+                        <DialogTitle>
+                            {t('Edit :address', { address: row.address })}
+                        </DialogTitle>
                         <DialogDescription>
-                            Alamat dedicated hanya untuk satu akun; alamat
-                            shared bisa dipakai beberapa akun.
+                            {t(
+                                'A dedicated address is for one account only; a shared address can be used by several accounts.',
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
                     {resellers !== null && (
                         <div className="grid gap-2">
-                            <Label htmlFor="owner_id">Milik</Label>
+                            <Label htmlFor="owner_id">{t('Owned by')}</Label>
                             <input
                                 type="hidden"
                                 name="owner_id"
@@ -406,21 +460,26 @@ function EditForm({
                                 </SelectTrigger>
                                 <SelectContent className="rounded-xl">
                                     <SelectItem value={administrators}>
-                                        Admin (untuk akun milik admin)
+                                        {t(
+                                            'Admin (for accounts owned by the admin)',
+                                        )}
                                     </SelectItem>
                                     {resellers.map((reseller) => (
                                         <SelectItem
                                             key={reseller.id}
                                             value={String(reseller.id)}
                                         >
-                                            Reseller {reseller.username}
+                                            {t('Reseller :username', {
+                                                username: reseller.username,
+                                            })}
                                         </SelectItem>
                                     ))}
                                 </SelectContent>
                             </Select>
                             <p className="text-xs text-muted-foreground">
-                                Pemilik hanya bisa diganti selama belum ada akun
-                                yang memakai alamat ini.
+                                {t(
+                                    'The owner can only be changed while no account uses this address.',
+                                )}
                             </p>
                             <InputError message={errors.owner_id} />
                         </div>
@@ -442,10 +501,13 @@ function EditForm({
                                 className="mt-0.5"
                             />
                             <div className="grid gap-1">
-                                <Label htmlFor="dedicated">Dedicated</Label>
+                                <Label htmlFor="dedicated">
+                                    {t('Dedicated')}
+                                </Label>
                                 <p className="text-xs text-muted-foreground">
-                                    Hanya satu akun yang boleh memakai alamat
-                                    ini.
+                                    {t(
+                                        'Only one account may use this address.',
+                                    )}
                                 </p>
                             </div>
                         </div>
@@ -453,7 +515,7 @@ function EditForm({
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="edit-note">Catatan</Label>
+                        <Label htmlFor="edit-note">{t('Note')}</Label>
                         <Input
                             id="edit-note"
                             name="note"
@@ -468,12 +530,12 @@ function EditForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing && <Spinner />}
-                            Simpan
+                            {t('Save')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -496,8 +558,10 @@ function ServerAddresses({
     return (
         <Panel
             flush
-            title="Alamat di server"
-            description="Yang terpasang di interface jaringan server saat ini. Alamat utama tidak bisa diberikan ke akun: website lain dilayani di sana."
+            title={t('Addresses on the server')}
+            description={t(
+                "What the server's network interfaces have right now. The main address can't be given to accounts: other websites are served on it.",
+            )}
         >
             {serverAddresses === undefined ? (
                 <div className="grid animate-pulse gap-3 px-6 pt-2 pb-6">
@@ -506,17 +570,24 @@ function ServerAddresses({
                 </div>
             ) : serverAddresses === null ? (
                 <p className="px-6 pb-6 text-sm text-muted-foreground">
-                    Agent tidak bisa dihubungi, jadi alamat server tidak bisa
-                    ditampilkan.
+                    {t(
+                        "The agent can't be reached, so the server's addresses can't be shown.",
+                    )}
                 </p>
             ) : (
                 <div className="overflow-x-auto">
                     <table className={tableStyles.table}>
                         <thead className={tableStyles.head}>
                             <tr>
-                                <th className={tableStyles.th}>Alamat</th>
-                                <th className={tableStyles.th}>Interface</th>
-                                <th className={tableStyles.th}>Keterangan</th>
+                                <th className={tableStyles.th}>
+                                    {t('Address')}
+                                </th>
+                                <th className={tableStyles.th}>
+                                    {t('Interface')}
+                                </th>
+                                <th className={tableStyles.th}>
+                                    {t('Description')}
+                                </th>
                             </tr>
                         </thead>
                         <tbody className="divide-y">
@@ -539,12 +610,12 @@ function ServerAddresses({
                                         {[
                                             address.primary &&
                                                 !address.added &&
-                                                'alamat utama',
+                                                t('main address'),
                                             address.added &&
-                                                'ditambahkan RAYXO',
+                                                t('added by RAYXO'),
                                             registered.includes(
                                                 address.address,
-                                            ) && 'terdaftar di panel',
+                                            ) && t('registered in the panel'),
                                         ]
                                             .filter(Boolean)
                                             .join(' · ') || '—'}

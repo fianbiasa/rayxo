@@ -24,32 +24,41 @@ import {
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { StatusBadge } from '@/components/status-badge';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tk } from '@/lib/i18n';
 import { update as updateMode } from '@/routes/email/mode';
 import { store as storeSsl } from '@/routes/email/ssl';
 
 /** Who takes a domain's mail: this server, or one of the other services. */
 type Receiver = 'local' | 'google' | 'zoho' | 'other';
 
-const receivers: Record<Receiver, { label: string; explanation: string }> = {
+const receivers: Record<
+    Receiver,
+    { label: TranslationKey; explanation: TranslationKey }
+> = {
     local: {
-        label: 'Server ini',
-        explanation:
-            'Email ke domain ini masuk ke akun email di server ini. Kalau record MX-nya diubah panel untuk Google Workspace atau Zoho, record itu dikembalikan ke mail.<domain>.',
+        label: tk('This server'),
+        explanation: tk(
+            'Mail to this domain goes to the email accounts on this server. If the panel changed its MX record for Google Workspace or Zoho, that record is set back to mail.:domain.',
+        ),
     },
     google: {
-        label: 'Google Workspace',
-        explanation:
-            'Record MX diganti ke smtp.google.com dan SPF ditambah include:_spf.google.com. Record DKIM Google ambil dari Admin Console Google, lalu tambahkan di halaman DNS.',
+        label: tk('Google Workspace'),
+        explanation: tk(
+            "The MX record is changed to smtp.google.com and include:_spf.google.com is added to SPF. Get Google's DKIM record from the Google Admin Console, then add it on the DNS page.",
+        ),
     },
     zoho: {
-        label: 'Zoho Mail',
-        explanation:
-            'Record MX diganti ke mx.zoho.com, mx2.zoho.com dan mx3.zoho.com, dan SPF ditambah include:zohomail.com. Akun Zoho di pusat data lain (misalnya zoho.eu) pilih Layanan lain.',
+        label: tk('Zoho Mail'),
+        explanation: tk(
+            'The MX records are changed to mx.zoho.com, mx2.zoho.com and mx3.zoho.com, and include:zohomail.com is added to SPF. For a Zoho account in another data center (zoho.eu, for example), choose Other service.',
+        ),
     },
     other: {
-        label: 'Layanan lain',
-        explanation:
-            'Panel tidak memasang record apa pun, dan melepas record MX dan SPF Google Workspace atau Zoho yang dulu dipasangnya. Atur record MX dan SPF sesuai petunjuk layanan email Anda di halaman DNS.',
+        label: tk('Other service'),
+        explanation: tk(
+            'The panel sets no records, and removes the Google Workspace or Zoho MX and SPF records it set before. Set the MX and SPF records on the DNS page as your email service instructs.',
+        ),
     },
 };
 
@@ -78,18 +87,22 @@ export function MailModePanel({ domains }: { domains: MailDomainOption[] }) {
 
     return (
         <Panel
-            title="Penerima email"
-            description="Siapa yang menerima email tiap domain: server ini, atau layanan lain seperti Google Workspace atau Zoho Mail."
+            title={t('Email receiver')}
+            description={t(
+                "Who receives each domain's mail: this server, or another service such as Google Workspace or Zoho Mail.",
+            )}
             flush
         >
             <div className="overflow-x-auto">
                 <table className={tableStyles.table}>
                     <thead className={tableStyles.head}>
                         <tr>
-                            <th className={tableStyles.th}>Domain</th>
-                            <th className={tableStyles.th}>Diterima oleh</th>
+                            <th className={tableStyles.th}>{t('Domain')}</th>
                             <th className={tableStyles.th}>
-                                <span className="sr-only">Aksi</span>
+                                {t('Received by')}
+                            </th>
+                            <th className={tableStyles.th}>
+                                <span className="sr-only">{t('Actions')}</span>
                             </th>
                         </tr>
                     </thead>
@@ -104,14 +117,17 @@ export function MailModePanel({ domains }: { domains: MailDomainOption[] }) {
                                 <td
                                     className={`${tableStyles.td} text-sm text-muted-foreground`}
                                 >
-                                    {receivers[receiverOf(domain)].label}
+                                    {t(receivers[receiverOf(domain)].label)}
                                 </td>
                                 <td className={tableStyles.td}>
                                     <div className="flex justify-end">
                                         <Button
                                             variant="ghost"
                                             size="icon"
-                                            aria-label={`Ubah penerima email ${domain.name}`}
+                                            aria-label={t(
+                                                'Edit the email receiver of :domain',
+                                                { domain: domain.name },
+                                            )}
                                             onClick={() => {
                                                 setEditing(domain);
                                                 setDialogOpen(true);
@@ -161,10 +177,15 @@ function MailModeForm({
             {({ processing, errors }) => (
                 <>
                     <DialogHeader>
-                        <DialogTitle>Penerima email {domain.name}</DialogTitle>
+                        <DialogTitle>
+                            {t('Email receiver for :domain', {
+                                domain: domain.name,
+                            })}
+                        </DialogTitle>
                         <DialogDescription>
-                            Email dari website dan akun di server ini ke domain
-                            ini ikut dikirim ke penerima yang dipilih.
+                            {t(
+                                'Mail from websites and accounts on this server to this domain also goes to the chosen receiver.',
+                            )}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -178,7 +199,9 @@ function MailModeForm({
                     )}
 
                     <div className="grid gap-2">
-                        <Label htmlFor="mail-receiver">Diterima oleh</Label>
+                        <Label htmlFor="mail-receiver">
+                            {t('Received by')}
+                        </Label>
                         <Select
                             value={receiver}
                             onValueChange={(value) =>
@@ -195,26 +218,22 @@ function MailModeForm({
                                 {Object.entries(receivers).map(
                                     ([value, { label }]) => (
                                         <SelectItem key={value} value={value}>
-                                            {label}
+                                            {t(label)}
                                         </SelectItem>
                                     ),
                                 )}
                             </SelectContent>
                         </Select>
                         <p className="text-sm text-muted-foreground">
-                            {receivers[receiver].explanation.replace(
-                                '<domain>',
-                                domain.name,
-                            )}
+                            {t(receivers[receiver].explanation, {
+                                domain: domain.name,
+                            })}
                         </p>
                         {receiver !== 'local' && (
                             <p className="text-sm text-muted-foreground">
-                                Akun email domain ini yang sudah ada tetap bisa
-                                login (IMAP dan webmail) untuk memindahkan email
-                                lama, tapi tidak menerima email baru; forwarder
-                                dan catch-all-nya tidak berlaku. Kalau DNS
-                                domain ini dikelola di luar server ini (misalnya
-                                Cloudflare), ubah record-nya di sana.
+                                {t(
+                                    "This domain's existing email accounts can still sign in (IMAP and webmail) to move old mail, but they don't receive new mail; its forwarders and catch-all don't apply. If this domain's DNS is managed outside this server (Cloudflare, for example), change its records there.",
+                                )}
                             </p>
                         )}
                         <InputError message={errors.mode ?? errors.provider} />
@@ -223,12 +242,12 @@ function MailModeForm({
                     <DialogFooter className="gap-2">
                         <DialogClose asChild>
                             <Button type="button" variant="secondary">
-                                Batal
+                                {t('Cancel')}
                             </Button>
                         </DialogClose>
                         <Button type="submit" disabled={processing}>
                             {processing && <Spinner />}
-                            Simpan
+                            {t('Save')}
                         </Button>
                     </DialogFooter>
                 </>
@@ -261,18 +280,21 @@ export function MailServerNamesPanel({
 
     return (
         <Panel
-            title="Nama server email"
-            description={`Setelah SSL-nya aktif, aplikasi email bisa memakai mail.<domain> sebagai server masuk dan keluar. Sebelum itu pakai ${server}. Sertifikatnya diperpanjang otomatis.`}
+            title={t('Email server names')}
+            description={t(
+                'Once its SSL is active, email apps can use mail.<domain> as the incoming and outgoing server. Until then, use :server. The certificate renews automatically.',
+                { server },
+            )}
             flush
         >
             <div className="overflow-x-auto">
                 <table className={tableStyles.table}>
                     <thead className={tableStyles.head}>
                         <tr>
-                            <th className={tableStyles.th}>Server</th>
+                            <th className={tableStyles.th}>{t('Server')}</th>
                             <th className={tableStyles.th}>SSL</th>
                             <th className={tableStyles.th}>
-                                <span className="sr-only">Aksi</span>
+                                <span className="sr-only">{t('Actions')}</span>
                             </th>
                         </tr>
                     </thead>
@@ -287,7 +309,7 @@ export function MailServerNamesPanel({
                                 <td className={`${tableStyles.td} text-sm`}>
                                     {domain.mail_ssl === null ? (
                                         <span className="text-muted-foreground">
-                                            Belum ada
+                                            {t('None yet')}
                                         </span>
                                     ) : (
                                         <StatusBadge status={domain.mail_ssl} />
@@ -329,8 +351,10 @@ export function MailServerNamesPanel({
                                                             )}
                                                             {domain.mail_ssl ===
                                                             'failed'
-                                                                ? 'Coba lagi'
-                                                                : 'Pasang SSL'}
+                                                                ? t('Try again')
+                                                                : t(
+                                                                      'Install SSL',
+                                                                  )}
                                                         </Button>
                                                         <InputError
                                                             message={errors.ssl}

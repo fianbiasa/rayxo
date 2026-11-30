@@ -11,6 +11,8 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { useClipboard } from '@/hooks/use-clipboard';
 import { formatDate, formatRelative } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tc, tk } from '@/lib/i18n';
 import { destroy, store } from '@/routes/login-keys';
 
 type LoginKey = {
@@ -33,24 +35,27 @@ type Props = {
     api_url: string;
 };
 
-const permissionLabels: Record<string, string> = {
-    'accounts:read': 'Lihat akun hosting',
-    'accounts:write':
-        'Buat, suspend, ubah paket, dan hapus akun hosting, serta ganti password-nya',
-    'accounts:login':
-        'Masuk ke panel sebagai akun hosting (SSO, misalnya dari WHMCS)',
-    'packages:read': 'Lihat paket',
-    'backups:read':
-        'Lihat dan unduh backup akun hosting (berisi data dan hash password akun)',
-    'backups:write': 'Buat backup akun hosting',
-    'domains:read': 'Lihat domain',
-    'domains:write': 'Tambah dan hapus domain',
-    'databases:read': 'Lihat database dan user database',
-    'databases:write': 'Buat dan hapus database dan user database',
-    'email:read': 'Lihat akun email',
-    'email:write': 'Buat dan hapus akun email',
-    'dns:read': 'Lihat zone dan record DNS',
-    'dns:write': 'Tambah dan hapus record DNS',
+const permissionLabels: Record<string, TranslationKey> = {
+    'accounts:read': tk('View hosting accounts'),
+    'accounts:write': tk(
+        'Create, suspend and delete hosting accounts, and change their packages and passwords',
+    ),
+    'accounts:login': tk(
+        'Sign in to the panel as a hosting account (SSO, for example from WHMCS)',
+    ),
+    'packages:read': tk('View packages'),
+    'backups:read': tk(
+        'View and download hosting account backups (they contain account data and password hashes)',
+    ),
+    'backups:write': tk('Create hosting account backups'),
+    'domains:read': tk('View domains'),
+    'domains:write': tk('Add and delete domains'),
+    'databases:read': tk('View databases and database users'),
+    'databases:write': tk('Create and delete databases and database users'),
+    'email:read': tk('View email accounts'),
+    'email:write': tk('Create and delete email accounts'),
+    'dns:read': tk('View DNS zones and records'),
+    'dns:write': tk('Add and delete DNS records'),
 };
 
 /** The API's endpoints, with the permission each needs. */
@@ -205,10 +210,11 @@ export default function LoginKeys({
     }, []);
 
     const isFull = keys.length >= max_keys;
+    const curlExample = `curl -H "Authorization: Bearer rxk_..." \\\n     -H "Accept: application/json" \\\n     ${api_url}/me`;
 
     return (
         <>
-            <Head title="Login key" />
+            <Head title={t('Login keys')} />
 
             {created && (
                 <CreatedKey
@@ -220,12 +226,12 @@ export default function LoginKeys({
 
             <SettingsCard
                 icon={KeyRound}
-                title="Login key"
-                description={`Kunci untuk memakai API RAYXO dari aplikasi lain, misalnya sistem billing. Key tidak memakai password maupun 2FA, jadi beri hanya izin yang perlu, batasi alamat IP-nya, dan simpan seperti password. Paling banyak ${max_keys} key.`}
+                title={t('Login keys')}
+                description={`${t('Keys for using the RAYXO API from other apps, such as a billing system. A key works without a password or 2FA, so give it only the permissions it needs, limit its IP addresses, and keep it as safe as a password.')} ${tc('At most :count key.|At most :count keys.', max_keys)}`}
             >
                 {keys.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                        Belum ada login key.
+                        {t('No login keys yet.')}
                     </p>
                 ) : (
                     <ul className="divide-y rounded-xl border">
@@ -242,14 +248,14 @@ export default function LoginKeys({
                                         {key.expired && (
                                             <StatusBadge
                                                 status="cancelled"
-                                                label="Kedaluwarsa"
+                                                label={t('Expired')}
                                             />
                                         )}
                                     </div>
                                     {deleting === key.id ? (
                                         <div className="flex items-center gap-2">
                                             <span className="text-sm text-muted-foreground">
-                                                Hapus key ini?
+                                                {t('Delete this key?')}
                                             </span>
                                             <Button
                                                 size="sm"
@@ -267,7 +273,7 @@ export default function LoginKeys({
                                                     )
                                                 }
                                             >
-                                                Hapus
+                                                {t('Delete')}
                                             </Button>
                                             <Button
                                                 size="sm"
@@ -276,14 +282,17 @@ export default function LoginKeys({
                                                     setDeleting(null)
                                                 }
                                             >
-                                                Batal
+                                                {t('Cancel')}
                                             </Button>
                                         </div>
                                     ) : (
                                         <Button
                                             variant="ghost"
                                             size="icon"
-                                            aria-label={`Hapus login key ${key.name}`}
+                                            aria-label={t(
+                                                'Delete login key :name',
+                                                { name: key.name },
+                                            )}
                                             onClick={() => setDeleting(key.id)}
                                         >
                                             <Trash2 />
@@ -302,16 +311,26 @@ export default function LoginKeys({
                                 </div>
                                 <p className="text-xs text-muted-foreground">
                                     {key.allowed_ips.length > 0
-                                        ? `Hanya dari ${key.allowed_ips.join(', ')}`
-                                        : 'Dari alamat mana pun'}
+                                        ? t('Only from :addresses', {
+                                              addresses:
+                                                  key.allowed_ips.join(', '),
+                                          })
+                                        : t('From any address')}
                                     {' · '}
                                     {key.expires_at
-                                        ? `berlaku sampai ${formatDate(key.expires_at)}`
-                                        : 'tanpa masa berlaku'}
+                                        ? t('valid until :date', {
+                                              date: formatDate(key.expires_at),
+                                          })
+                                        : t('never expires')}
                                     {' · '}
                                     {key.last_used_at
-                                        ? `terakhir dipakai ${formatRelative(key.last_used_at)} dari ${key.last_used_ip ?? '?'}`
-                                        : 'belum pernah dipakai'}
+                                        ? t('last used :time from :ip', {
+                                              time: formatRelative(
+                                                  key.last_used_at,
+                                              ),
+                                              ip: key.last_used_ip ?? '?',
+                                          })
+                                        : t('never used')}
                                 </p>
                             </li>
                         ))}
@@ -322,8 +341,10 @@ export default function LoginKeys({
             {!isFull && (
                 <SettingsCard
                     icon={Plus}
-                    title="Buat login key"
-                    description="Key-nya ditampilkan sekali setelah dibuat; panel hanya menyimpan sidik jarinya."
+                    title={t('Create login key')}
+                    description={t(
+                        'The key is shown once, right after it is created; the panel keeps only its fingerprint.',
+                    )}
                 >
                     <Form
                         {...store.form()}
@@ -334,7 +355,9 @@ export default function LoginKeys({
                         {({ processing, errors }) => (
                             <>
                                 <div className="grid gap-1.5 sm:max-w-sm">
-                                    <Label htmlFor="login-key-name">Nama</Label>
+                                    <Label htmlFor="login-key-name">
+                                        {t('Name')}
+                                    </Label>
                                     <Input
                                         id="login-key-name"
                                         name="name"
@@ -347,7 +370,7 @@ export default function LoginKeys({
 
                                 <fieldset className="grid gap-2">
                                     <legend className="mb-1 text-sm font-medium">
-                                        Izin
+                                        {t('Permissions')}
                                     </legend>
                                     {permissions.map((permission) => (
                                         <div
@@ -367,7 +390,13 @@ export default function LoginKeys({
                                                 <span>
                                                     {permissionLabels[
                                                         permission
-                                                    ] ?? permission}
+                                                    ] === undefined
+                                                        ? permission
+                                                        : t(
+                                                              permissionLabels[
+                                                                  permission
+                                                              ],
+                                                          )}
                                                 </span>
                                                 <span className="font-mono text-xs text-muted-foreground">
                                                     {permission}
@@ -385,7 +414,7 @@ export default function LoginKeys({
 
                                 <div className="grid gap-1.5">
                                     <Label htmlFor="login-key-ips">
-                                        Alamat IP yang diizinkan
+                                        {t('Allowed IP addresses')}
                                     </Label>
                                     <textarea
                                         id="login-key-ips"
@@ -397,9 +426,9 @@ export default function LoginKeys({
                                         className={textareaClass}
                                     />
                                     <p className="text-xs text-muted-foreground">
-                                        Satu alamat atau jaringan per baris.
-                                        Kosongkan untuk mengizinkan dari mana
-                                        pun.
+                                        {t(
+                                            'One address or network per line. Leave it empty to allow any address.',
+                                        )}
                                     </p>
                                     <InputError
                                         message={
@@ -416,7 +445,7 @@ export default function LoginKeys({
 
                                 <div className="grid gap-1.5 sm:max-w-xs">
                                     <Label htmlFor="login-key-expires">
-                                        Berlaku sampai (opsional)
+                                        {t('Valid until (optional)')}
                                     </Label>
                                     <Input
                                         id="login-key-expires"
@@ -433,7 +462,7 @@ export default function LoginKeys({
                                         ) : (
                                             <KeyRound />
                                         )}
-                                        Buat login key
+                                        {t('Create login key')}
                                     </Button>
                                 </div>
                             </>
@@ -444,11 +473,13 @@ export default function LoginKeys({
 
             <SettingsCard
                 icon={Terminal}
-                title="Memakai API"
-                description="Kirim key sebagai bearer token. Jawabannya JSON; kesalahan isian dijawab 422 dengan pesan per kolom, dan pekerjaan di server (membuat akun, domain, database) berjalan di belakang: status-nya menunjukkan kapan selesai."
+                title={t('Using the API')}
+                description={t(
+                    'Send the key as a bearer token. Responses are JSON; invalid input gets a 422 with a message per field, and work on the server (creating accounts, domains, databases) runs in the background: its status shows when it is done.',
+                )}
             >
                 <pre className="overflow-x-auto rounded-xl border bg-muted/40 p-4 font-mono text-xs">
-                    {`curl -H "Authorization: Bearer rxk_..." \\\n     -H "Accept: application/json" \\\n     ${api_url}/me`}
+                    {curlExample}
                 </pre>
                 <div className="overflow-x-auto rounded-xl border">
                     <table className="w-full text-sm">
@@ -502,8 +533,10 @@ function CreatedKey({
     return (
         <SettingsCard
             icon={Check}
-            title={`Login key ${created.name} dibuat`}
-            description="Salin key ini sekarang dan simpan di tempat aman. Panel tidak menyimpannya, jadi key ini tidak bisa ditampilkan lagi."
+            title={t('Login key :name created', { name: created.name })}
+            description={t(
+                'Copy this key now and store it somewhere safe. The panel does not keep it, so it cannot be shown again.',
+            )}
             className="border-primary"
         >
             <div className="flex flex-wrap items-center gap-2">
@@ -516,7 +549,7 @@ function CreatedKey({
                     onClick={() => copy(created.secret)}
                 >
                     {copied ? <Check /> : <Copy />}
-                    {copied ? 'Tersalin' : 'Salin'}
+                    {copied ? t('Copied') : t('Copy')}
                 </Button>
             </div>
             <p className="text-xs text-muted-foreground">
@@ -524,7 +557,7 @@ function CreatedKey({
             </p>
             <div>
                 <Button type="button" variant="secondary" onClick={onDone}>
-                    Sudah saya simpan
+                    {t("I've saved it")}
                 </Button>
             </div>
         </SettingsCard>

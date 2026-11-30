@@ -11,6 +11,7 @@ use App\Services\ServerSettingsService;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -42,6 +43,28 @@ class AppServiceProvider extends ServiceProvider
         $this->configureDefaults();
         $this->configureApi();
         $this->configureMail();
+        $this->configureLocale();
+    }
+
+    /**
+     * Artisan commands, the scheduler and the queue workers work for no
+     * account, so what they write (a stored error, say) is in the server's
+     * default language, which the admin may have changed from the
+     * installer's APP_LOCALE. Web requests get theirs from SetLocale; alerts
+     * are written in each recipient's language. Guarded like the mail
+     * settings, for a fresh install without a settings table.
+     */
+    protected function configureLocale(): void
+    {
+        if (! $this->app->runningInConsole()) {
+            return;
+        }
+
+        try {
+            App::setLocale($this->app->make(ServerSettingsService::class)->defaultLocale());
+        } catch (\Throwable) {
+            // Keep the installer's APP_LOCALE.
+        }
     }
 
     /**

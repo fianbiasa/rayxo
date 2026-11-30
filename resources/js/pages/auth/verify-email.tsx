@@ -4,19 +4,21 @@ import { CircleCheck } from 'lucide-react';
 import TextLink from '@/components/text-link';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { t, tk } from '@/lib/i18n';
 import { logout } from '@/routes';
 import { send } from '@/routes/verification';
 
 export default function VerifyEmail({ status }: { status?: string }) {
     return (
         <>
-            <Head title="Verifikasi email" />
+            <Head title={t('Verify email')} />
 
             {status === 'verification-link-sent' && (
                 <div className="flex items-start gap-2.5 rounded-xl bg-success/10 px-4 py-3 text-sm font-medium text-success-foreground">
                     <CircleCheck className="mt-0.5 size-4 shrink-0" />
-                    Tautan verifikasi baru sudah dikirim ke alamat email yang
-                    kamu daftarkan.
+                    {t(
+                        'A new verification link has been sent to the email address you registered.',
+                    )}
                 </div>
             )}
 
@@ -28,14 +30,14 @@ export default function VerifyEmail({ status }: { status?: string }) {
                             className="h-11 w-full rounded-xl rayxo-brand-gradient text-[15px] font-semibold shadow-brand"
                         >
                             {processing && <Spinner />}
-                            Kirim ulang email verifikasi
+                            {t('Resend verification email')}
                         </Button>
 
                         <TextLink
                             href={logout()}
                             className="mx-auto block text-sm"
                         >
-                            Keluar
+                            {t('Sign out')}
                         </TextLink>
                     </>
                 )}
@@ -45,7 +47,8 @@ export default function VerifyEmail({ status }: { status?: string }) {
 }
 
 VerifyEmail.layout = {
-    title: 'Verifikasi email',
-    description:
-        'Verifikasi alamat email kamu lewat tautan yang baru saja kami kirim.',
+    title: tk('Verify email'),
+    description: tk(
+        'Verify your email address with the link we just sent you.',
+    ),
 };

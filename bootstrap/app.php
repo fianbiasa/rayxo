@@ -8,6 +8,7 @@ use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RequireTwoFactor;
+use App\Http\Middleware\SetLocale;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -27,13 +28,20 @@ return Application::configure(basePath: dirname(__DIR__))
         // Roundcube's sign-on plugin, which cannot decrypt Laravel cookies.
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state', 'rayxo_pma_binding', 'rayxo_webmail_binding']);
 
+        // The language comes first, so every later middleware and the
+        // response speak the account's language.
         $middleware->web(append: [
+            SetLocale::class,
             HandleAppearance::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
             EnsureAccountIsActive::class,
             EnsureImpersonationIsValid::class,
             RequireTwoFactor::class,
+        ]);
+
+        $middleware->api(append: [
+            SetLocale::class,
         ]);
 
         $middleware->alias([

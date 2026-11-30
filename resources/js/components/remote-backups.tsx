@@ -31,6 +31,8 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { formatBytes, formatDateTime } from '@/lib/format';
+import type { TranslationKey } from '@/lib/i18n';
+import { t, tk } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import {
     hostKey as fetchHostKey,
@@ -88,11 +90,17 @@ export type RemoteListing = {
     system: RemoteFile[];
 };
 
-const types: { value: RemoteType; label: string }[] = [
-    { value: 'sftp', label: 'SFTP' },
-    { value: 'ftp', label: 'FTP / FTPS' },
-    { value: 's3', label: 'S3 (AWS, R2, B2, Wasabi, MinIO, …)' },
+const types: { value: RemoteType; label: TranslationKey }[] = [
+    { value: 'sftp', label: tk('SFTP') },
+    { value: 'ftp', label: tk('FTP / FTPS') },
+    { value: 's3', label: tk('S3 (AWS, R2, B2, Wasabi, MinIO, …)') },
 ];
+
+/** The command that shows a host key's fingerprint, run on the server. */
+const fingerprintCommand = 'ssh-keygen -lf';
+
+/** The installer's option that restores the panel from a system backup. */
+const restoreSystemCommand = 'setup.sh --restore-system';
 
 /**
  * A line under a backup's status about its copy on the remote destination.
@@ -104,23 +112,26 @@ export function RemoteCopyNote({ copy }: { copy: RemoteCopy }) {
         <>
             {copy.remote_status === 'uploading' && (
                 <p className={cn(line, 'text-muted-foreground')}>
-                    <Spinner className="size-3" /> Menyalin ke remote…
+                    <Spinner className="size-3" /> {t('Copying to the remote…')}
                 </p>
             )}
             {copy.remote_status === 'fetching' && (
                 <p className={cn(line, 'text-muted-foreground')}>
-                    <Spinner className="size-3" /> Mengambil dari remote…
+                    <Spinner className="size-3" />{' '}
+                    {t('Fetching from the remote…')}
                 </p>
             )}
             {copy.remote_status === 'uploaded' && (
                 <p className={cn(line, 'text-muted-foreground')}>
                     <ShieldCheck className="size-3" />
-                    {copy.on_server ? 'Juga di remote' : 'Hanya di remote'}
+                    {copy.on_server
+                        ? t('Also on the remote')
+                        : t('Only on the remote')}
                 </p>
             )}
             {copy.remote_status === 'failed' && (
                 <p className={cn(line, 'text-destructive')}>
-                    Gagal disalin ke remote
+                    {t('Copy to the remote failed')}
                 </p>
             )}
             {copy.remote_error && (
@@ -153,7 +164,8 @@ export function FetchFromRemoteButton({ url }: { url: string }) {
                 );
             }}
         >
-            {busy ? <Spinner /> : <CloudDownload />} Ambil dari remote
+            {busy ? <Spinner /> : <CloudDownload />}{' '}
+            {t('Fetch from the remote')}
         </Button>
     );
 }
@@ -313,16 +325,21 @@ export function RemoteBackupPanel({
     return (
         <>
             <Panel
-                title="Tujuan backup remote"
-                description={`Salin backup otomatis dan backup sistem ke server lain (SFTP atau FTP/FTPS) atau ke bucket S3, supaya backup tetap ada kalau server ini rusak. Setiap backup disalin setelah selesai dibuat, oleh worker backup. Di tujuan, backup server ini ada di folder ${remote.server}.`}
+                title={t('Remote backup destination')}
+                description={t(
+                    "Copy automatic backups and system backups to another server (SFTP or FTP/FTPS) or to an S3 bucket, so the backups are still there if this server fails. The backup worker copies each backup once it is finished. At the destination, this server's backups are in the :folder folder.",
+                    { folder: remote.server },
+                )}
             >
                 <div className="grid gap-6">
                     <BackupChoice
                         id="remote-enabled"
                         checked={form.enabled}
                         onChange={(enabled) => set({ enabled })}
-                        label="Salin backup ke tujuan remote"
-                        hint="Bawaan mati. Mematikannya tidak menghapus salinan yang sudah ada di remote."
+                        label={t('Copy backups to a remote destination')}
+                        hint={t(
+                            'Off by default. Turning it off does not delete the copies already on the remote.',
+                        )}
                     />
 
                     <div
@@ -333,7 +350,9 @@ export function RemoteBackupPanel({
                         aria-disabled={!form.enabled}
                     >
                         <div className="grid gap-2 sm:max-w-xs">
-                            <Label htmlFor="remote-type">Jenis tujuan</Label>
+                            <Label htmlFor="remote-type">
+                                {t('Destination type')}
+                            </Label>
                             <Select
                                 value={form.type}
                                 onValueChange={(type) =>
@@ -349,7 +368,7 @@ export function RemoteBackupPanel({
                                             key={option.value}
                                             value={option.value}
                                         >
-                                            {option.label}
+                                            {t(option.label)}
                                         </SelectItem>
                                     ))}
                                 </SelectContent>
@@ -360,7 +379,7 @@ export function RemoteBackupPanel({
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <Field
                                     id="remote-host"
-                                    label="Host"
+                                    label={t('Host')}
                                     value={form.host}
                                     onChange={(host) => set({ host })}
                                     placeholder="backup.example.com"
@@ -368,7 +387,7 @@ export function RemoteBackupPanel({
                                 />
                                 <Field
                                     id="remote-port"
-                                    label="Port"
+                                    label={t('Port')}
                                     value={form.port}
                                     onChange={(port) =>
                                         set({ port: port.replace(/\D/g, '') })
@@ -380,20 +399,22 @@ export function RemoteBackupPanel({
                                 />
                                 <Field
                                     id="remote-user"
-                                    label="User"
+                                    label={t('Login user')}
                                     value={form.user}
                                     onChange={(user) => set({ user })}
                                     error={errors.user}
                                 />
                                 <Field
                                     id="remote-password"
-                                    label="Password"
+                                    label={t('Login password')}
                                     type="password"
                                     value={form.password}
                                     onChange={(password) => set({ password })}
                                     placeholder={
                                         remote.has_password
-                                            ? 'Tersimpan; kosongkan untuk tetap memakainya'
+                                            ? t(
+                                                  'Saved; leave it empty to keep using it',
+                                              )
                                             : ''
                                     }
                                     error={errors.password}
@@ -403,33 +424,35 @@ export function RemoteBackupPanel({
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <Field
                                     id="remote-endpoint"
-                                    label="Endpoint"
+                                    label={t('Endpoint')}
                                     value={form.endpoint}
                                     onChange={(endpoint) => set({ endpoint })}
-                                    placeholder="https://<akun>.r2.cloudflarestorage.com"
-                                    hint="Kosongkan untuk Amazon S3."
+                                    placeholder="https://<account>.r2.cloudflarestorage.com"
+                                    hint={t('Leave it empty for Amazon S3.')}
                                     error={errors.endpoint}
                                 />
                                 <Field
                                     id="remote-region"
-                                    label="Region"
+                                    label={t('Region')}
                                     value={form.region}
                                     onChange={(region) => set({ region })}
-                                    placeholder="auto, us-east-1, …"
+                                    placeholder={t('auto, us-east-1, …')}
                                     error={errors.region}
                                 />
                                 <Field
                                     id="remote-bucket"
-                                    label="Bucket"
+                                    label={t('Bucket')}
                                     value={form.bucket}
                                     onChange={(bucket) => set({ bucket })}
-                                    placeholder="my-backups"
-                                    hint="Bucket harus sudah ada dan privat."
+                                    placeholder={t('my-backups')}
+                                    hint={t(
+                                        'The bucket must already exist and be private.',
+                                    )}
                                     error={errors.bucket}
                                 />
                                 <Field
                                     id="remote-access-key"
-                                    label="Access key"
+                                    label={t('Access key')}
                                     value={form.access_key}
                                     onChange={(access_key) =>
                                         set({ access_key })
@@ -438,7 +461,7 @@ export function RemoteBackupPanel({
                                 />
                                 <Field
                                     id="remote-secret-key"
-                                    label="Secret key"
+                                    label={t('Secret key')}
                                     type="password"
                                     value={form.secret_key}
                                     onChange={(secret_key) =>
@@ -446,7 +469,9 @@ export function RemoteBackupPanel({
                                     }
                                     placeholder={
                                         remote.has_secret_key
-                                            ? 'Tersimpan; kosongkan untuk tetap memakainya'
+                                            ? t(
+                                                  'Saved; leave it empty to keep using it',
+                                              )
                                             : ''
                                     }
                                     error={errors.secret_key}
@@ -456,14 +481,22 @@ export function RemoteBackupPanel({
 
                         <Field
                             id="remote-path"
-                            label={network ? 'Folder' : 'Folder di bucket'}
+                            label={
+                                network
+                                    ? t('Folder')
+                                    : t('Folder in the bucket')
+                            }
                             value={form.path}
                             onChange={(path) => set({ path })}
-                            placeholder="rayxo-backups"
+                            placeholder={t('rayxo-backups')}
                             hint={
                                 network
-                                    ? 'Dari folder login, kecuali diawali /. Kosongkan untuk folder login itu sendiri.'
-                                    : 'Kosongkan untuk menyimpan langsung di bucket.'
+                                    ? t(
+                                          'Relative to the login folder, unless it starts with /. Leave it empty for the login folder itself.',
+                                      )
+                                    : t(
+                                          'Leave it empty to store backups directly in the bucket.',
+                                      )
                             }
                             error={errors.path}
                         />
@@ -473,8 +506,10 @@ export function RemoteBackupPanel({
                                 id="remote-tls"
                                 checked={form.tls}
                                 onChange={(tls) => set({ tls })}
-                                label="Pakai TLS (FTPS)"
-                                hint="Matikan hanya kalau server FTP tidak mendukung TLS: tanpa TLS, password dan backup dikirim tanpa enkripsi."
+                                label={t('Use TLS (FTPS)')}
+                                hint={t(
+                                    'Turn this off only if the FTP server does not support TLS: without TLS, the password and backups are sent unencrypted.',
+                                )}
                             />
                         )}
 
@@ -482,30 +517,45 @@ export function RemoteBackupPanel({
                             <div className="grid gap-3 rounded-xl border px-4 py-3 text-sm">
                                 <p className="flex items-center gap-2 font-semibold">
                                     <KeyRound className="size-4" />
-                                    Host key server SFTP
+                                    {t('SFTP server host key')}
                                 </p>
                                 <p className="text-muted-foreground">
-                                    RAYXO hanya mengirim backup ke server yang
-                                    menunjukkan host key yang kamu terima,
-                                    supaya tidak ada server lain yang menyamar.
-                                    Ambil host key-nya, lalu cocokkan
-                                    fingerprint-nya dengan server tujuan
-                                    (misalnya dengan <code>
-                                        ssh-keygen -lf
-                                    </code>{' '}
-                                    di sana) sebelum menerimanya.
+                                    {t(
+                                        'RAYXO only sends backups to a server that shows the host key you accepted, so no other server can pose as it. Fetch the host key, then compare its fingerprint with the destination server (for example with :command there) before you accept it.',
+                                        {
+                                            command: (
+                                                <code>
+                                                    {fingerprintCommand}
+                                                </code>
+                                            ),
+                                        },
+                                    )}
                                 </p>
                                 {accepted && (
                                     <p className="flex items-center gap-2 text-success">
                                         <ShieldCheck className="size-4" />
-                                        Diterima: <code>{accepted}</code>
+                                        {t('Accepted: :fingerprint', {
+                                            fingerprint: (
+                                                <code>{accepted}</code>
+                                            ),
+                                        })}
                                     </p>
                                 )}
                                 {offered && form.host_key !== offered.key && (
                                     <div className="grid gap-2 rounded-lg bg-muted/50 px-3 py-2">
                                         <p>
-                                            Server menunjukkan:{' '}
-                                            <code>{offered.fingerprint}</code>
+                                            {t(
+                                                'The server shows: :fingerprint',
+                                                {
+                                                    fingerprint: (
+                                                        <code>
+                                                            {
+                                                                offered.fingerprint
+                                                            }
+                                                        </code>
+                                                    ),
+                                                },
+                                            )}
                                         </p>
                                         <div>
                                             <Button
@@ -516,8 +566,10 @@ export function RemoteBackupPanel({
                                                     })
                                                 }
                                             >
-                                                <ShieldCheck /> Fingerprint
-                                                cocok, terima
+                                                <ShieldCheck />{' '}
+                                                {t(
+                                                    'Fingerprint matches, accept',
+                                                )}
                                             </Button>
                                         </div>
                                     </div>
@@ -534,7 +586,7 @@ export function RemoteBackupPanel({
                                         ) : (
                                             <KeyRound />
                                         )}
-                                        Ambil host key
+                                        {t('Fetch host key')}
                                     </Button>
                                 </div>
                                 <InputError message={errors.host_key} />
@@ -544,7 +596,9 @@ export function RemoteBackupPanel({
                         <div className="grid gap-4 sm:grid-cols-2">
                             <Field
                                 id="remote-keep"
-                                label="Backup per akun yang disimpan di remote"
+                                label={t(
+                                    'Backups kept on the remote per account',
+                                )}
                                 value={String(form.keep)}
                                 onChange={(keep) =>
                                     set({
@@ -555,7 +609,10 @@ export function RemoteBackupPanel({
                                         ),
                                     })
                                 }
-                                hint={`1–${remote.keep_max}. Juga untuk backup sistem. Yang lebih lama dihapus dari remote setelah salinan baru masuk.`}
+                                hint={t(
+                                    '1–:max. Also applies to system backups. Older ones are deleted from the remote once a new copy arrives.',
+                                    { max: remote.keep_max },
+                                )}
                                 error={errors.keep}
                             />
                         </div>
@@ -564,15 +621,18 @@ export function RemoteBackupPanel({
                             id="remote-keep-local"
                             checked={form.keep_local}
                             onChange={(keep_local) => set({ keep_local })}
-                            label="Simpan juga di server ini"
-                            hint="Kalau dimatikan, backup dihapus dari server setelah tersalin ke remote, jadi disk server lebih lega. Untuk memulihkan atau mengunduhnya, backup diambil dulu dari remote."
+                            label={t('Also keep backups on this server')}
+                            hint={t(
+                                "When this is off, a backup is deleted from the server once it has been copied to the remote, which frees up the server's disk. To restore or download it, the backup is fetched from the remote first.",
+                            )}
                         />
 
                         {!form.keep_local && (
                             <p className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/5 px-4 py-3 text-sm">
                                 <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-                                Backup yang gagal disalin tetap disimpan di
-                                server, jadi tidak ada backup yang hilang.
+                                {t(
+                                    'Backups that could not be copied stay on the server, so no backup is lost.',
+                                )}
                             </p>
                         )}
                     </div>
@@ -580,10 +640,9 @@ export function RemoteBackupPanel({
                     {moved && (
                         <p className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/5 px-4 py-3 text-sm">
                             <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-                            Tujuan pindah ke tempat lain: setelah disimpan,
-                            panel melupakan salinan di tujuan lama (file di sana
-                            tidak dihapus), dan backup yang hanya ada di sana
-                            tidak lagi tercantum.
+                            {t(
+                                'The destination is moving elsewhere: once you save, the panel forgets the copies at the old destination (the files there are not deleted), and backups that exist only there are no longer listed.',
+                            )}
                         </p>
                     )}
 
@@ -592,7 +651,7 @@ export function RemoteBackupPanel({
                     <div className="flex flex-wrap items-center gap-3">
                         <Button onClick={save} disabled={busy !== null}>
                             {busy === 'save' && <Spinner />}
-                            Simpan
+                            {t('Save')}
                         </Button>
                         {remote.enabled && (
                             <>
@@ -606,15 +665,17 @@ export function RemoteBackupPanel({
                                     ) : (
                                         <PlugZap />
                                     )}
-                                    Uji koneksi
+                                    {t('Test connection')}
                                 </Button>
                                 <Button variant="outline" onClick={openBrowse}>
-                                    <FolderSearch /> Telusuri isi remote
+                                    <FolderSearch /> {t('Browse the remote')}
                                 </Button>
                             </>
                         )}
                         <p className="text-xs text-muted-foreground">
-                            Simpan juga mengirim file uji ke tujuan.
+                            {t(
+                                'Saving also sends a test file to the destination.',
+                            )}
                         </p>
                     </div>
                 </div>
@@ -728,7 +789,7 @@ function RemoteBrowseDialog({
                 <td className={`${tableStyles.td} text-right`}>
                     {file.known ? (
                         <span className="text-xs text-muted-foreground">
-                            Sudah ada di panel
+                            {t('Already in the panel')}
                         </span>
                     ) : (
                         <Button
@@ -742,7 +803,7 @@ function RemoteBrowseDialog({
                             ) : (
                                 <CloudDownload />
                             )}{' '}
-                            Ambil
+                            {t('Fetch')}
                         </Button>
                     )}
                 </td>
@@ -753,18 +814,21 @@ function RemoteBrowseDialog({
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="max-h-[85vh] overflow-y-auto rounded-2xl sm:max-w-3xl">
                 <DialogHeader>
-                    <DialogTitle>Isi tujuan remote</DialogTitle>
+                    <DialogTitle>
+                        {t('Contents of the remote destination')}
+                    </DialogTitle>
                     <DialogDescription>
-                        Ambil backup yang belum dikenal panel ini, misalnya
-                        setelah pindah ke server baru. Backup akun yang diambil
-                        muncul di daftar Backup tersimpan dan bisa dipulihkan.
-                        Backup sistem diambil ke /var/lib/rayxo/backups/system,
-                        untuk <code>setup.sh --restore-system</code>.
+                        {t(
+                            'Fetch backups this panel does not know yet, for example after moving to a new server. Fetched account backups appear in the Saved backups list and can be restored. System backups are fetched to /var/lib/rayxo/backups/system, for :command.',
+                            {
+                                command: <code>{restoreSystemCommand}</code>,
+                            },
+                        )}
                     </DialogDescription>
                 </DialogHeader>
 
                 <div className="grid gap-2 sm:max-w-xs">
-                    <Label htmlFor="remote-server">Folder server</Label>
+                    <Label htmlFor="remote-server">{t('Server folder')}</Label>
                     {servers === undefined ? (
                         <Skeleton className="h-10 w-full" />
                     ) : (
@@ -776,10 +840,11 @@ function RemoteBrowseDialog({
                                 {Array.from(new Set([current, ...servers])).map(
                                     (server) => (
                                         <SelectItem key={server} value={server}>
-                                            {server}
                                             {server === current
-                                                ? ' (server ini)'
-                                                : ''}
+                                                ? t(':server (this server)', {
+                                                      server,
+                                                  })
+                                                : server}
                                         </SelectItem>
                                     ),
                                 )}
@@ -797,18 +862,28 @@ function RemoteBrowseDialog({
                 ) : listing.accounts.length === 0 &&
                   listing.system.length === 0 ? (
                     <p className="py-6 text-center text-sm text-muted-foreground">
-                        Belum ada backup di folder {listing.server}.
+                        {t('No backups in the :folder folder yet.', {
+                            folder: listing.server,
+                        })}
                     </p>
                 ) : (
                     <div className="overflow-x-auto">
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>Backup</th>
-                                    <th className={tableStyles.th}>Waktu</th>
-                                    <th className={tableStyles.th}>Ukuran</th>
                                     <th className={tableStyles.th}>
-                                        <span className="sr-only">Aksi</span>
+                                        {t('Backup')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Time')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        {t('Size')}
+                                    </th>
+                                    <th className={tableStyles.th}>
+                                        <span className="sr-only">
+                                            {t('Actions')}
+                                        </span>
                                     </th>
                                 </tr>
                             </thead>

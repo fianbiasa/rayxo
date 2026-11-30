@@ -80,12 +80,14 @@ class CheckAlertsCommand extends Command
 
             $notifications->toAdmins(
                 NotificationEvents::SERVICE_FAILED,
-                match ($event['outcome'] ?? '') {
-                    'restarted' => __(':service stopped and was started again', ['service' => $label]),
-                    'gave_up' => __(':service keeps stopping; the watchdog stopped restarting it', ['service' => $label]),
-                    default => __(':service stopped and could not be started again', ['service' => $label]),
-                },
-                trim(__('At :time.', ['time' => $time->toDateTimeString()]).' '.($event['message'] ?? '')),
+                fn (): array => [
+                    match ($event['outcome'] ?? '') {
+                        'restarted' => __(':service stopped and was started again', ['service' => $label]),
+                        'gave_up' => __(':service keeps stopping; the watchdog stopped restarting it', ['service' => $label]),
+                        default => __(':service stopped and could not be started again', ['service' => $label]),
+                    },
+                    trim(__('At :time.', ['time' => $time->toDateTimeString()]).' '.($event['message'] ?? '')),
+                ],
                 'watchdog:'.$time->format('U.u').':'.($event['unit'] ?? ''),
             );
         }
@@ -107,12 +109,14 @@ class CheckAlertsCommand extends Command
 
         $notifications->toAdmins(
             NotificationEvents::DISK_FULL,
-            __('The server disk is :percent% full', ['percent' => (int) floor($used / $total * 100)]),
-            __(':used of :total GB is used on :mount. Websites, mail and databases stop working when it is full.', [
-                'used' => round($used, 1),
-                'total' => round($total, 1),
-                'mount' => (string) ($disk['mount'] ?? '/'),
-            ]),
+            fn (): array => [
+                __('The server disk is :percent% full', ['percent' => (int) floor($used / $total * 100)]),
+                __(':used of :total GB is used on :mount. Websites, mail and databases stop working when it is full.', [
+                    'used' => round($used, 1),
+                    'total' => round($total, 1),
+                    'mount' => (string) ($disk['mount'] ?? '/'),
+                ]),
+            ],
             'disk-full',
         );
     }
@@ -139,12 +143,14 @@ class CheckAlertsCommand extends Command
                 $notifications->aboutAccount(
                     $account,
                     NotificationEvents::QUOTA_EXCEEDED,
-                    __('Account :username used all of its disk space', ['username' => $account->username]),
-                    __('The account :username uses :used of its :limit MB. Uploads, new mail and database writes fail until space is freed or the package allows more.', [
-                        'username' => $account->username,
-                        'used' => $used,
-                        'limit' => $limit,
-                    ]),
+                    fn (): array => [
+                        __('Account :username used all of its disk space', ['username' => $account->username]),
+                        __('The account :username uses :used of its :limit MB. Uploads, new mail and database writes fail until space is freed or the package allows more.', [
+                            'username' => $account->username,
+                            'used' => $used,
+                            'limit' => $limit,
+                        ]),
+                    ],
                     "disk-quota:{$account->id}",
                 );
             });
