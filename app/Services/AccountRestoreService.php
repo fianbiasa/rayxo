@@ -12,6 +12,7 @@ use App\Models\ServerBackup;
 use App\Models\Task;
 use App\Models\User;
 use App\Rules\CronSchedule;
+use App\Rules\DocumentRoot;
 use App\Rules\ValidDomain;
 use App\Rules\ValidMailAddresses;
 use App\Support\MailAddress;
@@ -26,7 +27,8 @@ use Illuminate\Validation\ValidationException;
  * from the panel's settings in the backup. Once the account exists on the
  * server, its databases with their users, its mailboxes, forwarders and
  * cron jobs come back, and then its files, mail and the data of its
- * databases, in a task that waits for everything before it.
+ * databases, in a task that waits for everything before it. Its Node.js
+ * apps come back too, and are turned on once that task is done.
  */
 class AccountRestoreService
 {
@@ -41,6 +43,7 @@ class AccountRestoreService
         private TaskDispatcher $tasks,
         private AuditLogger $audit,
         private NotificationService $notifications,
+        private NodeAppService $nodeApps,
     ) {}
 
     /**
@@ -175,6 +178,9 @@ class AccountRestoreService
                     ...($restore->skipped ?? []),
                     ...$this->bringBackForwarders($account, $described['settings'], $actor),
                     ...$this->bringBackCronJobs($account, $described['settings'], $actor),
+                    // An app needs its files: it comes back with them, and is
+                    // turned on once the restore below is done.
+                    ...($files ? $this->nodeApps->bringBack($account, $described['settings']) : []),
                 ];
 
                 $this->tasks->dispatch('backup.server_restore', [
@@ -261,7 +267,7 @@ class AccountRestoreService
      * The well-formed websites in a backup's settings.
      *
      * @param  array<string, mixed>  $settings
-     * @return list<array{name: string, type: string, parent: string|null, pointer_mode: string|null, php_version: string|null, is_primary: bool}>
+     * @return list<array{name: string, type: string, parent: string|null, pointer_mode: string|null, php_version: string|null, is_primary: bool, document_root: string|null}>
      */
     private function domainsOf(array $settings): array
     {
@@ -272,6 +278,8 @@ class AccountRestoreService
                 continue;
             }
 
+            $root = $domain['document_root'] ?? null;
+
             $domains[] = [
                 'name' => $domain['name'],
                 'type' => (string) $domain['type'],
@@ -279,6 +287,9 @@ class AccountRestoreService
                 'pointer_mode' => is_string($domain['pointer_mode'] ?? null) ? $domain['pointer_mode'] : null,
                 'php_version' => is_string($domain['php_version'] ?? null) ? $domain['php_version'] : null,
                 'is_primary' => ($domain['is_primary'] ?? false) === true,
+                // Backups before v1.2.2 hold none; a folder that is not one a
+                // website may be served from is left out (the default stays).
+                'document_root' => is_string($root) && DocumentRoot::isValid($root) ? $root : null,
             ];
         }
 
@@ -287,10 +298,11 @@ class AccountRestoreService
 
     /**
      * Add the websites of the backup to the new account: domains, then
-     * their subdomains and pointers, with the PHP version each had. The
-     * primary domain was added with the account. Returns what was left out.
+     * their subdomains and pointers, with the PHP version each had and the
+     * folder a subdomain was served from. The primary domain was added with
+     * the account. Returns what was left out.
      *
-     * @param  list<array{name: string, type: string, parent: string|null, pointer_mode: string|null, php_version: string|null, is_primary: bool}>  $domains
+     * @param  list<array{name: string, type: string, parent: string|null, pointer_mode: string|null, php_version: string|null, is_primary: bool, document_root: string|null}>  $domains
      * @return list<string>
      */
     private function bringBackDomains(User $account, array $domains, ?string $primary, User $actor): array
@@ -316,6 +328,12 @@ class AccountRestoreService
 
             if ($made->type !== DomainType::Pointer && in_array($domain['php_version'], $versions, true)) {
                 $made->forceFill(['php_version' => $domain['php_version']])->save();
+            }
+
+            // Its set-up waits until the account exists on the server, so it
+            // is served from this folder from the start.
+            if ($made->type === DomainType::Subdomain && $domain['document_root'] !== null && $domain['document_root'] !== "domains/{$made->name}/public_html") {
+                $made->forceFill(['document_root' => $domain['document_root']])->save();
             }
         }
 

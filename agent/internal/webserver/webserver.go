@@ -349,11 +349,11 @@ type Site struct {
 	// that of the website it shows.
 	Suspended bool
 	// NodeApp serves the domain by reverse-proxying to the account's Node.js
-	// app on NodePort (127.0.0.1) instead of to Apache/PHP. The app runs as a
-	// systemd service the nodeapp package manages; such a domain gets no PHP
-	// pool and no Apache vhost.
-	NodeApp  bool
-	NodePort int
+	// app on its unix socket instead of to Apache/PHP; an alias proxies to the
+	// app of the website it shows. The app runs as a systemd service the
+	// nodeapp package manages; such a domain gets no PHP pool and no Apache
+	// vhost.
+	NodeApp bool
 	// ModSecurity overrides the global ModSecurity (WAF) engine state for the
 	// site; empty inherits the server-wide default.
 	ModSecurity ModSecurityMode
@@ -1143,6 +1143,14 @@ func checkPool(user, version string) error {
 // rootNamePattern is one folder name of a site's Root: no dot first, so no
 // hidden folder (.trash, a .git) can become a website.
 var rootNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$`)
+
+// CheckRoot reports whether root may be a site's Root (see checkRoot), for
+// other services that run from a website's folder, such as a Node.js app.
+func CheckRoot(root string) error {
+	_, err := checkRoot(root)
+
+	return err
+}
 
 // checkRoot splits a site's Root into folder names. It must lie inside
 // domains/ with at least one folder below it (tmp/ holds PHP sessions and
