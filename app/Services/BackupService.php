@@ -6,6 +6,8 @@ use App\Agent\AgentClient;
 use App\Agent\AgentException;
 use App\Enums\AccountStatus;
 use App\Enums\DatabaseStatus;
+use App\Enums\DomainStatus;
+use App\Enums\DomainType;
 use App\Enums\Role;
 use App\Enums\TaskStatus;
 use App\Models\CronJob;
@@ -239,10 +241,38 @@ class BackupService
                 'files' => $files,
                 'email' => $email,
                 'databases' => $databases,
+                ...$this->defaultPages($account, $files),
             ], $account, $actor);
 
             $this->audit->record('backup.restored', $account, ['name' => $name, 'files' => $files, 'email' => $email, 'databases' => $databases], $actor);
         });
+    }
+
+    /**
+     * The websites of the account, for a restore of its files (none when
+     * only the mail or the databases come back): the agent deletes the
+     * default page it wrote into a website's folder when the files bring
+     * the website's own index.php or index.htm there, but no index.html.
+     * The page would stay beside them, and be shown instead of an
+     * index.htm. Only a file that is the page byte for byte goes.
+     *
+     * @return array{default_pages?: list<array{domain: string, folder: string}>}
+     */
+    public function defaultPages(User $account, bool $files): array
+    {
+        if (! $files) {
+            return [];
+        }
+
+        $websites = array_values($account->domains()
+            ->where('type', '!=', DomainType::Pointer)
+            ->where('status', '!=', DomainStatus::Deleting)
+            ->orderBy('id')
+            ->get()
+            ->map(fn (Domain $domain): array => ['domain' => $domain->name, 'folder' => (string) $domain->documentRoot()])
+            ->all());
+
+        return $websites === [] ? [] : ['default_pages' => $websites];
     }
 
     /**

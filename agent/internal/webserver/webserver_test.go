@@ -3,6 +3,8 @@ package webserver
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -515,6 +517,27 @@ func TestWebsiteServedFromItsOwnFolder(t *testing.T) {
 	alias := Site{User: "budi", UID: 1001, GID: 1001, Domain: "blog.example.net", PHPVersion: "8.4", Kind: KindAlias, Parent: "blog.example.com", Root: site.Root}
 	env.mustApply(alias)
 	assertContains(t, "alias vhost", env.read(env.apacheVhost("budi", "blog.example.net")), "DocumentRoot /home/budi/domains/example.com/public_html/blog\n")
+}
+
+func TestTheDefaultPageIsWhatANewFolderGetsAndNeverChanges(t *testing.T) {
+	env := newEnv(t)
+	env.mustApply(budiSite)
+
+	page, err := DefaultPage(budiSite.Domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(env.sites) != 1 || !bytes.Equal(env.sites[0].Index, page) {
+		t.Fatalf("the new folder got %+v, want the default page:\n%s", env.sites, page)
+	}
+
+	// A restore knows the pages earlier versions wrote by comparing them
+	// byte for byte: the page must stay as it has always been. This is the
+	// page of the first version's template, for example.com.
+	if sum := sha256.Sum256(page); hex.EncodeToString(sum[:]) != "31b131ab2ce84e6bcb4ca81f5c16f529c777401fa60a781bc5f388e500808972" {
+		t.Errorf("the default page changed (sha256 %x):\n%s", sum, page)
+	}
 }
 
 func TestWebsiteWithoutDefaultPageGetsAnEmptyFolder(t *testing.T) {

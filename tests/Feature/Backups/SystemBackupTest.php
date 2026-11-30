@@ -15,6 +15,7 @@ use App\Jobs\RunAgentTask;
 use App\Models\AuditLog;
 use App\Models\Database;
 use App\Models\DatabaseUser;
+use App\Models\Domain;
 use App\Models\NotificationChannel;
 use App\Models\ServerBackup;
 use App\Models\SystemBackup;
@@ -231,6 +232,37 @@ class SystemBackupTest extends TestCase
         // Otherwise the next scheduled run would back up the still-empty
         // accounts and rotate the real backups away.
         $this->assertFalse(app(ServerBackupService::class)->schedule()['enabled']);
+    }
+
+    public function test_a_restored_panel_gives_no_default_page_to_websites_whose_files_come_from_a_backup()
+    {
+        // Each account has one website: its folder is new on this server.
+        $accounts = [];
+
+        foreach (['dibackup', 'tanpa', 'gagal', 'dbsaja'] as $username) {
+            $accounts[$username] = User::factory()->create(['username' => $username]);
+            Domain::factory()->for($accounts[$username], 'account')->create(['name' => "{$username}.test"]);
+        }
+
+        // Its files come back from a finished backup of them, here or on the
+        // remote destination; a failed backup or one without the files
+        // brings none back.
+        ServerBackup::factory()->for($accounts['dibackup'], 'account')->create(['remote_status' => RemoteCopyStatus::Uploaded]);
+        ServerBackup::factory()->for($accounts['gagal'], 'account')->create(['status' => ServerBackupStatus::Failed]);
+        ServerBackup::factory()->for($accounts['dbsaja'], 'account')->create(['files' => false, 'databases' => ['dbsaja_shop']]);
+
+        $this->artisan('rayxo:restore-server')->assertSuccessful();
+
+        $applied = Task::query()->where('action', 'web.apply_domain')->get()
+            ->mapWithKeys(fn (Task $task): array => [$task->payload['domain'] => $task->payload['no_default_page'] ?? false]);
+
+        $this->assertSame(['dibackup.test' => true, 'tanpa.test' => false, 'gagal.test' => false, 'dbsaja.test' => false], $applied->all());
+
+        // A rebuild by hand is as it was: a missing folder gets the page.
+        Task::query()->delete();
+        $this->artisan('rayxo:rebuild')->assertSuccessful();
+
+        $this->assertFalse(Task::query()->where('action', 'web.apply_domain')->get()->contains(fn (Task $task): bool => isset($task->payload['no_default_page'])));
     }
 
     public function test_an_account_made_again_takes_the_ids_the_new_server_gave_it()

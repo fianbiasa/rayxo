@@ -262,17 +262,25 @@ func (p BackupPackParams) Check() error {
 }
 
 // BackupExtractParams are the params of OpBackupExtract: which top folders
-// of the archive are extracted, and where to.
+// of the archive are extracted, and where to. DefaultPages are the
+// websites of the home, for a restore of its files (see
+// removeDefaultPages).
 type BackupExtractParams struct {
-	Archive     string   `json:"archive"`
-	Destination string   `json:"destination"`
-	Include     []string `json:"include"`
-	Exclude     []string `json:"exclude"`
+	Archive      string        `json:"archive"`
+	Destination  string        `json:"destination"`
+	Include      []string      `json:"include"`
+	Exclude      []string      `json:"exclude"`
+	DefaultPages []DefaultPage `json:"default_pages,omitempty"`
 }
 
-// Check checks the archive, the destination and the folder names.
+// Check checks the archive, the destination, the folder names and the
+// default pages.
 func (p BackupExtractParams) Check() error {
 	if err := CheckPath(p.Archive); err != nil {
+		return err
+	}
+
+	if err := checkDefaultPages(p.DefaultPages); err != nil {
 		return err
 	}
 
@@ -303,13 +311,20 @@ func (p BackupStreamParams) Check() error {
 }
 
 // BackupUnpackParams are the params of OpBackupUnpack: the folder the
-// stream is extracted into ("" for the home).
+// stream is extracted into ("" for the home). DefaultPages are the
+// websites of the home, for a restore of its files (see
+// removeDefaultPages).
 type BackupUnpackParams struct {
-	Destination string `json:"destination"`
+	Destination  string        `json:"destination"`
+	DefaultPages []DefaultPage `json:"default_pages,omitempty"`
 }
 
-// Check checks the destination.
+// Check checks the destination and the default pages.
 func (p BackupUnpackParams) Check() error {
+	if err := checkDefaultPages(p.DefaultPages); err != nil {
+		return err
+	}
+
 	if p.Destination == "" {
 		return nil
 	}
@@ -415,7 +430,7 @@ func Execute(home, op string, raw json.RawMessage, data *os.File) (any, error) {
 		return run(raw, func(p BackupPackParams) (any, error) { return h.BackupPack(p.Paths, p.Destination) })
 	case OpBackupExtract:
 		return run(raw, func(p BackupExtractParams) (any, error) {
-			return h.BackupExtract(p.Archive, p.Destination, p.Include, p.Exclude)
+			return h.BackupExtract(p.Archive, p.Destination, p.Include, p.Exclude, p.DefaultPages)
 		})
 	case OpBackupMeta:
 		return run(raw, func(p PathParams) (any, error) { return h.BackupMeta(p.Path) })
@@ -433,7 +448,7 @@ func Execute(home, op string, raw json.RawMessage, data *os.File) (any, error) {
 				return nil, errorf(ReasonInvalid, "the backup stream has no data")
 			}
 
-			return h.BackupUnpack(data, p.Destination)
+			return h.BackupUnpack(data, p.Destination, p.DefaultPages)
 		})
 	}
 

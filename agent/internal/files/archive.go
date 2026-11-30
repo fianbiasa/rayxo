@@ -389,15 +389,18 @@ func (t *tarWriter) Close() error {
 // existed (without overwrite); refused ones had names that lead out of the
 // folder, or were special files. RefusedNames are the first maxDroppedNames
 // names refused because they could lead out (not the special files), quoted
-// so non-UTF-8 bytes are safe to show.
+// so non-UTF-8 bytes are safe to show. RemovedDefaultPages are the folders
+// of websites a restore removed the default page from (see
+// removeDefaultPages).
 type ExtractResult struct {
-	Destination  string   `json:"destination"`
-	Files        int      `json:"files"`
-	Folders      int      `json:"folders"`
-	Links        int      `json:"links"`
-	Skipped      int      `json:"skipped"`
-	Refused      int      `json:"refused"`
-	RefusedNames []string `json:"refused_names,omitempty"`
+	Destination         string   `json:"destination"`
+	Files               int      `json:"files"`
+	Folders             int      `json:"folders"`
+	Links               int      `json:"links"`
+	Skipped             int      `json:"skipped"`
+	Refused             int      `json:"refused"`
+	RefusedNames        []string `json:"refused_names,omitempty"`
+	RemovedDefaultPages []string `json:"removed_default_pages,omitempty"`
 }
 
 // archiveEntry is one entry of an archive being extracted.
@@ -512,6 +515,9 @@ type extractor struct {
 	// take, when set, says which entries (by their cleaned name) are
 	// extracted; the others are passed over without being counted.
 	take func(name string) bool
+	// indexes, when set, are the folders of websites (relative to the
+	// home) whose index files a restore notes (see sawIndex).
+	indexes map[string]*indexesBrought
 }
 
 func (x *extractor) zip(file *os.File, size int64) error {
@@ -619,6 +625,10 @@ func (x *extractor) place(entry archiveEntry) error {
 		return nil
 	}
 
+	if ok {
+		x.sawIndex(join(x.destination, name), false)
+	}
+
 	x.entries++
 	if x.entries > x.maxEntries {
 		return errorf(ReasonTooLarge, "the archive holds more than %d files and folders", x.maxEntries)
@@ -709,6 +719,7 @@ func (x *extractor) place(entry archiveEntry) error {
 		}
 
 		x.result.Files++
+		x.sawIndex(target, true)
 	}
 
 	return nil

@@ -16,6 +16,7 @@ import (
 	"rayxo/agent/internal/database"
 	"rayxo/agent/internal/files"
 	"rayxo/agent/internal/rpc"
+	"rayxo/agent/internal/webserver"
 )
 
 // homeHelper runs the files helper's operations in this process, in a
@@ -308,6 +309,58 @@ func TestAServerBackupIsRestoredIntoTheHomeAsTheAccount(t *testing.T) {
 
 	if !slices.Contains(env.helper.ops, files.OpBackupUnpack) {
 		t.Errorf("ops = %v", env.helper.ops)
+	}
+}
+
+func TestAServerRestoreRemovesTheDefaultPageBesideTheWebsitesOwnIndex(t *testing.T) {
+	env := newServerBackupEnv(t)
+
+	created, err := env.create(t, map[string]any{"files": true, "email": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The account was made again since: its websites have the default page.
+	for _, domain := range []string{"budi.test", "blog.test"} {
+		page, err := webserver.DefaultPage(domain)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		writeHomeFile(t, filepath.Join(env.home, "domains", domain, "public_html/index.html"), string(page))
+	}
+
+	sites := []map[string]string{
+		{"domain": "budi.test", "folder": "domains/budi.test/public_html"},
+		{"domain": "blog.test", "folder": "domains/blog.test/public_html"},
+	}
+
+	// The mail alone brings no website back.
+	if _, err := callBackup(env.methods, "backup.server_restore", map[string]any{"username": "budi", "name": created.Name, "email": true, "default_pages": sites}); err != nil {
+		t.Fatal(err)
+	}
+
+	budi := filepath.Join(env.home, "domains/budi.test/public_html/index.html")
+	if _, err := os.Stat(budi); err != nil {
+		t.Fatalf("the page went with the mail: %v", err)
+	}
+
+	raw, err := callBackup(env.methods, "backup.server_restore", map[string]any{"username": "budi", "name": created.Name, "files": true, "email": true, "default_pages": sites})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// budi.test got its index.php back; blog.test is not in the backup.
+	if _, err := os.Stat(budi); !errors.Is(err, os.ErrNotExist) || readHome(t, filepath.Join(env.home, "domains/budi.test/public_html/index.php")) != "<?php echo 1;" {
+		t.Errorf("index.html: %v, restored = %s", err, raw)
+	}
+
+	if !strings.Contains(readHome(t, filepath.Join(env.home, "domains/blog.test/public_html/index.html")), "<title>blog.test</title>") {
+		t.Error("the page of a website the backup does not hold went")
+	}
+
+	if !strings.Contains(string(raw), `"removed_default_pages":["domains/budi.test/public_html"]`) {
+		t.Errorf("restored = %s", raw)
 	}
 }
 

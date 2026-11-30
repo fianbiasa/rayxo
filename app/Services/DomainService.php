@@ -923,13 +923,18 @@ class DomainService
     /**
      * Queue the configuration of every active website again, e.g. after an
      * upgrade changed the web server templates. Websites of accounts that
-     * are being created or deleted are left alone.
+     * are being created or deleted are left alone. A folder made for a
+     * website of the accounts withoutDefaultPages (their ids) stays empty:
+     * their files come back from a backup, and a default page would stay
+     * beside them.
      *
+     * @param  list<int>  $withoutDefaultPages
      * @return int The number of websites queued.
      */
-    public function reapplyAll(?User $actor = null): int
+    public function reapplyAll(?User $actor = null, array $withoutDefaultPages = []): int
     {
         $queued = 0;
+        $without = array_flip($withoutDefaultPages);
 
         Domain::query()
             ->with(['account.ipv4Address', 'account.ipv6Address', 'parent.protectedDirectories.logins', 'urlRedirects', 'protectedDirectories.logins'])
@@ -939,8 +944,8 @@ class DomainService
                 AccountStatus::Suspended,
             ]))
             ->orderBy('id')
-            ->each(function (Domain $domain) use ($actor, &$queued): void {
-                $this->dispatchApply($domain, $domain->account, $actor);
+            ->each(function (Domain $domain) use ($actor, $without, &$queued): void {
+                $this->dispatchApply($domain, $domain->account, $actor, defaultPage: ! isset($without[$domain->user_id]));
                 $queued++;
             });
 

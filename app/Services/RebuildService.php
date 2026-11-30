@@ -28,10 +28,13 @@ class RebuildService
 
     /**
      * Queue the whole rebuild; the queue worker and the agent do the rest.
+     * The websites of the accounts withoutDefaultPages (their ids) get no
+     * default page in a folder made for them (see DomainService::reapplyAll()).
      *
+     * @param  list<int>  $withoutDefaultPages
      * @return array{node_apps: int, websites: int, quotas: int, crontabs: int, ftp_folders: int, dns_zones: int, mail_domains: int}
      */
-    public function queueAll(?User $actor = null): array
+    public function queueAll(?User $actor = null, array $withoutDefaultPages = []): array
     {
         $this->phpVersions->forget();
 
@@ -46,7 +49,7 @@ class RebuildService
 
         return [
             'node_apps' => $nodeApps,
-            'websites' => $this->domains->reapplyAll($actor),
+            'websites' => $this->domains->reapplyAll($actor, $withoutDefaultPages),
             'quotas' => $this->quotas->applyAll($actor),
             'crontabs' => $this->cronJobs->reapplyAll($actor),
             'ftp_folders' => $this->ftp->reapplyAll($actor),

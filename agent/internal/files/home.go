@@ -46,6 +46,9 @@ const (
 type Home struct {
 	root *os.Root
 	now  func() time.Time
+	// racing, set by tests, runs between the steps of removing a default
+	// page (see removeDefaultPage).
+	racing func(step string)
 }
 
 // OpenHome opens the home folder dir.

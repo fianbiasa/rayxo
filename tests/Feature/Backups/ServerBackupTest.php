@@ -14,6 +14,7 @@ use App\Jobs\RunAgentTask;
 use App\Models\AuditLog;
 use App\Models\BackupRun;
 use App\Models\Database;
+use App\Models\Domain;
 use App\Models\NotificationChannel;
 use App\Models\ServerBackup;
 use App\Models\Setting;
@@ -349,6 +350,35 @@ class ServerBackupTest extends TestCase
         $queues = Queue::pushed(RunAgentTask::class)->mapWithKeys(fn (RunAgentTask $job) => [$job->task->action => $job->queue]);
         $this->assertSame(ServerBackupService::QUEUE, $queues['backup.server_restore']);
         $this->assertCount(1, $queues->filter());
+    }
+
+    public function test_a_restore_of_the_files_names_the_accounts_websites_whose_default_page_may_go()
+    {
+        $shop = Domain::factory()->for($this->budi, 'account')->create(['name' => 'budi.test', 'document_root' => 'domains/budi.test/app/public']);
+        Domain::factory()->pointerOf($shop)->create(['name' => 'budi-shop.test']);
+        $backup = ServerBackup::factory()->for($this->budi, 'account')->create();
+        $this->answers['backup.server_inspect'] = [
+            'manifest' => (string) json_encode(['format' => 1, 'username' => 'budi', 'files' => true, 'email' => true, 'databases' => []]),
+            'settings' => (string) json_encode(['format' => 1, 'database_users' => [], 'mailboxes' => []]),
+        ];
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.backups.restore', $backup), ['files' => true, 'email' => true])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            [['domain' => 'budi.test', 'folder' => 'domains/budi.test/app/public']],
+            Task::query()->where('action', 'backup.server_restore')->sole()->payload['default_pages'],
+        );
+
+        // The mail alone brings no website back.
+        Task::query()->delete();
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.backups.restore', $backup), ['files' => false, 'email' => true])
+            ->assertSessionHasNoErrors();
+
+        $this->assertArrayNotHasKey('default_pages', Task::query()->where('action', 'backup.server_restore')->sole()->payload);
     }
 
     public function test_only_a_finished_backup_of_an_existing_account_is_restored()

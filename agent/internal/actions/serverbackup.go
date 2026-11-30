@@ -557,7 +557,8 @@ func (s serverBackupActions) inspect(_ context.Context, raw json.RawMessage) (an
 // and the mail of the backup replace those of the home (files it does not
 // hold stay) and the dumps of the databases are run in them. The agent
 // reads the backup and sends the parts asked for to the files helper,
-// which writes them as the account.
+// which writes them as the account; a website the files bring their own
+// index to loses its default page (see files.BackupUnpack).
 func (s serverBackupActions) restore(ctx context.Context, raw json.RawMessage) (any, error) {
 	params, err := decodeWebParams[backupRestoreParams](raw)
 	if err != nil {
@@ -598,7 +599,15 @@ func (s serverBackupActions) restore(ctx context.Context, raw json.RawMessage) (
 		return name, params.Files
 	}
 
-	result, err := s.unpack(ctx, account, params.Name, !params.Files && !params.Email, pick)
+	var pages []files.DefaultPage
+
+	if params.Files {
+		if pages, err = defaultPages(params.DefaultPages); err != nil {
+			return nil, err
+		}
+	}
+
+	result, err := s.unpack(ctx, account, params.Name, !params.Files && !params.Email, pick, pages)
 	if err != nil {
 		return nil, err
 	}
@@ -630,8 +639,9 @@ func (s serverBackupActions) restore(ctx context.Context, raw json.RawMessage) (
 }
 
 // unpack sends the entries of backup name that pick takes to the files
-// helper, which extracts them into the home as the account.
-func (s serverBackupActions) unpack(ctx context.Context, account files.Account, name string, metaOnly bool, pick func(string) (string, bool)) (files.ExtractResult, error) {
+// helper, which extracts them into the home as the account, and removes
+// the default page of a website they bring their own index to.
+func (s serverBackupActions) unpack(ctx context.Context, account files.Account, name string, metaOnly bool, pick func(string) (string, bool), pages []files.DefaultPage) (files.ExtractResult, error) {
 	var result files.ExtractResult
 
 	file, err := s.open(name)
@@ -652,7 +662,7 @@ func (s serverBackupActions) unpack(ctx context.Context, account files.Account, 
 		copied <- errors.Join(err, writer.Close())
 	}()
 
-	unpacked := s.backups.helper.Run(ctx, account, files.OpBackupUnpack, files.BackupUnpackParams{}, reader, &result)
+	unpacked := s.backups.helper.Run(ctx, account, files.OpBackupUnpack, files.BackupUnpackParams{DefaultPages: pages}, reader, &result)
 	_ = reader.Close()
 
 	read := <-copied

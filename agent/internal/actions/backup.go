@@ -17,6 +17,7 @@ import (
 	"rayxo/agent/internal/files"
 	"rayxo/agent/internal/rpc"
 	"rayxo/agent/internal/validate"
+	"rayxo/agent/internal/webserver"
 )
 
 const (
@@ -79,18 +80,64 @@ func (p backupInspectParams) validate() error {
 
 // backupRestoreParams are the params of backup.restore: which parts of a
 // backup go back into the account. The databases must exist.
+// DefaultPages are the account's websites: when the files come back, a
+// website they bring their own index.php or index.htm to, but no
+// index.html, loses the default page the agent wrote into its folder.
 type backupRestoreParams struct {
-	Username  string   `json:"username"`
-	Name      string   `json:"name"`
-	Files     bool     `json:"files"`
-	Email     bool     `json:"email"`
-	Databases []string `json:"databases"`
+	Username     string              `json:"username"`
+	Name         string              `json:"name"`
+	Files        bool                `json:"files"`
+	Email        bool                `json:"email"`
+	Databases    []string            `json:"databases"`
+	DefaultPages []backupDefaultPage `json:"default_pages"`
 }
 
 func (p backupRestoreParams) account() string { return p.Username }
 
 func (p backupRestoreParams) validate() error {
-	return errors.Join(validate.Username(p.Username), validateBackupName(p.Name), validateBackupDatabases(p.Username, p.Databases))
+	return errors.Join(validate.Username(p.Username), validateBackupName(p.Name), validateBackupDatabases(p.Username, p.Databases), validateDefaultPages(p.DefaultPages))
+}
+
+// backupDefaultPage is a website of the account: its domain, and the
+// folder it is served from, relative to the home.
+type backupDefaultPage struct {
+	Domain string `json:"domain"`
+	Folder string `json:"folder"`
+}
+
+func validateDefaultPages(sites []backupDefaultPage) error {
+	if len(sites) > files.MaxDefaultPages {
+		return fmt.Errorf("default_pages may name at most %d websites", files.MaxDefaultPages)
+	}
+
+	errs := make([]error, 0, len(sites))
+
+	for _, site := range sites {
+		if site.Folder == "" {
+			errs = append(errs, fmt.Errorf("the website %s needs its folder", site.Domain))
+		}
+
+		errs = append(errs, validate.Domain(site.Domain), webserver.CheckRoot(site.Folder))
+	}
+
+	return errors.Join(errs...)
+}
+
+// defaultPages returns the default page of each website, as the files
+// helper compares it with the index.html in its folder.
+func defaultPages(sites []backupDefaultPage) ([]files.DefaultPage, error) {
+	pages := make([]files.DefaultPage, 0, len(sites))
+
+	for _, site := range sites {
+		page, err := webserver.DefaultPage(site.Domain)
+		if err != nil {
+			return nil, systemError(err)
+		}
+
+		pages = append(pages, files.DefaultPage{Folder: site.Folder, Page: string(page)})
+	}
+
+	return pages, nil
 }
 
 func validateBackupName(name string) error {
@@ -257,7 +304,8 @@ type backupRestored struct {
 
 // restore implements backup.restore: the files and the mail of the backup
 // replace those of the home (files it does not hold stay), and the dumps
-// of the databases are run in them.
+// of the databases are run in them. A website the files bring their own
+// index to loses its default page (see files.BackupExtract).
 func (b backupActions) restore(ctx context.Context, raw json.RawMessage) (any, error) {
 	params, err := decodeWebParams[backupRestoreParams](raw)
 	if err != nil {
@@ -281,6 +329,12 @@ func (b backupActions) restore(ctx context.Context, raw json.RawMessage) (any, e
 			extract.Include = []string{mailDir}
 		case !params.Email:
 			extract.Exclude = append(extract.Exclude, mailDir)
+		}
+
+		if params.Files {
+			if extract.DefaultPages, err = defaultPages(params.DefaultPages); err != nil {
+				return nil, err
+			}
 		}
 
 		var result files.ExtractResult

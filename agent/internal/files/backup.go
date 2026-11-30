@@ -51,8 +51,10 @@ func (h *Home) BackupPack(paths []string, destination string) (Entry, error) {
 // BackupExtract unpacks the entries of backup archive whose first folder
 // is in include (all of them when include is empty) and not in exclude
 // into destination, replacing files that exist. As with Extract, nothing
-// can lead out of the home, and links are only made inside it.
-func (h *Home) BackupExtract(archive, destination string, include, exclude []string) (ExtractResult, error) {
+// can lead out of the home, and links are only made inside it. Then the
+// websites of pages it brought their own index into lose their default
+// page (see removeDefaultPages).
+func (h *Home) BackupExtract(archive, destination string, include, exclude []string, pages []DefaultPage) (ExtractResult, error) {
 	if archiveFormat(archive) != FormatTarGz {
 		return ExtractResult{Destination: destination}, errorf(ReasonInvalid, "%s is not a .tar.gz backup", archive)
 	}
@@ -63,7 +65,14 @@ func (h *Home) BackupExtract(archive, destination string, include, exclude []str
 		return (len(include) == 0 || slices.Contains(include, top)) && !slices.Contains(exclude, top)
 	}
 
-	return h.extract(archive, destination, extractor{overwrite: true, maxEntries: MaxBackupEntries, maxBytes: MaxBackupBytes, take: take})
+	x := extractor{overwrite: true, maxEntries: MaxBackupEntries, maxBytes: MaxBackupBytes, take: take, indexes: watchIndexes(pages)}
+
+	result, err := h.extract(archive, destination, x)
+	if err == nil {
+		result.RemovedDefaultPages = h.removeDefaultPages(pages, x.indexes)
+	}
+
+	return result, err
 }
 
 // BackupMeta reads the manifest and the settings of backup archive. They
@@ -255,8 +264,10 @@ func (h *Home) BackupStream(out io.Writer, paths []string) (BackupStreamed, erro
 // BackupUnpack extracts an uncompressed tar stream into destination,
 // replacing files that exist: the part of a backup the agent keeps that it
 // restores (see CopyBackupEntries). As with Extract, nothing can lead out
-// of the home, and links are only made inside it.
-func (h *Home) BackupUnpack(stream io.Reader, destination string) (ExtractResult, error) {
+// of the home, and links are only made inside it. Then the websites of
+// pages it brought their own index into lose their default page (see
+// removeDefaultPages).
+func (h *Home) BackupUnpack(stream io.Reader, destination string, pages []DefaultPage) (ExtractResult, error) {
 	result := ExtractResult{Destination: destination}
 
 	if err := h.refuseTrash(destination); err != nil {
@@ -267,11 +278,15 @@ func (h *Home) BackupUnpack(stream io.Reader, destination string) (ExtractResult
 		return result, err
 	}
 
-	x := extractor{home: h, destination: destination, result: &result, overwrite: true, maxEntries: MaxBackupEntries, maxBytes: MaxBackupBytes}
+	x := extractor{home: h, destination: destination, result: &result, overwrite: true, maxEntries: MaxBackupEntries, maxBytes: MaxBackupBytes, indexes: watchIndexes(pages)}
 
 	err := x.tarStream(stream)
 	if synced := h.syncHome(); err == nil {
 		err = synced
+	}
+
+	if err == nil {
+		result.RemovedDefaultPages = h.removeDefaultPages(pages, x.indexes)
 	}
 
 	return result, err
