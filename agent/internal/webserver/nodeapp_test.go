@@ -13,7 +13,6 @@ func TestApplyNodeAppProxiesToTheAppAndWritesNoApache(t *testing.T) {
 
 	site := budiSite
 	site.NodeApp = true
-	site.NodePort = 40123
 
 	if _, err := env.apply(site); err != nil {
 		t.Fatalf("apply failed: %v", err)
@@ -53,7 +52,6 @@ func TestApplyNodeAppOverHTTPSStillProxiesToTheApp(t *testing.T) {
 
 	site := budiSite
 	site.NodeApp = true
-	site.NodePort = 40200
 	site.SSL = true
 
 	if _, err := env.apply(site); err != nil {
@@ -68,4 +66,29 @@ func TestApplyNodeAppOverHTTPSStillProxiesToTheApp(t *testing.T) {
 
 	assertContains(t, "nginx vhost", nginx, "listen 443 ssl http2;")
 	assertNotContains(t, "nginx vhost", nginx, "rayxo_apache_tls")
+}
+
+// An alias of a domain that runs a Node.js app shows that domain's website, so
+// it proxies to the parent's app socket: the alias has no app (and so no
+// socket) of its own.
+func TestApplyNodeAppAliasProxiesToTheAppOfItsParent(t *testing.T) {
+	env := newEnv(t)
+
+	alias := budiSite
+	alias.Domain = "example.net"
+	alias.Kind = KindAlias
+	alias.Parent = "example.com"
+	alias.NodeApp = true
+
+	if _, err := env.apply(alias); err != nil {
+		t.Fatalf("apply failed: %v", err)
+	}
+
+	nginx := env.read(env.nginxVhost("budi", "example.net"))
+
+	assertContains(t, "nginx vhost", nginx,
+		"server_name example.net www.example.net;",
+		"location / {\n        proxy_pass http://unix:/run/rayxo-nodeapp/budi/example.com.sock:;",
+	)
+	assertNotContains(t, "nginx vhost", nginx, "example.net.sock")
 }

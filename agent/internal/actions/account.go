@@ -82,6 +82,15 @@ type accountWeb interface {
 	RemoveAccount(ctx context.Context, user string) error
 }
 
+// accountNodeApps is what the account actions need from the Node.js apps:
+// stopping an account's apps when it is suspended, before its processes are
+// killed, and starting them again when it is unsuspended. *nodeapp.Manager
+// implements it.
+type accountNodeApps interface {
+	StopAccount(ctx context.Context, user string) error
+	StartAccount(ctx context.Context, user string) error
+}
+
 // accountDatabases is what the account actions need from MariaDB.
 // *database.Manager implements it.
 type accountDatabases interface {
@@ -136,6 +145,7 @@ type accountInfo struct {
 type accountActions struct {
 	system    accountSystem
 	web       accountWeb
+	nodeapps  accountNodeApps
 	quotas    accountQuota
 	databases accountDatabases
 	postgres  accountDatabases
@@ -146,8 +156,8 @@ type accountActions struct {
 // accountMethods returns the account.* and quota.* methods by name. Calls
 // for the same username run one at a time; quota.report only reads and
 // locks nothing.
-func accountMethods(system accountSystem, web accountWeb, quotas accountQuota, databases, postgres accountDatabases, jails accountJails, limits accountLimits) map[string]rpc.Method {
-	accounts := accountActions{system: system, web: web, quotas: quotas, databases: databases, postgres: postgres, jails: jails, limits: limits}
+func accountMethods(system accountSystem, web accountWeb, nodeapps accountNodeApps, quotas accountQuota, databases, postgres accountDatabases, jails accountJails, limits accountLimits) map[string]rpc.Method {
+	accounts := accountActions{system: system, web: web, nodeapps: nodeapps, quotas: quotas, databases: databases, postgres: postgres, jails: jails, limits: limits}
 
 	return map[string]rpc.Method{
 		"account.create":       {Handler: accounts.create, LockKey: accountLockKey},
@@ -257,8 +267,8 @@ func (a accountActions) addUser(ctx context.Context, name string) (sysuser.User,
 // suspend locks the account's password, takes away its login shell, ends
 // its SSH sessions and removes its jail (the panel enables SSH again when it
 // unsuspends the account), shows a "temporarily unavailable" page on all
-// its websites, stops its PHP, and kills whatever it still has running so a
-// suspended account stops using the server.
+// its websites, stops its PHP and its Node.js apps, and kills whatever it
+// still has running so a suspended account stops using the server.
 func (a accountActions) suspend(ctx context.Context, raw json.RawMessage) (any, error) {
 	user, err := a.existingAccount(ctx, raw)
 	if err != nil {
@@ -281,9 +291,16 @@ func (a accountActions) suspend(ctx context.Context, raw json.RawMessage) (any, 
 		return nil, webError(err, "account "+user.Name)
 	}
 
-	// The pools are stopped now, so nothing respawns: kill what is left, such
-	// as a CGI script, a leftover shell, a cron job or a daemon the account
-	// started, so it cannot keep running while suspended.
+	// Stop the Node.js apps through systemd before the kill below: a killed
+	// app would only be restarted (Restart=on-failure). Now that the account's
+	// suspended.inc exists, they do not start again until it is unsuspended.
+	if err := a.nodeapps.StopAccount(ctx, user.Name); err != nil {
+		return nil, nodeappError(err, "stop the Node.js apps of "+user.Name)
+	}
+
+	// The pools and apps are stopped now, so nothing respawns: kill what is
+	// left, such as a CGI script, a leftover shell, a cron job or a daemon the
+	// account started, so it cannot keep running while suspended.
 	if err := a.system.KillProcesses(ctx, user.UID); err != nil {
 		return nil, systemError(err)
 	}
@@ -300,7 +317,7 @@ func (a accountActions) suspend(ctx context.Context, raw json.RawMessage) (any, 
 }
 
 // unsuspend unlocks the account's password, serves its websites again and
-// starts its PHP.
+// starts its PHP and its Node.js apps.
 func (a accountActions) unsuspend(ctx context.Context, raw json.RawMessage) (any, error) {
 	user, err := a.existingAccount(ctx, raw)
 	if err != nil {
@@ -313,6 +330,11 @@ func (a accountActions) unsuspend(ctx context.Context, raw json.RawMessage) (any
 
 	if err := a.web.UnsuspendAccount(ctx, user.Name); err != nil {
 		return nil, webError(err, "account "+user.Name)
+	}
+
+	// Only now that suspended.inc is gone may the apps start.
+	if err := a.nodeapps.StartAccount(ctx, user.Name); err != nil {
+		return nil, nodeappError(err, "start the Node.js apps of "+user.Name)
 	}
 
 	if err := a.databases.LockAccount(ctx, user.Name, false); err != nil {

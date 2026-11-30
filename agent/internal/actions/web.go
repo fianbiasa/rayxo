@@ -85,9 +85,11 @@ type applyDomainParams struct {
 	IPv4 string `json:"ipv4"`
 	IPv6 string `json:"ipv6"`
 	// NodeApp serves the website by reverse-proxying to the account's Node.js
-	// app on NodePort instead of to Apache/PHP.
-	NodeApp  bool `json:"node_app"`
-	NodePort int  `json:"node_port"`
+	// app (on its unix socket) instead of to Apache/PHP.
+	NodeApp bool `json:"node_app"`
+	// NodePort is ignored: apps listen on a unix socket. Panels before v1.2.2
+	// sent the app's loopback port, and a task they queued may still run.
+	NodePort int `json:"node_port"`
 	// ModSecurity overrides the global WAF mode for this website: "off",
 	// "detection" or "on"; empty inherits the server-wide default.
 	ModSecurity string `json:"modsecurity"`
@@ -208,7 +210,6 @@ func (p applyDomainParams) site(user sysuser.User) webserver.Site {
 		IPv4Address:          p.IPv4,
 		IPv6Address:          p.IPv6,
 		NodeApp:              p.NodeApp,
-		NodePort:             p.NodePort,
 		ModSecurity:          webserver.ModSecurityMode(p.ModSecurity),
 	}
 }

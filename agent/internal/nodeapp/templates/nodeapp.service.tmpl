@@ -3,6 +3,9 @@
 Description=Node.js app {{.Domain}} of {{.User}} (rayxo)
 After=network.target
 ConditionPathExists={{.EnvFile}}
+# The app of a suspended account stays stopped, also after a reboot or a
+# re-provision; rayxod starts it again when the account is unsuspended.
+ConditionPathExists=!{{.SuspendedFile}}
 
 [Service]
 Type=simple
@@ -29,6 +32,27 @@ ExecStartPre=+/usr/bin/rm -f {{.Socket}}
 ExecStart={{.NodeBinary}} {{.Entry}}
 Restart=on-failure
 RestartSec=2
+# The app runs the account's own code, so it may not gain privileges (setuid
+# and setgid programs and file capabilities give it nothing), sees no physical
+# devices, finds /usr, /boot and /etc read-only, and cannot touch kernel
+# tunables, modules, logs, the clock, the hostname or the cgroup tree. Its home,
+# /tmp and its socket directory stay writable; the ExecStartPre lines above (+)
+# run outside this sandbox. Left out on purpose: MemoryDenyWriteExecute (V8
+# compiles JavaScript into memory it then runs) and PrivateTmp (a private /tmp
+# is another mount, so an app that renames an upload from /tmp into its home
+# would fail with EXDEV).
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
 
 [Install]
 WantedBy=multi-user.target
