@@ -25,7 +25,8 @@ use Illuminate\Validation\ValidationException;
  * ~/backups (so it counts toward its disk quota) with the files of its
  * home, its mail, the dumps of its databases, and the panel's settings of
  * the account, from which a restore brings back missing databases, their
- * users and mailboxes with the passwords they had.
+ * users and mailboxes with the passwords they had, and the Node.js apps its
+ * domains no longer run.
  */
 class BackupService
 {
@@ -51,6 +52,7 @@ class BackupService
         private AuditLogger $audit,
         private DatabaseService $databases,
         private MailService $mail,
+        private NodeAppService $nodeApps,
     ) {}
 
     /**
@@ -225,6 +227,12 @@ class BackupService
         DB::transaction(function () use ($account, $name, $files, $email, $databases, $backup, $actor): void {
             [$files, $email] = $this->prepareRestore($account, $backup, $files, $email, $databases, $actor);
 
+            // Node.js apps the account turned off since come back with their
+            // files; they are turned on once the restore is done.
+            if ($files) {
+                $this->nodeApps->bringBack($account, $backup['settings']);
+            }
+
             $this->tasks->dispatch('backup.restore', [
                 'username' => $account->username,
                 'name' => $name,
@@ -331,7 +339,12 @@ class BackupService
                 'pointer_mode' => $domain->pointer_mode?->value,
                 'php_version' => $domain->php_version,
                 'is_primary' => $domain->is_primary,
+                // The folder a subdomain is served from, when it has its own.
+                'document_root' => $domain->document_root,
             ])->all(),
+            // Each Node.js app's entry and environment, so a restore runs it
+            // again.
+            'node_apps' => $this->nodeApps->backupSettings($account),
             'databases' => $this->activeDatabases($account),
             'database_users' => $account->databaseUsers()->with('databases')->orderBy('name')->get()->map(fn (DatabaseUser $user): array => [
                 'name' => $user->name,

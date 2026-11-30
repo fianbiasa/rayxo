@@ -74,7 +74,6 @@ class WordpressManagementTest extends TestCase
         $app->domain()->associate($domain);
         $app->forceFill([
             'entry' => 'server.js',
-            'port' => 40000,
             'enabled' => true,
             'status' => NodeAppStatus::Active,
         ])->save();

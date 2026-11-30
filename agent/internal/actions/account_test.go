@@ -80,7 +80,7 @@ func TestAccountMethodsLockTheAccount(t *testing.T) {
 	}
 
 	system := newFakeSystem()
-	for name, method := range accountMethods(system, system, system.quotaManager(), system.databases(), system.postgres(), system, system.limits()) {
+	for name, method := range accountMethods(system, system, system, system.quotaManager(), system.databases(), system.postgres(), system, system.limits()) {
 		if name == "quota.report" {
 			if method.LockKey != nil {
 				t.Fatal("quota.report only reads, but locks")
@@ -223,7 +223,9 @@ func TestSuspendLocksTheAccount(t *testing.T) {
 		t.Fatalf("unexpected result %s", result)
 	}
 
-	assertCalls(t, system, "lookup budi", "lock budi", "shell budi /usr/sbin/nologin", "web suspend budi", "kill 1001", "db lock budi", "pg lock budi")
+	// The Node.js apps are stopped through systemd after the website shows the
+	// suspended page and before the kill: a killed app would be restarted.
+	assertCalls(t, system, "lookup budi", "lock budi", "shell budi /usr/sbin/nologin", "web suspend budi", "node stop budi", "kill 1001", "db lock budi", "pg lock budi")
 }
 
 func TestUnsuspendUnlocksTheAccount(t *testing.T) {
@@ -239,7 +241,43 @@ func TestUnsuspendUnlocksTheAccount(t *testing.T) {
 		t.Fatalf("unexpected result %s", result)
 	}
 
-	assertCalls(t, system, "lookup budi", "unlock budi", "web unsuspend budi", "db unlock budi", "pg unlock budi")
+	// The apps start last: once the website is unsuspended (suspended.inc is
+	// gone, or their units would refuse to start) and the databases they may
+	// connect to as they start are unlocked.
+	assertCalls(t, system, "lookup budi", "unlock budi", "web unsuspend budi", "db unlock budi", "pg unlock budi", "node start budi")
+}
+
+// When the Node.js apps cannot be stopped (or started again), the method
+// fails with a readable message. A suspend goes no further, so it does not
+// look done while an app could still be restarted after the kill; an
+// unsuspend starts the apps last, so the rest of the account is back.
+func TestNodeAppFailuresOfSuspendAndUnsuspendAreReadable(t *testing.T) {
+	for method, want := range map[string]struct {
+		message string
+		calls   []string
+	}{
+		"account.suspend": {
+			message: "could not stop the Node.js apps of budi; the agent log has the details",
+			calls:   []string{"lookup budi", "lock budi", "shell budi /usr/sbin/nologin", "web suspend budi", "node stop budi"},
+		},
+		"account.unsuspend": {
+			message: "could not start the Node.js apps of budi; the agent log has the details",
+			calls:   []string{"lookup budi", "unlock budi", "web unsuspend budi", "db unlock budi", "pg unlock budi", "node start budi"},
+		},
+	} {
+		system := newFakeSystem()
+		system.addAccount("budi", 1001)
+		system.nodeFailWith = errors.New("systemctl failed")
+
+		_, err := callAccount(t, system, method, map[string]string{"username": "budi"})
+
+		agentErr := assertCode(t, err, rpc.CodeActionFailed)
+		if agentErr.Message != want.message {
+			t.Fatalf("%s: unexpected message %q", method, agentErr.Message)
+		}
+
+		assertCalls(t, system, want.calls...)
+	}
 }
 
 func TestSuspendAndUnsuspendNeedAnExistingAccount(t *testing.T) {
@@ -386,6 +424,11 @@ func callAccount(t *testing.T, system accountSystem, method string, params any) 
 		web = unreachableWeb{t}
 	}
 
+	nodeapps, ok := system.(accountNodeApps)
+	if !ok {
+		nodeapps = unreachableNodeApps{t}
+	}
+
 	var quotas accountQuota = unreachableQuota{t}
 
 	var databases accountDatabases = unreachableDatabases{t}
@@ -404,7 +447,7 @@ func callAccount(t *testing.T, system accountSystem, method string, params any) 
 		limits = fake.limits()
 	}
 
-	registered, ok := accountMethods(system, web, quotas, databases, postgres, jails, limits)[method]
+	registered, ok := accountMethods(system, web, nodeapps, quotas, databases, postgres, jails, limits)[method]
 	if !ok {
 		t.Fatalf("unknown method %s", method)
 	}
@@ -472,6 +515,8 @@ type fakeSystem struct {
 	webFailWith error
 	// dbFailWith, when set, is returned by the database methods.
 	dbFailWith error
+	// nodeFailWith, when set, is returned by the Node.js app methods.
+	nodeFailWith error
 
 	// quotaState is what quotaon -p reports for /, the filesystem of
 	// /home: "on", "off", "none" (mounted without quota options) or
@@ -730,6 +775,36 @@ func (f *fakeSystem) UnsuspendAccount(_ context.Context, user string) error {
 func (f *fakeSystem) RemoveAccount(_ context.Context, user string) error {
 	return f.recordWeb("web remove %s", user)
 }
+
+func (f *fakeSystem) recordNode(format string, args ...any) error {
+	if err := f.record(format, args...); err != nil {
+		return err
+	}
+
+	return f.nodeFailWith
+}
+
+func (f *fakeSystem) StopAccount(_ context.Context, user string) error {
+	return f.recordNode("node stop %s", user)
+}
+
+func (f *fakeSystem) StartAccount(_ context.Context, user string) error {
+	return f.recordNode("node start %s", user)
+}
+
+// unreachableNodeApps fails the test when an account method reaches the
+// Node.js apps it should not.
+type unreachableNodeApps struct{ t *testing.T }
+
+func (u unreachableNodeApps) fail(user string) error {
+	u.t.Helper()
+	u.t.Fatalf("unexpected Node.js app call for %s", user)
+
+	return nil
+}
+
+func (u unreachableNodeApps) StopAccount(_ context.Context, user string) error  { return u.fail(user) }
+func (u unreachableNodeApps) StartAccount(_ context.Context, user string) error { return u.fail(user) }
 
 // fakeDatabases records the account methods' calls to MariaDB with the
 // other calls of its system.

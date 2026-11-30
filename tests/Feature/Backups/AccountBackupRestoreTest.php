@@ -5,6 +5,7 @@ namespace Tests\Feature\Backups;
 use App\Agent\AgentClient;
 use App\Enums\AccountStatus;
 use App\Enums\DomainType;
+use App\Enums\NodeAppStatus;
 use App\Enums\ServerBackupStatus;
 use App\Enums\TaskStatus;
 use App\Events\AgentTaskFinished;
@@ -15,6 +16,7 @@ use App\Models\AccountRestore;
 use App\Models\AuditLog;
 use App\Models\Database;
 use App\Models\Domain;
+use App\Models\NodeApp;
 use App\Models\NotificationChannel;
 use App\Models\Package;
 use App\Models\ServerBackup;
@@ -203,6 +205,73 @@ class AccountBackupRestoreTest extends TestCase
 
         $restoreTask = Task::query()->where('action', 'backup.server_restore')->sole();
         $this->assertSame(['username' => 'lama', 'name' => $backup->name, 'files' => true, 'email' => true, 'databases' => ['lama_shop']], $restoreTask->payload);
+    }
+
+    public function test_a_deleted_account_gets_its_node_apps_back_once_its_files_are_restored()
+    {
+        // Another account took this domain meanwhile, so its app cannot come back.
+        Domain::factory()->create(['name' => 'taken.example']);
+        $backup = ServerBackup::factory()->create(['user_id' => null, 'owner_id' => $this->admin->id, 'username' => 'lama', 'size_bytes' => 5000]);
+        $settings = $this->settings(Hash::make('Old-Password-123'));
+        $settings['domains'][4]['document_root'] = 'domains/lama.example/blog';
+        $settings['node_apps'] = [
+            ['domain' => 'lama.example', 'entry' => '.output/server/index.mjs', 'env' => [['name' => 'NUXT_SECRET', 'value' => 'secret']]],
+            ['domain' => 'blog.lama.example', 'entry' => 'server.mjs', 'env' => []],
+            ['domain' => 'taken.example', 'entry' => 'index.mjs', 'env' => []],
+        ];
+        $this->answers['backup.server_inspect'] = $this->meta($settings);
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.backups.restore-account', $backup))
+            ->assertSessionHasNoErrors();
+
+        $account = User::query()->where('username', 'lama')->sole();
+        $blog = $account->domains()->where('name', 'blog.lama.example')->sole();
+        $this->assertSame('domains/lama.example/blog', $blog->document_root);
+
+        $created = Task::query()->sole();
+        $created->markSucceeded(['uid' => 1500, 'gid' => 1500]);
+        event(new AgentTaskFinished($created));
+
+        // The subdomain is set up in its own folder from the start.
+        $this->assertSame('domains/lama.example/blog', Task::query()->where('action', 'web.apply_domain')->get()->firstWhere('payload.domain', 'blog.lama.example')->payload['root']);
+
+        // The apps are back but wait for their files; the one whose domain did
+        // not come back is reported.
+        $apps = NodeApp::query()->with('domain')->get()->keyBy('domain.name');
+        $this->assertSame(['blog.lama.example', 'lama.example'], $apps->keys()->sort()->values()->all());
+        $this->assertTrue($apps->every(fn (NodeApp $app): bool => ! $app->enabled && $app->status === NodeAppStatus::Restoring));
+        $this->assertContains('The Node.js app of taken.example: Its domain did not come back.', AccountRestore::query()->sole()->skipped);
+        $this->assertSame(0, Task::query()->where('action', 'nodeapp.provision')->count());
+
+        $restored = Task::query()->where('action', 'backup.server_restore')->sole();
+        $restored->markSucceeded([]);
+        event(new AgentTaskFinished($restored));
+
+        $this->assertTrue(NodeApp::query()->get()->every(fn (NodeApp $app): bool => $app->enabled && $app->status === NodeAppStatus::Pending));
+        $provisions = Task::query()->where('action', 'nodeapp.provision')->orderBy('id')->pluck('payload')->all();
+        $this->assertSame([
+            ['username' => 'lama', 'domain' => 'lama.example', 'entry' => '.output/server/index.mjs', 'env' => ['NUXT_SECRET' => 'secret']],
+            ['username' => 'lama', 'domain' => 'blog.lama.example', 'entry' => 'server.mjs', 'root' => 'domains/lama.example/blog'],
+        ], $provisions);
+
+        // A later restore task of the account starts nothing again.
+        event(new AgentTaskFinished($restored));
+        $this->assertSame(2, Task::query()->where('action', 'nodeapp.provision')->count());
+    }
+
+    public function test_a_backup_folder_that_is_not_a_website_folder_is_not_restored()
+    {
+        $backup = ServerBackup::factory()->create(['user_id' => null, 'owner_id' => $this->admin->id, 'username' => 'lama']);
+        $settings = $this->settings(Hash::make('Old-Password-123'));
+        $settings['domains'][4]['document_root'] = '../../etc';
+        $this->answers['backup.server_inspect'] = $this->meta($settings);
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.backups.restore-account', $backup))
+            ->assertSessionHasNoErrors();
+
+        $this->assertNull(User::query()->where('username', 'lama')->sole()->domains()->where('name', 'blog.lama.example')->sole()->document_root);
     }
 
     public function test_a_deleted_account_is_only_made_again_when_its_username_is_free_and_it_has_a_password()

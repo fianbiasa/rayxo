@@ -63,7 +63,7 @@ func (p wordpressSiteParams) validate() error {
 		return err
 	}
 
-	if err := webserver.CheckRoot(p.Root); err != nil {
+	if err := checkWebsiteFolder(p.Root); err != nil {
 		return err
 	}
 
@@ -221,12 +221,22 @@ func (p wordpressScanParams) validate() error {
 	}
 
 	for _, root := range p.Roots {
-		if err := webserver.CheckRoot(root); err != nil {
+		if err := checkWebsiteFolder(root); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+// checkWebsiteFolder accepts the folder a website is served from, relative to
+// the home: never empty here, since the panel always names it.
+func checkWebsiteFolder(root string) error {
+	if root == "" {
+		return errors.New("root must name the website's folder")
+	}
+
+	return webserver.CheckRoot(root)
 }
 
 // validateSiteURL accepts the http(s) address a new site answers on.

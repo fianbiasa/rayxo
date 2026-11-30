@@ -12,7 +12,9 @@ import (
 	"rayxo/agent/internal/drift"
 	"rayxo/agent/internal/nodeapp"
 	"rayxo/agent/internal/rpc"
+	"rayxo/agent/internal/sysuser"
 	"rayxo/agent/internal/validate"
+	"rayxo/agent/internal/webserver"
 )
 
 // nodeappServer is what the nodeapp.* actions need. *nodeapp.Manager
@@ -29,22 +31,22 @@ type nodeappServer interface {
 // underscores, not starting with a digit).
 var nodeEnvKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-const (
-	nodePortMin = 40000
-	nodePortMax = 49999
-)
-
-// nodeappProvisionParams are the params of nodeapp.provision: the account, the
-// domain, the entry script (relative to the domain's document root), the
-// account's own environment variables, and the localhost port the panel
-// allocated. The env is plaintext inside the (encrypted) task payload; the
-// agent writes it 0600, owned by the account.
+// nodeappProvisionParams are the params of nodeapp.provision and
+// nodeapp.check: the account, the domain, the folder the domain is served
+// from, the entry script (relative to that folder) and the account's own
+// environment variables. The env is plaintext inside the (encrypted) task
+// payload; the agent writes it 0600, owned by the account.
 type nodeappProvisionParams struct {
-	Username string            `json:"username"`
-	Domain   string            `json:"domain"`
-	Entry    string            `json:"entry"`
-	Env      map[string]string `json:"env"`
-	Port     int               `json:"port"`
+	Username string `json:"username"`
+	Domain   string `json:"domain"`
+	// Root is the domain's document root, relative to the home, like
+	// web.apply_domain's root; empty is domains/<domain>/public_html.
+	Root  string            `json:"root"`
+	Entry string            `json:"entry"`
+	Env   map[string]string `json:"env"`
+	// Port is ignored: apps listen on a unix socket. Panels before v1.2.2 sent
+	// the loopback port they allocated, and a task they queued may still run.
+	Port int `json:"port"`
 }
 
 func (p nodeappProvisionParams) account() string { return p.Username }
@@ -58,19 +60,34 @@ func (p nodeappProvisionParams) validate() error {
 		return err
 	}
 
+	if err := webserver.CheckRoot(p.Root); err != nil {
+		return err
+	}
+
 	if err := validateNodeEntry(p.Entry); err != nil {
 		return err
 	}
 
-	if err := validateNodeEnv(p.Env); err != nil {
-		return err
+	return validateNodeEnv(p.Env)
+}
+
+// app is the Node.js app the params describe, run as user from the domain's
+// document root.
+func (p nodeappProvisionParams) app(user sysuser.User) nodeapp.App {
+	root := p.Root
+	if root == "" {
+		root = filepath.Join("domains", p.Domain, "public_html")
 	}
 
-	if p.Port < nodePortMin || p.Port > nodePortMax {
-		return fmt.Errorf("node app port %d is out of range %d-%d", p.Port, nodePortMin, nodePortMax)
+	return nodeapp.App{
+		User:    user.Name,
+		UID:     user.UID,
+		GID:     user.GID,
+		Domain:  p.Domain,
+		WorkDir: filepath.Join(user.Home, root),
+		Entry:   p.Entry,
+		Env:     p.Env,
 	}
-
-	return nil
 }
 
 // nodeappDomainParams are the params of nodeapp.deprovision, nodeapp.status
@@ -156,8 +173,8 @@ func nodeappMethods(system accountSystem, server nodeappServer) map[string]rpc.M
 }
 
 // provision implements nodeapp.provision: it creates or updates the domain's
-// Node.js app service, run as the account's user from its document root, and
-// starts it.
+// Node.js app service, run as the account's user from the domain's document
+// root, and starts it (unless the account is suspended).
 func (n nodeappActions) provision(ctx context.Context, raw json.RawMessage) (any, error) {
 	params, err := decodeWebParams[nodeappProvisionParams](raw)
 	if err != nil {
@@ -169,18 +186,7 @@ func (n nodeappActions) provision(ctx context.Context, raw json.RawMessage) (any
 		return nil, err
 	}
 
-	app := nodeapp.App{
-		User:    user.Name,
-		UID:     user.UID,
-		GID:     user.GID,
-		Domain:  params.Domain,
-		WorkDir: filepath.Join(user.Home, "domains", params.Domain, "public_html"),
-		Entry:   params.Entry,
-		Env:     params.Env,
-		Port:    params.Port,
-	}
-
-	if err := n.server.Provision(ctx, app); err != nil {
+	if err := n.server.Provision(ctx, params.app(user)); err != nil {
 		return nil, nodeappError(err, "start the Node.js app of "+params.Domain)
 	}
 
@@ -200,16 +206,7 @@ func (n nodeappActions) check(ctx context.Context, raw json.RawMessage) (any, er
 		return nil, err
 	}
 
-	report, err := n.server.Check(nodeapp.App{
-		User:    user.Name,
-		UID:     user.UID,
-		GID:     user.GID,
-		Domain:  params.Domain,
-		WorkDir: filepath.Join(user.Home, "domains", params.Domain, "public_html"),
-		Entry:   params.Entry,
-		Env:     params.Env,
-		Port:    params.Port,
-	})
+	report, err := n.server.Check(params.app(user))
 	if err != nil {
 		return nil, nodeappError(err, "check the Node.js app of "+params.Domain)
 	}

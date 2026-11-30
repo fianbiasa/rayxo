@@ -91,7 +91,6 @@ type NodeApp = {
     enabled: boolean;
     status: string | null;
     entry: string;
-    port: number | null;
     env: EnvVar[];
 };
 
@@ -1643,21 +1642,28 @@ function NodeAppPanel({
             ),
         );
 
-    const statusLabel = !nodeApp.enabled
-        ? t('Off')
-        : nodeApp.status === 'active'
-          ? t('On')
-          : nodeApp.status === 'failed'
-            ? t('Failed to start')
-            : t('Starting');
+    // A restore brought the app back; it is turned on once its files are.
+    const restoring = nodeApp.status === 'restoring';
 
-    const statusTone = !nodeApp.enabled
-        ? 'neutral'
-        : nodeApp.status === 'active'
-          ? 'active'
-          : nodeApp.status === 'failed'
-            ? 'failed'
-            : 'pending';
+    const statusLabel = restoring
+        ? t('Waiting for the restore')
+        : !nodeApp.enabled
+          ? t('Off')
+          : nodeApp.status === 'active'
+            ? t('On')
+            : nodeApp.status === 'failed'
+              ? t('Failed to start')
+              : t('Starting');
+
+    const statusTone = restoring
+        ? 'pending'
+        : !nodeApp.enabled
+          ? 'neutral'
+          : nodeApp.status === 'active'
+            ? 'active'
+            : nodeApp.status === 'failed'
+              ? 'failed'
+              : 'pending';
 
     return (
         <Panel
@@ -1670,11 +1676,6 @@ function NodeAppPanel({
             <div className="grid gap-5">
                 <div className="flex flex-wrap items-center gap-3">
                     <StatusBadge status={statusTone} label={statusLabel} />
-                    {nodeApp.enabled && nodeApp.port !== null && (
-                        <span className="text-xs text-muted-foreground">
-                            {t('Local port :port', { port: nodeApp.port })}
-                        </span>
-                    )}
                     {nodeApp.enabled && (
                         <div className="ml-auto flex flex-wrap gap-2">
                             <Form
@@ -1754,7 +1755,7 @@ function NodeAppPanel({
                                     {rows.length === 0 && (
                                         <p className="text-sm text-muted-foreground">
                                             {t(
-                                                'None yet. RAYXO always sets PORT, HOST and NODE_ENV itself.',
+                                                'None yet. RAYXO always sets NODE_ENV, and sets PORT, NITRO_UNIX_SOCKET and RAYXO_NODE_SOCKET to the unix socket the app listens on.',
                                             )}
                                         </p>
                                     )}
