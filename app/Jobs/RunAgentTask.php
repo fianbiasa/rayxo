@@ -40,7 +40,21 @@ class RunAgentTask implements ShouldQueue
         'backup.create' => 6 * 3600,
         'backup.restore' => 6 * 3600,
         'backup.server_restore' => 6 * 3600,
+        // WP-CLI downloads WordPress, plugins and themes, and asks
+        // wordpress.org what updates there are.
+        'wordpress.install' => 25 * 60,
+        'wordpress.info' => 30 * 60,
+        'wordpress.update' => 3600,
     ];
+
+    /**
+     * Tasks that need the ones queued for the account before them done
+     * first: a restore fills the databases and mailboxes queued before it,
+     * and an install needs the database and user queued just before it.
+     *
+     * @var list<string>
+     */
+    public const WAITS_FOR_EARLIER_TASKS = ['backup.server_restore', 'wordpress.install'];
 
     /**
      * Tasks that run on the backups queue, with the automatic backups,
@@ -106,7 +120,7 @@ class RunAgentTask implements ShouldQueue
         // A restore runs on a queue of its own, so it waits here for the
         // tasks queued for the account before it, such as the databases
         // and mailboxes it fills.
-        if (in_array($this->task->action, self::BACKUP_QUEUE_TASKS, true) && $this->hasEarlierTasks()) {
+        if (in_array($this->task->action, self::WAITS_FOR_EARLIER_TASKS, true) && $this->hasEarlierTasks()) {
             $this->release(10);
 
             return;

@@ -56,6 +56,11 @@ export const auditActionLabels: Record<string, TranslationKey> = {
     'nodeapp.disabled': tk('Node.js app turned off'),
     'nodeapp.env_changed': tk('Node.js app updated'),
     'nodeapp.restarted': tk('Node.js app restarted'),
+    'wordpress.installed': tk('WordPress installed'),
+    'wordpress.updated': tk('WordPress site updated'),
+    'wordpress.password_reset': tk('WordPress admin password changed'),
+    'wordpress.maintenance_changed': tk('WordPress maintenance mode changed'),
+    'wordpress.deleted': tk('WordPress site deleted'),
     'postgres.created': tk('PostgreSQL database created'),
     'postgres.deleted': tk('PostgreSQL database deleted'),
     'postgres.exported': tk('PostgreSQL database exported'),
@@ -365,6 +370,13 @@ export const taskActionLabels: Record<string, TranslationKey> = {
     'account.ssh_keys': tk('Write SSH keys'),
     'ssl.delete': tk('Delete an SSL certificate'),
     'system.info': tk('Read server info'),
+    'wordpress.install': tk('Install WordPress'),
+    'wordpress.info': tk('Check a WordPress site'),
+    'wordpress.update': tk('Update a WordPress site'),
+    'wordpress.reset_password': tk('Change a WordPress admin password'),
+    'wordpress.maintenance': tk('Change WordPress maintenance mode'),
+    'wordpress.delete': tk('Delete a WordPress site'),
+    'wordpress.scan': tk('Look for WordPress sites'),
 };
 
 /** A task's agent method in words, or the method when it has no label. */

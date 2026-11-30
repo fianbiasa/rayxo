@@ -237,6 +237,16 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     }
 
     /**
+     * The WordPress sites of this hosting account.
+     *
+     * @return HasMany<WordpressSite, $this>
+     */
+    public function wordpressSites(): HasMany
+    {
+        return $this->hasMany(WordpressSite::class);
+    }
+
+    /**
      * The DNS zones of this hosting account.
      *
      * @return HasMany<DnsZone, $this>

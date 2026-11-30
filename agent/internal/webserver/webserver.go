@@ -1144,6 +1144,19 @@ func checkPool(user, version string) error {
 // hidden folder (.trash, a .git) can become a website.
 var rootNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$`)
 
+// CheckRoot reports whether root, relative to the home, is a folder a
+// website may be served from, as a site's Root must be. Unlike a site's
+// Root, it may not be empty.
+func CheckRoot(root string) error {
+	if root == "" {
+		return errors.New("a website folder is needed")
+	}
+
+	_, err := checkRoot(root)
+
+	return err
+}
+
 // checkRoot splits a site's Root into folder names. It must lie inside
 // domains/ with at least one folder below it (tmp/ holds PHP sessions and
 // .trash/ deleted files, neither of which may be served), at most 200

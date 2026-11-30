@@ -29,6 +29,10 @@ readonly DEFAULT_SITE_PHP_VERSIONS="7.4 8.0 8.1 8.2 8.3 8.4 8.5"
 # previous); older trees are removed after a successful install (prune_releases).
 readonly RELEASES_KEEP=2
 readonly SITE_PHP_PACKAGES="fpm cli common mysql pgsql sqlite3 mbstring xml curl intl zip bcmath opcache readline gd imagick soap redis"
+# WP-CLI, which the panel's WordPress manager runs as each account (see
+# install_wp_cli): a pinned release and the SHA-512 it is published with.
+readonly WP_CLI_VERSION="2.12.0"
+readonly WP_CLI_SHA512="be928f6b8ca1e8dfb9d2f4b75a13aa4aee0896f8a9a0a1c45cd5d2c98605e6172e6d014dda2e27f88c98befc16c040cbb2bd1bfa121510ea5cdf5f6a30fe8832"
 readonly PANEL_USER="rayxo"
 # The panel's port: 2222 unless chosen otherwise (--panel-port, or from the
 # panel), remembered in PANEL_PORT_FILE for later runs.
@@ -1472,6 +1476,63 @@ install_composer() {
     version="$(COMPOSER_HOME="$composer_home" COMPOSER_ALLOW_SUPERUSER=1 "$php" "$target" --version --no-interaction 2>/dev/null || true)"
     version="${version%%$'\n'*}"
     info "Composer siap untuk akun hosting${version:+: $version}"
+}
+
+# WP-CLI, which the panel's WordPress manager runs as each account to install
+# and look after its WordPress sites, and which accounts may run themselves
+# over SSH. Like Composer it goes in /usr/local/bin, which every account's
+# jail mounts read-only. Only the pinned release goes in, and only when it
+# matches the SHA-512 pinned with it; a WP-CLI of that release stays as it
+# is, so a later run downloads nothing. A new release of RAYXO that pins a
+# newer WP-CLI replaces it. WP-CLI needs no home to be installed. Only the
+# panel's WordPress pages need it, so a failure here only warns, and the next
+# run tries again.
+#
+# The download goes to a file next to the target, so the new WP-CLI replaces
+# the old one in one rename, and nothing that may fail runs inside $(...).
+#
+# install_wp_cli [install_dir] [php] [version] [sha512]: all default to the
+# real ones; the unit test points them at a scratch folder, its own PHP and a
+# stand-in release.
+install_wp_cli() {
+    local dir="${1:-/usr/local/bin}" php="${2:-$PHP_BIN}" release="${3:-$WP_CLI_VERSION}" sum="${4:-$WP_CLI_SHA512}"
+    local target="$dir/wp" download="$dir/.wp-cli.download" version
+    local url="https://github.com/wp-cli/wp-cli/releases/download/v$release/wp-cli-$release.phar"
+
+    step "Memasang WP-CLI"
+
+    if [[ -x "$target" ]]; then
+        version="$("$php" "$target" --version --allow-root 2>/dev/null || true)"
+        version="${version%%$'\n'*}"
+        if [[ "$version" == "WP-CLI $release" ]]; then
+            info "WP-CLI sudah terpasang: $version"
+            return 0
+        fi
+    fi
+
+    rm -f "$download"
+
+    if ! curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$download" "$url"; then
+        warn "WP-CLI tidak bisa diunduh; dilewati, dicoba lagi saat setup.sh dijalankan berikutnya"
+        rm -f "$download"
+        return 0
+    fi
+
+    if ! PHAR="$download" SUM="$sum" "$php" -r 'exit(hash_file("sha512", getenv("PHAR")) === getenv("SUM") ? 0 : 1);'; then
+        warn "WP-CLI yang diunduh tidak cocok dengan checksum resminya; WP-CLI tidak dipasang"
+        rm -f "$download"
+        return 0
+    fi
+
+    if ! chmod 0755 "$download" || ! mv -f "$download" "$target"; then
+        warn "WP-CLI tidak bisa dipasang di $target; dicoba lagi saat setup.sh dijalankan berikutnya"
+        rm -f "$download"
+        return 0
+    fi
+
+    version="$("$php" "$target" --version --allow-root 2>/dev/null || true)"
+    version="${version%%$'\n'*}"
+    info "WP-CLI siap untuk WordPress${version:+: $version}"
 }
 
 # Verify a detached, armored GPG signature of a file against a given public
@@ -4256,6 +4317,7 @@ main() {
         install_packages
         install_site_php
         install_composer
+        install_wp_cli
         fetch_release
     fi
     setup_database
