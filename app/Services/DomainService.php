@@ -514,9 +514,11 @@ class DomainService
 
         DB::transaction(function () use ($domain, $root, $account, $actor, $previous): void {
             $domain->forceFill(['document_root' => $root, 'status' => DomainStatus::Pending])->save();
+            $this->dispatchApply($domain, $account, $actor);
 
             // A Node.js app runs from the document root, so it starts again
-            // from the new folder (the agent re-renders its unit).
+            // from the new folder (the agent re-renders its unit), after the
+            // website's set-up above has made that folder.
             $app = $domain->nodeApp;
 
             if ($app !== null && $app->enabled) {
@@ -524,8 +526,6 @@ class DomainService
                 $app->forceFill(['status' => NodeAppStatus::Pending])->save();
                 $this->tasks->dispatch('nodeapp.provision', $app->toAgentParams(), $account, $actor);
             }
-
-            $this->dispatchApply($domain, $account, $actor);
 
             $domain->children()
                 ->where('type', DomainType::Pointer)

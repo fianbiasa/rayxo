@@ -114,7 +114,8 @@ class NodeAppManagementTest extends TestCase
         $this->assertSame(NodeAppStatus::Pending, $app->fresh()->status);
         $provision = Task::query()->where('action', 'nodeapp.provision')->sole();
         $this->assertSame(['username' => 'budi', 'domain' => 'blog.example.com', 'entry' => 'server.mjs', 'root' => 'domains/example.com/blog'], $provision->payload);
-        $this->assertDatabaseHas('tasks', ['action' => 'web.apply_domain', 'user_id' => $this->account->id]);
+        // The website's set-up, which makes the new folder, comes first.
+        $this->assertSame(['web.apply_domain', 'nodeapp.provision'], Task::query()->orderBy('id')->pluck('action')->all());
 
         // Back to its own folder (once the move is applied): the app runs from
         // there again.
