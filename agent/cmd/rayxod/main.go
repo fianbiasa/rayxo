@@ -123,6 +123,12 @@ func run(logger *slog.Logger, cfg config) error {
 		logger.Error("could not add every IP address again", "error", err)
 	}
 
+	// An update can change the ClamAV units, which are otherwise only
+	// written when the admin saves the ClamAV settings.
+	if err := actions.RefreshClamAV(context.Background()); err != nil {
+		logger.Error("could not refresh the ClamAV units", "error", err)
+	}
+
 	manager := services.New(services.DefaultConfig())
 	changer := reconfigure.New(reconfigure.DefaultConfig())
 	ports := panelport.New(panelport.DefaultConfig())

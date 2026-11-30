@@ -22,6 +22,13 @@ type clamavServer interface {
 	QuarantineDelete(id string) error
 }
 
+// RefreshClamAV brings the installed ClamAV units up to this agent's, so an
+// update reaches servers that turned ClamAV on with an older release (see
+// clamav.Manager.RefreshUnits).
+func RefreshClamAV(ctx context.Context) error {
+	return clamav.New(clamav.DefaultConfig()).RefreshUnits(ctx)
+}
+
 // clamavScanParams are the params of clamav.scan.
 type clamavScanParams struct {
 	Path string `json:"path"`

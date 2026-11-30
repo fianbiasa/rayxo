@@ -72,7 +72,7 @@ final class FakeAgentClient implements AgentClient
                 ? $this->firewallReport($params)
                 : $this->firewallReport(['enabled' => false]),
             'firewall.confirm', 'firewall.cancel' => $this->firewallReport(null),
-            'clamav.status' => ['enabled' => false, 'running' => false, 'database' => true, 'email' => false, 'on_access' => false, 'scheduled' => false, 'simulated' => true],
+            'clamav.status' => ['enabled' => false, 'running' => false, 'database' => true, 'email' => false, 'on_access' => false, 'scheduled' => false, 'scan' => ['state' => 'never', 'started_at' => 0, 'finished_at' => 0, 'infected' => -1, 'error' => ''], 'simulated' => true],
             'clamav.apply' => [
                 'enabled' => ($params['enabled'] ?? false) === true,
                 'running' => ($params['enabled'] ?? false) === true,

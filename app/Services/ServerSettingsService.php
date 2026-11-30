@@ -231,10 +231,11 @@ class ServerSettingsService
 
     /**
      * ClamAV's live status from the agent: whether the daemon runs, the
-     * signature database is present, and which modes are on. Falls back to the
-     * saved settings (daemon reported down) when the agent cannot be reached.
+     * signature database is present, which modes are on, and the last run of
+     * the scheduled scan. Falls back to the saved settings (daemon reported
+     * down, last scan unknown) when the agent cannot be reached.
      *
-     * @return array{enabled: bool, running: bool, database: bool, email: bool, on_access: bool, scheduled: bool}
+     * @return array{enabled: bool, running: bool, database: bool, email: bool, on_access: bool, scheduled: bool, scan: array{state: string, started_at: int, finished_at: int, infected: int, error: string}}
      */
     public function clamavStatus(): array
     {
@@ -243,7 +244,7 @@ class ServerSettingsService
         try {
             $status = (array) $this->agent->call('clamav.status', [], 30);
         } catch (AgentException) {
-            return array_merge($saved, ['running' => false, 'database' => false]);
+            return array_merge($saved, ['running' => false, 'database' => false, 'scan' => self::scanRun(null)]);
         }
 
         return [
@@ -253,6 +254,30 @@ class ServerSettingsService
             'email' => (bool) ($status['email'] ?? $saved['email']),
             'on_access' => (bool) ($status['on_access'] ?? $saved['on_access']),
             'scheduled' => (bool) ($status['scheduled'] ?? $saved['scheduled']),
+            'scan' => self::scanRun($status['scan'] ?? null),
+        ];
+    }
+
+    /**
+     * The scheduled scan's last run as the agent reports it: its state
+     * ('never', 'running', 'retrying', 'succeeded' or 'failed'; 'unknown' when
+     * the agent does not say), when it started and finished (Unix seconds, 0
+     * when not known), how many infected files it found (-1 when not known),
+     * and the first error of a run that stopped.
+     *
+     * @return array{state: string, started_at: int, finished_at: int, infected: int, error: string}
+     */
+    private static function scanRun(mixed $scan): array
+    {
+        $scan = is_array($scan) ? $scan : [];
+        $state = is_string($scan['state'] ?? null) ? $scan['state'] : 'unknown';
+
+        return [
+            'state' => in_array($state, ['never', 'running', 'retrying', 'succeeded', 'failed'], true) ? $state : 'unknown',
+            'started_at' => (int) ($scan['started_at'] ?? 0),
+            'finished_at' => (int) ($scan['finished_at'] ?? 0),
+            'infected' => (int) ($scan['infected'] ?? -1),
+            'error' => mb_substr(is_string($scan['error'] ?? null) ? $scan['error'] : '', 0, 200),
         ];
     }
 

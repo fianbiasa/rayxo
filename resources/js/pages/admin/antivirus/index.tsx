@@ -1,6 +1,7 @@
 import { Form, Head } from '@inertiajs/react';
 import { RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import InputError from '@/components/input-error';
 import { PageHeader } from '@/components/page-header';
 import { Panel } from '@/components/panel';
@@ -20,13 +21,31 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDateTime } from '@/lib/format';
 import type { TranslationKey } from '@/lib/i18n';
-import { t, tk } from '@/lib/i18n';
+import { t, tc, tk } from '@/lib/i18n';
 import {
     deleteMethod as deleteQuarantine,
     restore as restoreQuarantine,
     scan as clamavScan,
     update as updateClamav,
 } from '@/actions/App/Http/Controllers/Admin/AntivirusController';
+
+/**
+ * The last run of the scheduled scan. Times are Unix seconds (0 when not
+ * known); infected is -1 when not known.
+ */
+type ScanRun = {
+    state:
+        | 'never'
+        | 'running'
+        | 'retrying'
+        | 'succeeded'
+        | 'failed'
+        | 'unknown';
+    started_at: number;
+    finished_at: number;
+    infected: number;
+    error: string;
+};
 
 type Status = {
     enabled: boolean;
@@ -35,6 +54,7 @@ type Status = {
     email: boolean;
     on_access: boolean;
     scheduled: boolean;
+    scan: ScanRun;
 };
 
 type Settings = Pick<Status, 'enabled' | 'email' | 'on_access' | 'scheduled'>;
@@ -153,11 +173,12 @@ function StatusPanel({ status }: { status: Status }) {
                     <SubToggle
                         label={t('Scheduled scan')}
                         description={t(
-                            'Scans /home every day; infected files are moved to quarantine.',
+                            'Scans /home every night between 03:30 and 04:00 (server time) and moves infected files to quarantine. A scan that stops with an error runs once more 15 minutes later.',
                         )}
                         field="scheduled"
                         base={base}
                     />
+                    {status.scheduled && <LastScan scan={status.scan} />}
                     <SubToggle
                         label={t('On-access scan')}
                         description={t(
@@ -169,6 +190,83 @@ function StatusPanel({ status }: { status: Status }) {
                 </div>
             )}
         </Panel>
+    );
+}
+
+/** When a Unix time (seconds) was, the way the reader's language writes it. */
+function scanTime(seconds: number): string {
+    return formatDateTime(new Date(seconds * 1000).toISOString());
+}
+
+/**
+ * How the scheduled scan's last run went: running, waiting for its retry,
+ * finished (with the files it quarantined) or stopped with an error.
+ */
+function LastScan({ scan }: { scan: ScanRun }) {
+    if (scan.state === 'unknown') {
+        return null;
+    }
+
+    const time = scanTime(
+        scan.finished_at > 0 ? scan.finished_at : scan.started_at,
+    );
+    let badge: ReactNode;
+    let text: string;
+
+    switch (scan.state) {
+        case 'never':
+            badge = <StatusBadge status="neutral" label={t('Not run yet')} />;
+            text = t('No scheduled scan has run since the server started.');
+            break;
+        case 'running':
+            badge = <StatusBadge status="running" />;
+            text = t('Scanning /home since :time.', { time });
+            break;
+        case 'retrying':
+            badge = <StatusBadge status="suspended" label={t('Retrying')} />;
+            text =
+                scan.error === ''
+                    ? t(
+                          'The scan at :time stopped with an error; it runs once more 15 minutes later.',
+                          { time },
+                      )
+                    : t(
+                          'The scan at :time stopped with an error (:error); it runs once more 15 minutes later.',
+                          { time, error: scan.error },
+                      );
+            break;
+        case 'failed':
+            badge = <StatusBadge status="failed" />;
+            text =
+                scan.error === ''
+                    ? t(
+                          'The scan at :time stopped with an error, also on its second try. Files it did not reach are scanned on the next nightly run.',
+                          { time },
+                      )
+                    : t(
+                          'The scan at :time stopped with an error, also on its second try: :error. Files it did not reach are scanned on the next nightly run.',
+                          { time, error: scan.error },
+                      );
+            break;
+        default:
+            badge = <StatusBadge status="completed" />;
+            text =
+                scan.infected > 0
+                    ? tc(
+                          'The scan at :time found :count infected file and moved it to quarantine.|The scan at :time found :count infected files and moved them to quarantine.',
+                          scan.infected,
+                          { time },
+                      )
+                    : scan.infected === 0
+                      ? t('The scan at :time found no viruses.', { time })
+                      : t('The scan at :time finished.', { time });
+    }
+
+    return (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs">
+            {badge}
+            <span className="text-muted-foreground">{text}</span>
+        </div>
     );
 }
 
