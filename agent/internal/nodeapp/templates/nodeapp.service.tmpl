@@ -42,6 +42,11 @@ RestartSec=2
 # is another mount, so an app that renames an upload from /tmp into its home
 # would fail with EXDEV).
 NoNewPrivileges=yes
+{{- if .MailGroup}}
+# Without its setgid group postdrop cannot queue mail, so sendmail would hang;
+# the app gets the group itself, which every local user has through postdrop.
+SupplementaryGroups={{.MailGroup}}
+{{- end}}
 PrivateDevices=yes
 ProtectSystem=full
 ProtectKernelTunables=yes

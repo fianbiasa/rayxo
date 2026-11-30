@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	osuser "os/user"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -51,6 +52,8 @@ const (
 	// <nginxDir>/<user>/suspended.inc while the account is suspended
 	// (webserver.Config.NginxDir).
 	nginxDir = "/etc/nginx/rayxo"
+	// mailGroup is the group Postfix's setgid postdrop and postqueue run as.
+	mailGroup = "postdrop"
 )
 
 // Config sets where the manager writes files and how it runs programs.
@@ -66,6 +69,11 @@ type Config struct {
 	// NginxDir is the web server's directory of account directories; an app
 	// does not start while <NginxDir>/<user>/suspended.inc exists.
 	NginxDir string
+	// MailGroup is a group the app also runs in, so it can still queue mail
+	// through sendmail: NoNewPrivileges makes the setgid postdrop run without
+	// its group, and it then cannot write the maildrop queue (sendmail, and
+	// with it e.g. nodemailer's sendmail transport, hangs). Empty adds none.
+	MailGroup string
 	// NodeBinary is the node executable the unit runs.
 	NodeBinary string
 	// Run runs a program; nil uses the real runner. Tests inject a fake.
@@ -81,9 +89,23 @@ func DefaultConfig() Config {
 		UnitDir:    "/etc/systemd/system",
 		SocketRoot: socketRoot,
 		NginxDir:   nginxDir,
+		// Postfix's group gives the app nothing more than every local user
+		// has through the setgid postdrop and postqueue, as Postfix lets
+		// anyone submit, list and flush mail. Only when it exists: a unit
+		// naming a missing group does not start.
+		MailGroup:  existingGroup(mailGroup),
 		NodeBinary: nodeBinary,
 		Run:        runner.Run,
 	}
+}
+
+// existingGroup returns name when the group exists, otherwise "".
+func existingGroup(name string) string {
+	if _, err := osuser.LookupGroup(name); err != nil {
+		return ""
+	}
+
+	return name
 }
 
 // Manager provisions and removes per-domain Node.js app services.
@@ -339,10 +361,11 @@ func (m *Manager) renderUnit(app App) ([]byte, error) {
 
 	var buf bytes.Buffer
 	data := struct {
-		User, Group, Domain, WorkDir, Entry, EnvFile, SuspendedFile, NodeBinary, SocketRoot, SocketDir, Socket string
+		User, Group, MailGroup, Domain, WorkDir, Entry, EnvFile, SuspendedFile, NodeBinary, SocketRoot, SocketDir, Socket string
 	}{
 		User:          app.User,
 		Group:         nginxGroup,
+		MailGroup:     m.cfg.MailGroup,
 		Domain:        app.Domain,
 		WorkDir:       app.WorkDir,
 		Entry:         app.Entry,

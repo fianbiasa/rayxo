@@ -404,3 +404,37 @@ func TestStopAccountRefusesAnInvalidUsername(t *testing.T) {
 		t.Fatalf("expected no systemctl call, got %q", rec.calls)
 	}
 }
+
+// Under NoNewPrivileges the setgid postdrop runs without its group and cannot
+// queue mail, so sendmail would hang: the app gets Postfix's group itself, but
+// only when there is one (a unit naming a missing group does not start).
+func TestUnitGivesTheAppTheMailGroupWhenThereIsOne(t *testing.T) {
+	m, _ := newManager(t)
+
+	unit, err := m.renderUnit(selfApp())
+	if err != nil {
+		t.Fatalf("renderUnit: %v", err)
+	}
+
+	if strings.Contains(string(unit), "SupplementaryGroups=") {
+		t.Errorf("without a mail group the unit should add none\n%s", unit)
+	}
+
+	m.cfg.MailGroup = "postdrop"
+
+	unit, err = m.renderUnit(selfApp())
+	if err != nil {
+		t.Fatalf("renderUnit: %v", err)
+	}
+
+	if !strings.Contains(string(unit), "\nNoNewPrivileges=yes\n") || !strings.Contains(string(unit), "\nSupplementaryGroups=postdrop\n") {
+		t.Errorf("unit should give the app the mail group\n%s", unit)
+	}
+}
+
+// The real configuration names Postfix's group only when the server has it.
+func TestExistingGroup(t *testing.T) {
+	if got := existingGroup("rayxo-no-such-group-x"); got != "" {
+		t.Errorf("existingGroup of a missing group = %q", got)
+	}
+}
