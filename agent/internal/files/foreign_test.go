@@ -448,44 +448,141 @@ func TestPHPSettingsOfHtaccessMoveToUserIni(t *testing.T) {
 	}
 }
 
+// TestPHPSettingsSurviveOddArchives covers what an archive may hold beyond
+// one file per name: a .user.ini twice, .htaccess and .user.ini files that
+// are hard links, and more settings or hard links than a copy keeps.
+func TestPHPSettingsSurviveOddArchives(t *testing.T) {
+	moved := "\n; Moved from .htaccess by the RAYXO import: PHP-FPM does not read php_value and php_flag there.\n"
+	root := "domains/budi.test/public_html/"
+
+	backup := fakeTar(t, []fakeEntry{
+		{name: "backup/user.conf", content: "username=budi\n"},
+		// The .htaccess comes first, then its folder's .user.ini twice:
+		// extracting keeps the last one, which must have the setting too.
+		{name: root + ".htaccess", content: "php_value memory_limit 256M\n"},
+		{name: root + ".user.ini", content: "; first\n"},
+		{name: root + ".user.ini", content: "; second\n"},
+		// Hard links to an .htaccess and to a .user.ini.
+		{name: root + "shop/.htaccess.orig", content: "php_flag display_errors on\n"},
+		{name: root + "shop/.htaccess", typeflag: tar.TypeLink, link: root + "shop/.htaccess.orig"},
+		{name: root + "base.ini", content: "; base\n"},
+		{name: root + "blog/.user.ini", typeflag: tar.TypeLink, link: root + "base.ini"},
+		{name: root + "blog/.htaccess", content: "php_value upload_max_filesize 64M\n"},
+		// A hard link to a pipe.
+		{name: root + "fifo", typeflag: tar.TypeFifo},
+		{name: root + "fifo-link", typeflag: tar.TypeLink, link: root + "fifo"},
+	})
+
+	entries, copied, err := convertHome(t, backup, KindDirectAdmin, []HomeRule{{From: "domains", To: "domains"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	accountedFor(t, copied)
+
+	for name, want := range map[string]string{
+		".user.ini":      "; second\n" + moved + "memory_limit = 256M\n",
+		"shop/.htaccess": "# Moved to .user.ini by the RAYXO import: php_flag display_errors on\n",
+		"shop/.user.ini": moved + "display_errors = On\n",
+		"blog/.user.ini": "; base\n" + moved + "upload_max_filesize = 64M\n",
+	} {
+		if entries[root+name] != want {
+			t.Errorf("%s =\n%q\nwant\n%q", name, entries[root+name], want)
+		}
+	}
+
+	if groups := leftOut(copied); !slices.Equal(groups, []string{"type domains/budi.test/public_html 2 0"}) {
+		t.Errorf("left out = %v", groups)
+	}
+
+	// Past the bounds: hard links are left out for that reason, and PHP
+	// settings go inside <IfModule mod_php.c>.
+	defer func(links, settings int) { maxPendingLinks, maxMovedSettings = links, settings }(maxPendingLinks, maxMovedSettings)
+
+	maxPendingLinks, maxMovedSettings = 1, 1
+
+	backup = fakeTar(t, []fakeEntry{
+		{name: "backup/user.conf", content: "username=budi\n"},
+		{name: root + "a.txt", content: "a"},
+		{name: root + "b.txt", typeflag: tar.TypeLink, link: root + "a.txt"},
+		{name: root + "c.txt", typeflag: tar.TypeLink, link: root + "a.txt"},
+		{name: root + ".htaccess", content: "php_value memory_limit 256M\n"},
+		{name: root + "shop/.htaccess", content: "php_value memory_limit 512M\n"},
+	})
+
+	entries, copied, err = convertHome(t, backup, KindDirectAdmin, []HomeRule{{From: "domains", To: "domains"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	accountedFor(t, copied)
+
+	if entries[root+"b.txt"] != "a" || entries[root+"shop/.htaccess"] != "<IfModule mod_php.c>\nphp_value memory_limit 512M\n</IfModule>\n" {
+		t.Errorf("entries = %q, %q", entries[root+"b.txt"], entries[root+"shop/.htaccess"])
+	}
+
+	if groups := leftOut(copied); !slices.Equal(groups, []string{"link-limit domains/budi.test/public_html 1 0"}) {
+		t.Errorf("left out = %v", groups)
+	}
+}
+
 func TestRewriteHtaccess(t *testing.T) {
+	deny := "<FilesMatch \"(?i)\\.(php[0-9]?|phtml|phar)$\">\n    Require all denied\n</FilesMatch>\n"
+
 	for name, test := range map[string]struct {
 		in, out string
-		canMove bool
+		room    int
 		ini     []string
+		phpOff  bool
 	}{
 		"nothing to do": {
-			in: "RewriteEngine On\nRewriteRule ^ index.php [L]\n", out: "RewriteEngine On\nRewriteRule ^ index.php [L]\n", canMove: true,
+			in: "RewriteEngine On\nRewriteRule ^ index.php [L]\n", out: "RewriteEngine On\nRewriteRule ^ index.php [L]\n", room: 10,
+		},
+		// PHP-FPM has no engine setting: a folder that turned PHP off keeps
+		// its scripts from running by refusing them, even without room.
+		"engine off refuses PHP files": {
+			in:     "php_flag engine off\nOptions -Indexes\n",
+			out:    "# PHP-FPM cannot turn PHP off for a folder, so the RAYXO import refuses PHP files here instead: php_flag engine off\n" + deny + "Options -Indexes\n",
+			phpOff: true,
 		},
 		"a negated guard runs its lines": {
-			in:      "<IfModule !mod_php7.c>\nphp_flag engine off\n</IfModule>\n",
-			out:     "<IfModule !mod_php7.c>\n# Moved to .user.ini by the RAYXO import: php_flag engine off\n</IfModule>\n",
-			canMove: true, ini: []string{"engine = Off"},
+			in:   "<IfModule !mod_php7.c>\nphp_value engine 0\nphp_flag log_errors on\n</IfModule>\n",
+			out:  "<IfModule !mod_php7.c>\n# PHP-FPM cannot turn PHP off for a folder, so the RAYXO import refuses PHP files here instead: php_value engine 0\n" + deny + "# Moved to .user.ini by the RAYXO import: php_flag log_errors on\n</IfModule>\n",
+			room: 10, ini: []string{"log_errors = On"}, phpOff: true,
 		},
 		"another module is no guard": {
-			in:      "<IfModule mod_rewrite.c>\n  PHP_VALUE max_input_vars 3000\n</IfModule>",
-			out:     "<IfModule mod_rewrite.c>\n# Moved to .user.ini by the RAYXO import:   PHP_VALUE max_input_vars 3000\n</IfModule>",
-			canMove: true, ini: []string{"max_input_vars = 3000"},
+			in:   "<IfModule mod_rewrite.c>\n  PHP_VALUE max_input_vars 3000\n</IfModule>",
+			out:  "<IfModule mod_rewrite.c>\n# Moved to .user.ini by the RAYXO import:   PHP_VALUE max_input_vars 3000\n</IfModule>",
+			room: 10, ini: []string{"max_input_vars = 3000"},
 		},
-		"lsapi and suphp guard": {
-			in: "<IfModule lsapi_module>\nphp_value a 1\n</IfModule>\n<IfModule mod_suphp.c>\nphp_value b 2\n</IfModule>\n", canMove: true,
-			out: "<IfModule lsapi_module>\nphp_value a 1\n</IfModule>\n<IfModule mod_suphp.c>\nphp_value b 2\n</IfModule>\n",
+		"lsapi, suphp and mod_php guard": {
+			in: "<IfModule lsapi_module>\nphp_value a 1\n</IfModule>\n<IfModule mod_suphp.c>\nphp_value b 2\n</IfModule>\n<IfModule mod_php7.c>\nphp_flag engine off\n</IfModule>\n", room: 10,
+			out: "<IfModule lsapi_module>\nphp_value a 1\n</IfModule>\n<IfModule mod_suphp.c>\nphp_value b 2\n</IfModule>\n<IfModule mod_php7.c>\nphp_flag engine off\n</IfModule>\n",
 		},
 		"no room in .user.ini": {
 			in: "php_value memory_limit 512M", out: "<IfModule mod_php.c>\nphp_value memory_limit 512M\n</IfModule>",
 		},
+		"room for one": {
+			in:   "php_value memory_limit 512M\nphp_value max_input_vars 5000\n",
+			out:  "# Moved to .user.ini by the RAYXO import: php_value memory_limit 512M\n<IfModule mod_php.c>\nphp_value max_input_vars 5000\n</IfModule>\n",
+			room: 1, ini: []string{"memory_limit = 512M"},
+		},
 		"a flag that is neither on nor off": {
-			in: "php_flag short_open_tag maybe\n", out: "<IfModule mod_php.c>\nphp_flag short_open_tag maybe\n</IfModule>\n", canMove: true,
+			in: "php_flag short_open_tag maybe\n", out: "<IfModule mod_php.c>\nphp_flag short_open_tag maybe\n</IfModule>\n", room: 10,
 		},
 		"a value with a quote": {
-			in: "php_value auto_prepend_file '/x\"y.php'\n", out: "<IfModule mod_php.c>\nphp_value auto_prepend_file '/x\"y.php'\n</IfModule>\n", canMove: true,
+			in: "php_value auto_prepend_file '/x\"y.php'\n", out: "<IfModule mod_php.c>\nphp_value auto_prepend_file '/x\"y.php'\n</IfModule>\n", room: 10,
 		},
 		"a missing value": {
-			in: "php_value memory_limit\n", out: "<IfModule mod_php.c>\nphp_value memory_limit\n</IfModule>\n", canMove: true,
+			in: "php_value memory_limit\n", out: "<IfModule mod_php.c>\nphp_value memory_limit\n</IfModule>\n", room: 10,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			rewrite := rewriteHtaccess([]byte(test.in), test.canMove)
+			rewrite := rewriteHtaccess([]byte(test.in), test.room)
+
+			if rewrite.phpOff != test.phpOff {
+				t.Errorf("phpOff = %v", rewrite.phpOff)
+			}
 
 			if string(rewrite.content) != test.out {
 				t.Errorf("content =\n%q\nwant\n%q", rewrite.content, test.out)

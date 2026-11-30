@@ -197,6 +197,7 @@ func (s serverBackupActions) importConvert(_ context.Context, raw json.RawMessag
 
 	guard.out = temp
 	out := files.NewBackupWriter(guard)
+	out.TempDir = s.config.Dir
 
 	if err := s.addImportMeta(out, source, params); err != nil {
 		return nil, err

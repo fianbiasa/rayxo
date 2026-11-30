@@ -558,26 +558,34 @@ class AccountImportTest extends TestCase
                 ['path' => '.cpanel', 'reason' => 'omitted', 'entries' => 2, 'bytes' => 300],
                 ['path' => 'public_html/fifo', 'reason' => 'type', 'entries' => 1, 'bytes' => 0],
                 ['path' => 'public_html/img', 'reason' => 'link', 'entries' => 1, 'bytes' => 0],
+                ['path' => 'public_html/node_modules', 'reason' => 'link-limit', 'entries' => 3, 'bytes' => 0],
                 ['path' => 'imap/cptest1.example/info', 'reason' => 'cache', 'entries' => 1, 'bytes' => 20],
             ],
             'links' => 2, 'link_bytes' => 2048,
-            'htaccess' => [['path' => 'domains/cptest1.example/public_html/.htaccess', 'moved' => ['memory_limit', 'upload_max_filesize'], 'guarded' => ['include_path']]],
-            'htaccess_count' => 1,
+            'htaccess' => [
+                ['path' => 'domains/cptest1.example/public_html/.htaccess', 'moved' => ['memory_limit', 'upload_max_filesize'], 'guarded' => ['include_path'], 'php_off' => false],
+                ['path' => 'domains/cptest1.example/public_html/uploads/.htaccess', 'moved' => [], 'guarded' => [], 'php_off' => true],
+                ['path' => 'domains/cptest1.example/.htaccess', 'moved' => ['max_input_vars'], 'guarded' => [], 'php_off' => false],
+            ],
+            'htaccess_count' => 3,
         ];
         $import = AccountImport::factory()->create(['file' => self::FILE, 'actor_id' => $this->admin->id]);
 
         app(AccountImportService::class)->run($import);
 
         $this->assertSame(AccountImport::STATUS_RESTORING, $import->refresh()->status, (string) $import->error);
-        $notes = array_slice($import->notes, -7);
+        $notes = array_slice($import->notes, -10);
         $this->assertSame([
             'laravel is left out (5 MB in 9 files): no website, mailbox or folder of the import takes it.',
             'public_html/fifo: 1 entries are left out because they are not files, folders or links (such as devices or pipes).',
             'public_html/img: 1 hard links are left out because the files they link to are not in the backup.',
+            'public_html/node_modules: 3 hard links are left out because the backup holds more hard links than one import copies: copy these files again by hand.',
             "Left out on purpose, as the old panel's own files or the mail of what is not made here: mail, .cpanel (1.5 KB in 8 files).",
             'Hard links copied as files of their own: 2 (2 KB).',
             'PHP settings of domains/cptest1.example/public_html/.htaccess moved to .user.ini in its folder, because PHP-FPM ignores php_value and php_flag in .htaccess: memory_limit, upload_max_filesize.',
             'PHP settings of domains/cptest1.example/public_html/.htaccess that cannot move to .user.ini now only apply with mod_php, which this server does not run: include_path. Set them again in the PHP settings of the website.',
+            'domains/cptest1.example/public_html/uploads/.htaccess turned PHP off in its folder (engine off), which PHP-FPM cannot do for a folder: PHP files there are refused instead.',
+            'PHP settings of domains/cptest1.example/.htaccess moved to .user.ini in its folder, but that folder is above every website folder, where PHP-FPM does not read it: set them again in the PHP settings of the website: max_input_vars.',
         ], $notes);
     }
 

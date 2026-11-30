@@ -165,12 +165,12 @@ class AccountImportService
             $this->ensureAccountedFor($backup, $converted, $name);
 
             $server = $this->backups->register($name, (int) ($converted['size'] ?? 0), $converted, $actor);
-            $notes = [...$notes, ...$backup->conversionNotes($converted)];
+            $notes = [...$notes, ...$backup->conversionNotes($converted, $plan['website_folders'])];
             $import->forceFill(['server_backup_id' => $server->id, 'notes' => $notes])->save();
 
             if (array_key_exists('read', $converted)) {
                 $files = (int) ($converted['entries'] ?? 0) + (int) ($converted['created'] ?? 0) + count($plan['databases']);
-                $this->ensureFits($package, (int) ($converted['disk'] ?? 0) + $backup->dumpBytes(), $files, $server);
+                $this->ensureFits($package, (int) ($converted['disk'] ?? 0) + $backup->dumpBytes(array_column($plan['databases'], 'from')), $files, $server);
             }
 
             $account = $this->restores->restore($server, [

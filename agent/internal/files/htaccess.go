@@ -17,6 +17,11 @@ import (
 // them when that module is not loaded. A setting that cannot be written
 // to .user.ini as it was meant goes inside <IfModule mod_php.c> instead,
 // so the website works but without it.
+//
+// One setting is not a setting of PHP-FPM at all: engine, with which a
+// folder such as uploads/ turns PHP off so uploaded scripts never run.
+// Moved to .user.ini it would do nothing, so its folder refuses PHP files
+// instead, as the 500 did.
 
 var (
 	htaccessPHPSetting = regexp.MustCompile(`(?i)^\s*(php_value|php_flag|php_admin_value|php_admin_flag)\s+(\S+)(?:\s+(.*?))?\s*$`)
@@ -27,24 +32,30 @@ var (
 	iniPlainValue = regexp.MustCompile(`^[A-Za-z0-9._:/@+-]+$`)
 )
 
+// htaccessPHPOff refuses the PHP files of a folder, for an .htaccess that
+// turned PHP off there.
+const htaccessPHPOff = `<FilesMatch "(?i)\.(php[0-9]?|phtml|phar)$">` + "\n" + `    Require all denied` + "\n" + `</FilesMatch>`
+
 // htaccessRewrite is an .htaccess with its PHP settings taken care of: the
-// new content, the lines for .user.ini, and the names of the settings that
-// moved there or went inside <IfModule mod_php.c>.
+// new content, the lines for .user.ini, the names of the settings that
+// moved there or went inside <IfModule mod_php.c>, and whether PHP files
+// are refused now, for a php_flag engine off.
 type htaccessRewrite struct {
 	content []byte
 	ini     []string
 	moved   []string
 	guarded []string
+	phpOff  bool
 }
 
 func (r htaccessRewrite) changed() bool {
-	return len(r.moved) > 0 || len(r.guarded) > 0
+	return len(r.moved) > 0 || len(r.guarded) > 0 || r.phpOff
 }
 
 // rewriteHtaccess takes care of the PHP settings of an .htaccess that
-// Apache refuses without mod_php. When canMove is false (the .user.ini of
-// its folder was copied already) they all go inside <IfModule mod_php.c>.
-func rewriteHtaccess(data []byte, canMove bool) htaccessRewrite {
+// Apache refuses without mod_php. At most room settings move to .user.ini;
+// the others go inside <IfModule mod_php.c>.
+func rewriteHtaccess(data []byte, room int) htaccessRewrite {
 	var (
 		rewrite htaccessRewrite
 		out     strings.Builder
@@ -68,11 +79,16 @@ func rewriteHtaccess(data []byte, canMove bool) htaccessRewrite {
 			name := setting[2]
 			ini, ok := iniLine(strings.ToLower(setting[1]), name, setting[3])
 
-			if ok && canMove {
+			switch {
+			case strings.EqualFold(name, "engine") && strings.HasSuffix(ini, " = Off"):
+				rewrite.phpOff = true
+				out.WriteString("# PHP-FPM cannot turn PHP off for a folder, so the RAYXO import refuses PHP files here instead: " + line + newline)
+				out.WriteString(strings.ReplaceAll(htaccessPHPOff, "\n", newline) + ending)
+			case ok && len(rewrite.ini) < room:
 				rewrite.ini = append(rewrite.ini, ini)
 				rewrite.moved = append(rewrite.moved, name)
 				out.WriteString("# Moved to .user.ini by the RAYXO import: " + line + ending)
-			} else {
+			default:
 				rewrite.guarded = append(rewrite.guarded, name)
 				out.WriteString("<IfModule mod_php.c>" + newline + line + newline + "</IfModule>" + ending)
 			}
@@ -100,7 +116,7 @@ func phpModule(name string) bool {
 // iniLine is the .user.ini line of an .htaccess PHP setting (php_value,
 // php_flag and their php_admin_ forms), or false when .user.ini cannot say
 // the same: an odd name, a missing value, or one with characters a
-// .user.ini would read otherwise.
+// .user.ini would read otherwise. Flags are On or Off.
 func iniLine(directive, name, value string) (string, bool) {
 	value = strings.TrimSpace(value)
 
@@ -112,7 +128,7 @@ func iniLine(directive, name, value string) (string, bool) {
 		return "", false
 	}
 
-	if strings.HasSuffix(directive, "_flag") {
+	if strings.HasSuffix(directive, "_flag") || strings.EqualFold(name, "engine") {
 		switch strings.ToLower(value) {
 		case "on", "1", "true", "yes":
 			return name + " = On", true

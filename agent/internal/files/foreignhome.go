@@ -18,7 +18,8 @@ import (
 // How the home of a backup of another panel is copied into a RAYXO backup
 // (AddForeignHome): every entry the backup's home holds is copied where a
 // rule puts it, or left out for a reason, and counted either way, so a
-// copy that loses files says so instead of reporting success.
+// copy that loses files says so instead of reporting success. What a copy
+// keeps in memory is bounded, whatever the backup holds.
 
 // Why an entry of the home was left out (LeftOut.Reason).
 const (
@@ -28,10 +29,13 @@ const (
 	LeftOmitted = "omitted"
 	// LeftCache: a cache Dovecot keeps in a mailbox and makes again.
 	LeftCache = "cache"
-	// LeftType: it is not a file, folder or link, but a device or a pipe.
+	// LeftType: it is not a file, folder or link, but a device or a pipe
+	// (or a hard link to one).
 	LeftType = "type"
 	// LeftLink: a hard link to a file the backup does not hold.
 	LeftLink = "link"
+	// LeftLinkLimit: a hard link past the most one copy takes.
+	LeftLinkLimit = "link-limit"
 	// LeftName: where its rule puts it would be in the backup's own folder.
 	LeftName = "name"
 )
@@ -42,19 +46,30 @@ const (
 	// reason, with an empty path. maxLeftOutReport bounds those reported.
 	maxLeftOutGroups = 1000
 	maxLeftOutReport = 200
-	// maxPendingLinks bounds the hard links that wait for the second read;
-	// further ones are left out.
-	maxPendingLinks = 100_000
 	// maxHtaccess bounds the .htaccess files read to move PHP settings
 	// out of; larger ones are copied as they are. maxHtaccessReport bounds
-	// the .htaccess files listed.
-	maxHtaccess       = 1 << 20
-	maxHtaccessReport = 200
+	// the .htaccess files listed, and maxReportedSettings the names listed
+	// for each.
+	maxHtaccess         = 1 << 20
+	maxHtaccessReport   = 200
+	maxReportedSettings = 20
 	// maxUserIni bounds a .user.ini held back until the end of the copy
 	// (in case PHP settings of an .htaccess that comes later move into
-	// it), and maxHeldUserIni all of them; others are copied straight away.
-	maxUserIni     = 64 << 10
-	maxHeldUserIni = 16 << 20
+	// it), and maxHeldUserIni and maxHeldUserIniFiles all of them; others
+	// are copied straight away.
+	maxUserIni          = 64 << 10
+	maxHeldUserIni      = 16 << 20
+	maxHeldUserIniFiles = 10_000
+)
+
+// The bounds of a copy that tests lower.
+var (
+	// maxPendingLinks bounds the hard links that wait for the second read;
+	// further ones are left out.
+	maxPendingLinks = 500_000
+	// maxMovedSettings bounds the PHP settings moved to .user.ini files in
+	// all; further ones go inside <IfModule mod_php.c> instead.
+	maxMovedSettings = 10_000
 )
 
 // LeftOut is a group of entries of the home a copy left out: those in Path
@@ -70,11 +85,15 @@ type LeftOut struct {
 // HtaccessChange is an .htaccess file, at Path in the home here, whose PHP
 // settings (php_value, php_flag) Apache refuses without mod_php: Moved went
 // to .user.ini in its folder, Guarded could not and are now inside
-// <IfModule mod_php.c>, where Apache skips them.
+// <IfModule mod_php.c>, where Apache skips them, and PHPOff says it turned
+// PHP off (engine off), which PHP-FPM cannot do for a folder: PHP files
+// there are refused instead. At most maxReportedSettings names are listed
+// in each, the last "…" when there were more.
 type HtaccessChange struct {
 	Path    string   `json:"path"`
 	Moved   []string `json:"moved"`
 	Guarded []string `json:"guarded"`
+	PHPOff  bool     `json:"php_off"`
 }
 
 // homeCopier copies the entries of a home into a backup and accounts for
@@ -88,14 +107,17 @@ type homeCopier struct {
 	// name of that file in its archive.
 	links        map[linkKey][]pendingLink
 	pendingLinks int
-	// userIni are the .user.ini files of folders (in the home here) held
-	// back, and the PHP settings moved out of .htaccess files that wait
-	// for one; userIniCopied are the folders whose .user.ini was copied
-	// already, so no settings can move into it any more.
-	userIni       map[string]*heldUserIni
-	userIniHeld   int
-	userIniCopied map[string]bool
-	now           time.Time
+	// moved are the lines of PHP settings moved out of the .htaccess files
+	// of each folder (in the home here), which every .user.ini written
+	// there gets; held are the folders' .user.ini files held back until
+	// the end; written are the folders whose .user.ini was written, so no
+	// more settings can move into it.
+	moved      map[string][]string
+	movedCount int
+	held       map[string]*heldUserIni
+	heldBytes  int
+	written    map[string]bool
+	now        time.Time
 }
 
 type leftKey struct{ path, reason string }
@@ -116,25 +138,27 @@ type pendingLink struct {
 	modTime time.Time
 }
 
-// heldUserIni is the .user.ini of a folder: the backup's own, when it was
-// held back (its header and content), and the lines of PHP settings moved
-// out of .htaccess files of the folder.
+// heldUserIni is a .user.ini held back: its header and content, and how it
+// counts once written (the size of the backup's file it copies, or a hard
+// link's copy).
 type heldUserIni struct {
 	header  *tar.Header
 	content []byte
-	moved   []string
+	read    int64
+	link    bool
 }
 
 func newHomeCopier(out *BackupWriter, rules []HomeRule) *homeCopier {
 	return &homeCopier{
-		out:           out,
-		rules:         rules,
-		copied:        HomeCopied{LeftOut: []LeftOut{}, Htaccess: []HtaccessChange{}, RefusedNames: []string{}},
-		left:          map[leftKey]*LeftOut{},
-		links:         map[linkKey][]pendingLink{},
-		userIni:       map[string]*heldUserIni{},
-		userIniCopied: map[string]bool{},
-		now:           time.Now(),
+		out:     out,
+		rules:   rules,
+		copied:  HomeCopied{LeftOut: []LeftOut{}, Htaccess: []HtaccessChange{}, RefusedNames: []string{}},
+		left:    map[leftKey]*LeftOut{},
+		links:   map[linkKey][]pendingLink{},
+		moved:   map[string][]string{},
+		held:    map[string]*heldUserIni{},
+		written: map[string]bool{},
+		now:     time.Now(),
 	}
 }
 
@@ -175,7 +199,7 @@ func (c *homeCopier) entry(inner string, header *tar.Header, content io.Reader, 
 	case fileType(header.Typeflag):
 		entry.Typeflag, entry.Size = tar.TypeReg, size
 
-		return c.file(entry, content)
+		return c.file(entry, content, false)
 	case header.Typeflag == tar.TypeSymlink:
 		entry.Typeflag, entry.Linkname = tar.TypeSymlink, header.Linkname
 	case header.Typeflag == tar.TypeLink:
@@ -184,7 +208,7 @@ func (c *homeCopier) entry(inner string, header *tar.Header, content io.Reader, 
 		return c.leave(leftGroup(inner), LeftType, size)
 	}
 
-	return c.write(entry, nil, 0)
+	return c.write(entry, nil, 0, false)
 }
 
 // leave counts an entry of size bytes left out, in the group of the path
@@ -226,117 +250,146 @@ func leftGroup(inner string) string {
 	return inner
 }
 
-// write copies entry, whose content (for a file) comes from content, and
-// counts read bytes of the backup's files as copied.
-func (c *homeCopier) write(entry *tar.Header, content io.Reader, read int64) error {
+// write copies entry, whose content (for a file) comes from content. It
+// counts read bytes of the backup's files as copied, or, for the copy of a
+// hard link (which counts none), the link.
+func (c *homeCopier) write(entry *tar.Header, content io.Reader, read int64, link bool) error {
 	c.copied.Entries++
-	c.copied.Bytes += read
 	c.copied.Disk += diskSize(entry.Typeflag, entry.Size)
+
+	if link {
+		c.copied.Links++
+		c.copied.LinkBytes += entry.Size
+	} else {
+		c.copied.Bytes += read
+	}
 
 	return c.out.write(entry, content)
 }
 
-// file copies a file of the home. An .htaccess may get its PHP settings
-// moved out (see rewriteHtaccess) to the .user.ini of its folder: one that
-// comes after them gets them added as it is copied, one that came before
-// was held back for them while there was room.
-func (c *homeCopier) file(entry *tar.Header, content io.Reader) error {
-	size := entry.Size
-	folder := path.Dir(entry.Name)
+// file copies a file of the home, or a hard link's copy of one (link). An
+// .htaccess may get its PHP settings moved out (see rewriteHtaccess) to the
+// .user.ini of its folder.
+func (c *homeCopier) file(entry *tar.Header, content io.Reader, link bool) error {
+	read := entry.Size
+	if link {
+		read = 0
+	}
 
 	switch path.Base(entry.Name) {
 	case ".htaccess":
-		if size <= maxHtaccess {
-			return c.htaccess(entry, content)
+		if entry.Size <= maxHtaccess {
+			return c.htaccess(entry, content, read, link)
 		}
 	case ".user.ini":
-		ini := c.userIni[folder]
-
-		// An archive may hold a name twice, and extracting keeps the last
-		// one: one held back already is copied now, before this one.
-		if ini != nil && ini.header != nil {
-			if err := c.write(ini.header, bytes.NewReader(ini.content), ini.header.Size); err != nil {
-				return err
-			}
-
-			c.userIniHeld -= len(ini.content)
-			ini.header, ini.content = nil, nil
-
-			if len(ini.moved) == 0 {
-				delete(c.userIni, folder)
-
-				ini = nil
-			}
-		}
-
-		switch {
-		case ini != nil:
-			delete(c.userIni, folder)
-			c.userIniCopied[folder] = true
-
-			moved := movedSettings(ini.moved)
-			entry.Size += int64(len(moved))
-
-			return c.write(entry, io.MultiReader(io.LimitReader(content, size), bytes.NewReader(moved)), size)
-		case size <= maxUserIni && c.userIniHeld+int(size) <= maxHeldUserIni:
-			return c.holdUserIni(entry, content)
-		}
-
-		c.userIniCopied[folder] = true
+		return c.userIni(entry, content, read, link)
 	}
 
-	return c.write(entry, content, size)
+	return c.write(entry, content, read, link)
 }
 
 // htaccess copies an .htaccess file, with the PHP settings Apache refuses
-// without mod_php moved to the .user.ini of its folder.
-func (c *homeCopier) htaccess(entry *tar.Header, content io.Reader) error {
-	size := entry.Size
-
-	data, err := readEntry(content, size, entry.Name)
-	if err != nil {
-		return err
-	}
-
-	folder := path.Dir(entry.Name)
-	rewrite := rewriteHtaccess(data, !c.userIniCopied[folder])
-
-	if !rewrite.changed() {
-		return c.write(entry, bytes.NewReader(data), size)
-	}
-
-	if len(rewrite.ini) > 0 {
-		ini := c.userIni[folder]
-		if ini == nil {
-			ini = &heldUserIni{}
-			c.userIni[folder] = ini
-		}
-
-		ini.moved = append(ini.moved, rewrite.ini...)
-	}
-
-	c.copied.HtaccessCount++
-
-	if len(c.copied.Htaccess) < maxHtaccessReport {
-		c.copied.Htaccess = append(c.copied.Htaccess, HtaccessChange{Path: entry.Name, Moved: rewrite.moved, Guarded: rewrite.guarded})
-	}
-
-	entry.Size = int64(len(rewrite.content))
-
-	return c.write(entry, bytes.NewReader(rewrite.content), size)
-}
-
-// holdUserIni keeps the backup's .user.ini of a folder until the end.
-func (c *homeCopier) holdUserIni(entry *tar.Header, content io.Reader) error {
+// without mod_php taken care of.
+func (c *homeCopier) htaccess(entry *tar.Header, content io.Reader, read int64, link bool) error {
 	data, err := readEntry(content, entry.Size, entry.Name)
 	if err != nil {
 		return err
 	}
 
-	c.userIni[path.Dir(entry.Name)] = &heldUserIni{header: entry, content: data}
-	c.userIniHeld += len(data)
+	folder := path.Dir(entry.Name)
 
-	return nil
+	room := maxMovedSettings - c.movedCount
+	if c.written[folder] {
+		room = 0
+	}
+
+	rewrite := rewriteHtaccess(data, room)
+
+	if !rewrite.changed() {
+		return c.write(entry, bytes.NewReader(data), read, link)
+	}
+
+	if len(rewrite.ini) > 0 {
+		c.moved[folder] = append(c.moved[folder], rewrite.ini...)
+		c.movedCount += len(rewrite.ini)
+	}
+
+	c.copied.HtaccessCount++
+
+	if len(c.copied.Htaccess) < maxHtaccessReport {
+		c.copied.Htaccess = append(c.copied.Htaccess, HtaccessChange{
+			Path:    entry.Name,
+			Moved:   reportedSettings(rewrite.moved),
+			Guarded: reportedSettings(rewrite.guarded),
+			PHPOff:  rewrite.phpOff,
+		})
+	}
+
+	entry.Size = int64(len(rewrite.content))
+
+	return c.write(entry, bytes.NewReader(rewrite.content), read, link)
+}
+
+// reportedSettings are the first names of settings, copied so they do not
+// keep the .htaccess they come from in memory.
+func reportedSettings(names []string) []string {
+	reported := make([]string, 0, min(len(names), maxReportedSettings+1))
+
+	for i, name := range names {
+		if i == maxReportedSettings {
+			reported = append(reported, "…")
+
+			break
+		}
+
+		reported = append(reported, strings.Clone(name))
+	}
+
+	return reported
+}
+
+// userIni copies the .user.ini of a folder: with the PHP settings moved out
+// of the folder's .htaccess files added when there are any already, or
+// held back until the end while there is room, in case some come later.
+func (c *homeCopier) userIni(entry *tar.Header, content io.Reader, read int64, link bool) error {
+	folder := path.Dir(entry.Name)
+
+	// An archive may hold a name twice, and extracting keeps the last one:
+	// one held back already is copied now, before this one.
+	if held := c.held[folder]; held != nil {
+		delete(c.held, folder)
+		c.heldBytes -= len(held.content)
+
+		if err := c.write(held.header, bytes.NewReader(held.content), held.read, held.link); err != nil {
+			return err
+		}
+	}
+
+	size := entry.Size
+
+	if moved := c.moved[folder]; len(moved) > 0 {
+		c.written[folder] = true
+		extra := movedSettings(moved)
+		entry.Size += int64(len(extra))
+
+		return c.write(entry, io.MultiReader(io.LimitReader(content, size), bytes.NewReader(extra)), read, link)
+	}
+
+	if size <= maxUserIni && c.heldBytes+int(size) <= maxHeldUserIni && len(c.held) < maxHeldUserIniFiles {
+		data, err := readEntry(content, size, entry.Name)
+		if err != nil {
+			return err
+		}
+
+		c.held[folder] = &heldUserIni{header: entry, content: data, read: read, link: link}
+		c.heldBytes += len(data)
+
+		return nil
+	}
+
+	c.written[folder] = true
+
+	return c.write(entry, content, read, link)
 }
 
 // movedSettings are the lines added to a .user.ini for the PHP settings
@@ -364,8 +417,12 @@ func readEntry(content io.Reader, size int64, name string) ([]byte, error) {
 // once the backup is read again (copyLinks).
 func (c *homeCopier) hardLink(inner string, entry *tar.Header, linked string, nested bool) error {
 	name, ok := entryName(linked)
-	if !ok || c.pendingLinks >= maxPendingLinks {
+
+	switch {
+	case !ok:
 		return c.leave(leftGroup(inner), LeftLink, 0)
+	case c.pendingLinks >= maxPendingLinks:
+		return c.leave(leftGroup(inner), LeftLinkLimit, 0)
 	}
 
 	key := linkKey{nested: nested, name: name}
@@ -377,8 +434,8 @@ func (c *homeCopier) hardLink(inner string, entry *tar.Header, linked string, ne
 
 // copyLinks reads the backup again, from its start, for the files the
 // hard links of the home link to, and copies each to the places of its
-// links. It stops once it found them all; links whose file the backup does
-// not hold are left out.
+// links. It stops once it found them all, so only a link to a file the
+// backup does not hold (which is left out) makes it read all of it.
 func (c *homeCopier) copyLinks(backup io.ReadSeeker, kind string) error {
 	if len(c.links) == 0 {
 		return nil
@@ -459,14 +516,15 @@ func (c *homeCopier) copyLinks(backup io.ReadSeeker, kind string) error {
 }
 
 // linkCopies copies the file header (with content) to the places of the
-// hard links to it. Several copies need the content more than once, so it
-// is kept in a temporary file for them.
+// hard links to it, as files of their own. Several copies need the content
+// more than once, so it is kept in a temporary file for them, in the
+// writer's TempDir: the disk of the backups, which the writer watches.
 func (c *homeCopier) linkCopies(links []pendingLink, header *tar.Header, content io.Reader) error {
 	switch {
 	case header.Typeflag == tar.TypeSymlink:
 		for _, link := range links {
 			entry := &tar.Header{Typeflag: tar.TypeSymlink, Name: link.target, Linkname: header.Linkname, Mode: link.mode, ModTime: link.modTime}
-			if err := c.writeLink(entry, nil); err != nil {
+			if err := c.write(entry, nil, 0, true); err != nil {
 				return err
 			}
 		}
@@ -474,7 +532,7 @@ func (c *homeCopier) linkCopies(links []pendingLink, header *tar.Header, content
 		return nil
 	case !fileType(header.Typeflag):
 		for _, link := range links {
-			if err := c.leave(leftGroup(link.inner), LeftLink, 0); err != nil {
+			if err := c.leave(leftGroup(link.inner), LeftType, 0); err != nil {
 				return err
 			}
 		}
@@ -487,7 +545,7 @@ func (c *homeCopier) linkCopies(links []pendingLink, header *tar.Header, content
 	if len(links) > 1 {
 		var err error
 
-		spool, err = os.CreateTemp("", "rayxo-import-link-*")
+		spool, err = os.CreateTemp(c.out.TempDir, ".link-*.tmp")
 		if err != nil {
 			return fmt.Errorf("copy a hard link: %w", err)
 		}
@@ -497,8 +555,13 @@ func (c *homeCopier) linkCopies(links []pendingLink, header *tar.Header, content
 			_ = os.Remove(spool.Name())
 		}()
 
-		if _, err := io.CopyN(spool, content, header.Size); err != nil {
-			return errorf(ReasonInvalid, "the backup is damaged: %v", err)
+		if _, err := io.Copy(spool, &damagedReader{r: io.LimitReader(content, header.Size)}); err != nil {
+			var damaged *damagedError
+			if errors.As(err, &damaged) {
+				return errorf(ReasonInvalid, "the backup is damaged: %v", damaged.err)
+			}
+
+			return fmt.Errorf("copy a hard link: %w", err)
 		}
 	}
 
@@ -514,7 +577,7 @@ func (c *homeCopier) linkCopies(links []pendingLink, header *tar.Header, content
 		}
 
 		entry := &tar.Header{Typeflag: tar.TypeReg, Name: link.target, Size: header.Size, Mode: link.mode, ModTime: link.modTime}
-		if err := c.writeLink(entry, source); err != nil {
+		if err := c.file(entry, source, true); err != nil {
 			return err
 		}
 	}
@@ -522,27 +585,43 @@ func (c *homeCopier) linkCopies(links []pendingLink, header *tar.Header, content
 	return nil
 }
 
-// writeLink copies a hard link as a file (or link) of its own.
-func (c *homeCopier) writeLink(entry *tar.Header, content io.Reader) error {
-	c.copied.Links++
-	c.copied.LinkBytes += entry.Size
+// damagedReader marks the errors of reading the backup, so they are told
+// from those of writing.
+type damagedReader struct{ r io.Reader }
 
-	return c.write(entry, content, 0)
+type damagedError struct{ err error }
+
+func (e *damagedError) Error() string { return e.err.Error() }
+
+func (d *damagedReader) Read(p []byte) (int, error) {
+	n, err := d.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		err = &damagedError{err: err}
+	}
+
+	return n, err
 }
 
 // finish writes the .user.ini files held back, and those made for PHP
-// settings moved out of .htaccess files, then checks that every entry read
-// is accounted for.
+// settings moved out of .htaccess files of a folder without one, then
+// checks that every entry read is accounted for.
 func (c *homeCopier) finish() error {
-	for _, folder := range slices.Sorted(maps.Keys(c.userIni)) {
-		ini := c.userIni[folder]
-		content := ini.content
+	folders := slices.Sorted(maps.Keys(c.held))
 
-		if len(ini.moved) > 0 {
-			content = append(slices.Clip(content), movedSettings(ini.moved)...)
+	for folder := range c.moved {
+		if c.held[folder] == nil && !c.written[folder] {
+			folders = append(folders, folder)
 		}
+	}
 
-		if ini.header == nil {
+	slices.Sort(folders)
+
+	for _, folder := range folders {
+		moved := c.moved[folder]
+
+		held := c.held[folder]
+		if held == nil {
+			content := movedSettings(moved)
 			entry := &tar.Header{Typeflag: tar.TypeReg, Name: path.Join(folder, ".user.ini"), Size: int64(len(content)), Mode: 0o644, ModTime: c.now}
 
 			c.copied.Created++
@@ -555,15 +634,19 @@ func (c *homeCopier) finish() error {
 			continue
 		}
 
-		read := ini.header.Size
-		ini.header.Size = int64(len(content))
+		content := held.content
+		if len(moved) > 0 {
+			content = append(slices.Clip(content), movedSettings(moved)...)
+		}
 
-		if err := c.write(ini.header, bytes.NewReader(content), read); err != nil {
+		held.header.Size = int64(len(content))
+
+		if err := c.write(held.header, bytes.NewReader(content), held.read, held.link); err != nil {
 			return err
 		}
 	}
 
-	clear(c.userIni)
+	clear(c.held)
 
 	if copied := c.copied; copied.Read != copied.Entries+copied.Folded+copied.Dropped || copied.ReadBytes != copied.Bytes+copied.DroppedBytes {
 		return fmt.Errorf("the copy of the home lost track of its entries: %d read (%d bytes), %d copied (%d bytes), %d folded, %d left out (%d bytes)",

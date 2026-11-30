@@ -195,7 +195,7 @@ abstract class ForeignBackup
      *
      * @param  list<string>  $phpVersions  The PHP versions this server has.
      * @param  array<int|string, string>  $phpOptions  The version behind each PHP option of the panel, where it has options rather than versions (DirectAdmin).
-     * @return array{manifest: array<string, mixed>, settings: array<string, mixed>, databases: list<array{from: string, to: string}>, rules: list<array{from: string, to: string, mail: bool}>, notes: list<string>, disk: int}
+     * @return array{manifest: array<string, mixed>, settings: array<string, mixed>, databases: list<array{from: string, to: string}>, rules: list<array{from: string, to: string, mail: bool}>, notes: list<string>, disk: int, website_folders: list<string>}
      *
      * @throws ValidationException
      */
@@ -250,7 +250,11 @@ abstract class ForeignBackup
             'databases' => $databases,
             'rules' => $rules,
             'notes' => $notes,
-            'disk' => $this->diskNeeded($rules),
+            'disk' => $this->diskNeeded($rules, $databases),
+            'website_folders' => array_values(array_map(
+                fn (array $domain): string => $roots[$domain['name']] ?? 'domains/'.$domain['name'].'/public_html',
+                array_filter($domains, fn (array $domain): bool => $domain['type'] !== DomainType::Pointer->value),
+            )),
         ];
     }
 
@@ -261,12 +265,16 @@ abstract class ForeignBackup
      * took, the largest first; in one note, what was left out on purpose;
      * entries whose names could lead out of the home (quoted by the agent,
      * so odd bytes are safe to show); hard links copied as files of their
-     * own; and the .htaccess files whose PHP settings moved to .user.ini.
+     * own; and the .htaccess files whose PHP settings moved to .user.ini,
+     * or whose folder now refuses PHP files (engine off), with a word when
+     * one is above every website folder: PHP reads .user.ini only from the
+     * folder a website is served from down.
      *
      * @param  array<string, mixed>  $converted  The agent's backup.import_convert result.
+     * @param  list<string>  $websiteFolders  The folders the websites are served from here, relative to the home.
      * @return list<string>
      */
-    public function conversionNotes(array $converted): array
+    public function conversionNotes(array $converted, array $websiteFolders = []): array
     {
         $notes = [];
         $refused = (int) ($converted['refused'] ?? 0);
@@ -291,6 +299,7 @@ abstract class ForeignBackup
             $notes[] = match ($group['reason']) {
                 'type' => self::note(':path: :count entries are left out because they are not files, folders or links (such as devices or pipes).', $replace),
                 'link' => self::note(':path: :count hard links are left out because the files they link to are not in the backup.', $replace),
+                'link-limit' => self::note(':path: :count hard links are left out because the backup holds more hard links than one import copies: copy these files again by hand.', $replace),
                 'name' => self::note(':path is left out (:size in :count files): its place here is a folder of the panel.', $replace),
                 default => self::note(':path is left out (:size in :count files): no website, mailbox or folder of the import takes it.', $replace),
             };
@@ -322,9 +331,17 @@ abstract class ForeignBackup
         foreach (array_slice($changes, 0, self::LISTED) as $change) {
             $moved = array_values(array_filter((array) ($change['moved'] ?? []), 'is_string'));
             $guarded = array_values(array_filter((array) ($change['guarded'] ?? []), 'is_string'));
+            $folder = dirname($change['path']);
+            $served = collect($websiteFolders)->contains(fn (string $root): bool => $folder === $root || str_starts_with($folder, $root.'/'));
 
-            if ($moved !== []) {
+            if (($change['php_off'] ?? false) === true) {
+                $notes[] = self::note(':path turned PHP off in its folder (engine off), which PHP-FPM cannot do for a folder: PHP files there are refused instead.', ['path' => $change['path']]);
+            }
+
+            if ($moved !== [] && ($served || $websiteFolders === [])) {
                 $notes[] = self::note('PHP settings of :path moved to .user.ini in its folder, because PHP-FPM ignores php_value and php_flag in .htaccess: :settings.', ['path' => $change['path'], 'settings' => implode(', ', $moved)]);
+            } elseif ($moved !== []) {
+                $notes[] = self::note('PHP settings of :path moved to .user.ini in its folder, but that folder is above every website folder, where PHP-FPM does not read it: set them again in the PHP settings of the website: :settings.', ['path' => $change['path'], 'settings' => implode(', ', $moved)]);
             }
 
             if ($guarded !== []) {
@@ -340,11 +357,16 @@ abstract class ForeignBackup
     }
 
     /**
-     * The size of the dumps of the databases, in bytes.
+     * The size of the dumps of the databases in bytes: those named (by
+     * their name in the backup), or all of them.
+     *
+     * @param  list<string>|null  $databases
      */
-    public function dumpBytes(): int
+    public function dumpBytes(?array $databases = null): int
     {
-        return array_sum(array_column($this->dumps, 'size'));
+        $dumps = array_filter($this->dumps, fn (array $dump): bool => $databases === null || in_array($dump['name'], $databases, true));
+
+        return array_sum(array_column($dumps, 'size'));
     }
 
     /**
@@ -361,12 +383,14 @@ abstract class ForeignBackup
     /**
      * About the disk space the account needs here, in bytes, before the
      * backup is converted: what the files of the home take, less the
-     * folders the rules leave out whole, and the dumps of the databases,
-     * which a restore unpacks in the home before it loads them.
+     * folders the rules leave out whole, and the dumps of the databases
+     * that come along, which a restore unpacks in the home before it loads
+     * them.
      *
      * @param  list<array{from: string, to: string, mail: bool}>  $rules
+     * @param  list<array{from: string, to: string}>  $databases
      */
-    private function diskNeeded(array $rules): int
+    private function diskNeeded(array $rules, array $databases): int
     {
         $sizes = array_column([...$this->home, ...$this->folders], 'bytes', 'name');
         $omitted = 0;
@@ -379,7 +403,7 @@ abstract class ForeignBackup
             }
         }
 
-        return max(0, $this->size['disk'] - $omitted) + $this->dumpBytes();
+        return max(0, $this->size['disk'] - $omitted) + $this->dumpBytes(array_column($databases, 'from'));
     }
 
     /**

@@ -399,7 +399,7 @@ func (i *inspector) websiteFolder(inner string, header *tar.Header, size int64) 
 		if depth == len(parts) {
 			folder.Type = foreignEntryType(header.Typeflag)
 
-			if header.Typeflag == tar.TypeSymlink {
+			if header.Typeflag == tar.TypeSymlink && len(header.Linkname) <= MaxPathBytes {
 				folder.Target = header.Linkname
 			}
 		}

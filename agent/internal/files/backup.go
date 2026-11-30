@@ -282,6 +282,11 @@ func (h *Home) BackupUnpack(stream io.Reader, destination string) (ExtractResult
 // in BackupFolder), then the tar stream of the home the files helper made
 // (BackupStream). The result reads like a backup BackupPack makes.
 type BackupWriter struct {
+	// TempDir is where a copy keeps the content of a file it writes more
+	// than once (the hard links of a foreign backup); empty is the
+	// system's. The backups folder keeps it on the disk the backup is on.
+	TempDir string
+
 	tar        *tar.Writer
 	compressed *gzip.Writer
 	entries    int
