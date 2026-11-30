@@ -86,6 +86,12 @@ const eventLabels: Record<
             'The configuration on the server differs from what RAYXO should have written.',
         ),
     },
+    virus_found: {
+        title: tk('Antivirus'),
+        description: tk(
+            'ClamAV moves an infected file to quarantine, or the nightly scan of /home stops with an error.',
+        ),
+    },
 };
 
 export default function Notifications({

@@ -14,15 +14,176 @@ type recorder struct {
 	calls   [][]string
 	scanOut []byte
 	scanErr error
+	// showOut is what systemctl show prints; journalOut what journalctl does.
+	showOut    []byte
+	journalOut []byte
 }
 
 func (r *recorder) run(_ context.Context, program string, args ...string) ([]byte, error) {
 	r.calls = append(r.calls, append([]string{program}, args...))
-	if strings.HasSuffix(program, "clamdscan") {
+	switch {
+	case strings.HasSuffix(program, "clamdscan"):
 		return r.scanOut, r.scanErr
+	case strings.HasSuffix(program, "systemctl") && len(args) > 0 && args[0] == "show":
+		return r.showOut, nil
+	case strings.HasSuffix(program, "journalctl"):
+		return r.journalOut, nil
 	}
 
 	return nil, nil
+}
+
+func writeUnitFile(t *testing.T, m *Manager, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(m.cfg.UnitDir, name), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readUnitFile(t *testing.T, m *Manager, name string) string {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join(m.cfg.UnitDir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(content)
+}
+
+func TestScheduledScanRunsOnceMoreAfterAFailedRun(t *testing.T) {
+	m, _ := newManager(t)
+
+	if err := m.Apply(context.Background(), Settings{Enabled: true, Scheduled: true}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+
+	unit := readUnitFile(t, m, scanService)
+
+	// The timer's start and one retry fit the start limit; status 1 (viruses
+	// found) is a finished run, not a failure to retry.
+	for _, want := range []string{"Restart=on-failure", "RestartSec=15min", "StartLimitBurst=2", "SuccessExitStatus=0 1"} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("the scan unit lacks %q", want)
+		}
+	}
+}
+
+func TestRefreshUnitsRewritesInstalledUnitsAnUpdateChanged(t *testing.T) {
+	m, rec := newManager(t)
+	// An older release's scan, which moved files straight into the quarantine.
+	writeUnitFile(t, m, scanService, "[Service]\nExecStart=/usr/bin/clamdscan --fdpass --multiscan --move=/var/lib/rayxo/clamav/quarantine /home\n")
+	writeUnitFile(t, m, scanTimer, scanTimerUnit)
+
+	if err := m.RefreshUnits(context.Background()); err != nil {
+		t.Fatalf("RefreshUnits: %v", err)
+	}
+
+	if got := readUnitFile(t, m, scanService); got != scanServiceUnit {
+		t.Errorf("the scan unit was not refreshed:\n%s", got)
+	}
+	if !rec.ran("daemon-reload") {
+		t.Error("systemd did not reload the units")
+	}
+	if _, err := os.Stat(filepath.Join(m.cfg.UnitDir, onAccessService)); !os.IsNotExist(err) {
+		t.Error("an on-access unit was installed although on-access scanning was never on")
+	}
+	if rec.ran("try-restart") {
+		t.Error("clamonacc was restarted although its unit did not change")
+	}
+}
+
+func TestRefreshUnitsRestartsOnAccessScanningWhenItsUnitChanged(t *testing.T) {
+	m, rec := newManager(t)
+	writeUnitFile(t, m, onAccessService, "[Service]\nExecStart=/usr/sbin/clamonacc --foreground --move=/var/lib/rayxo/clamav/quarantine\n")
+
+	if err := m.RefreshUnits(context.Background()); err != nil {
+		t.Fatalf("RefreshUnits: %v", err)
+	}
+
+	if got := readUnitFile(t, m, onAccessService); got != onAccessServiceUnit {
+		t.Errorf("the on-access unit was not refreshed:\n%s", got)
+	}
+	if !rec.ran("try-restart " + onAccessService) {
+		t.Error("clamonacc did not get its new unit")
+	}
+}
+
+func TestRefreshUnitsLeavesCurrentUnitsAlone(t *testing.T) {
+	m, rec := newManager(t)
+	writeUnitFile(t, m, scanService, scanServiceUnit)
+	writeUnitFile(t, m, scanTimer, scanTimerUnit)
+
+	if err := m.RefreshUnits(context.Background()); err != nil {
+		t.Fatalf("RefreshUnits: %v", err)
+	}
+
+	if len(rec.calls) != 0 {
+		t.Errorf("current units ran %v", rec.calls)
+	}
+}
+
+func TestStatusReportsTheLastScheduledScan(t *testing.T) {
+	const journal = "LibClamAV Warning: cli_realpath: Invalid arguments.\n" +
+		"ERROR: Communication error\n" +
+		"LibClamAV Error: File tree walk aborted.\n" +
+		"----------- SCAN SUMMARY -----------\n" +
+		"Infected files: 0\n"
+
+	cases := []struct {
+		name    string
+		show    string
+		journal string
+		want    ScanRun
+	}{
+		{
+			name:    "failed on its retry too",
+			show:    "ActiveState=failed\nSubState=failed\nExecMainStatus=2\nExecMainStartTimestamp=@1764448468\nExecMainExitTimestamp=@1764450752\n",
+			journal: journal,
+			want:    ScanRun{State: ScanFailed, StartedAt: 1764448468, FinishedAt: 1764450752, Infected: 0, Error: "Communication error"},
+		},
+		{
+			name:    "waiting for its retry",
+			show:    "ActiveState=activating\nSubState=auto-restart\nExecMainStatus=2\nExecMainStartTimestamp=@1764448468\nExecMainExitTimestamp=@1764450752\n",
+			journal: journal,
+			want:    ScanRun{State: ScanRetrying, StartedAt: 1764448468, FinishedAt: 1764450752, Infected: 0, Error: "Communication error"},
+		},
+		{
+			name: "running",
+			show: "ActiveState=activating\nSubState=start\nExecMainStatus=0\nExecMainStartTimestamp=@1764448468\nExecMainExitTimestamp=\n",
+			want: ScanRun{State: ScanRunning, StartedAt: 1764448468, Infected: -1},
+		},
+		{
+			name:    "finished with viruses found",
+			show:    "ActiveState=inactive\nSubState=dead\nExecMainStatus=1\nExecMainStartTimestamp=@1764448468\nExecMainExitTimestamp=@1764450752\n",
+			journal: "/home/budi/x.php: Eicar-Signature FOUND\nInfected files: 2\n",
+			want:    ScanRun{State: ScanSucceeded, StartedAt: 1764448468, FinishedAt: 1764450752, Infected: 2},
+		},
+		{
+			name: "never run since the server started",
+			show: "ActiveState=inactive\nSubState=dead\nExecMainStatus=0\nExecMainStartTimestamp=\nExecMainExitTimestamp=\n",
+			want: ScanRun{State: ScanNever, Infected: -1},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m, rec := newManager(t)
+			rec.showOut = []byte(c.show)
+			rec.journalOut = []byte(c.journal)
+
+			status, err := m.Status(context.Background())
+			if err != nil {
+				t.Fatalf("Status: %v", err)
+			}
+
+			if status.Scan != c.want {
+				t.Errorf("scan = %+v, want %+v", status.Scan, c.want)
+			}
+			if c.want.FinishedAt != 0 && !rec.ran("--since=@1764448468") {
+				t.Error("the journal was not read from the run's start")
+			}
+		})
+	}
 }
 
 func (r *recorder) ran(substr string) bool {

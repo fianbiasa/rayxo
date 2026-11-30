@@ -10,15 +10,16 @@ use Illuminate\Console\Command;
 use Throwable;
 
 /**
- * Alert administrators when ClamAV quarantines a new infected file. Files that
- * were already reported are not alerted again, and restoring or deleting a file
- * does not raise a new alert.
+ * Alert administrators when ClamAV quarantines a new infected file, or when the
+ * scheduled scan stopped with an error on its retry too. Files that were
+ * already reported are not alerted again, and restoring or deleting a file does
+ * not raise a new alert; a failed scan is reported once.
  */
 class CheckVirusCommand extends Command
 {
     protected $signature = 'rayxo:check-virus';
 
-    protected $description = 'Alert administrators when ClamAV quarantines a new infected file.';
+    protected $description = 'Alert administrators when ClamAV quarantines a new infected file or the scheduled scan fails.';
 
     /** The quarantine ids administrators have already been told about. */
     public const KNOWN = 'notifications.virus_known_ids';
@@ -61,6 +62,36 @@ class CheckVirusCommand extends Command
 
         Setting::query()->updateOrCreate(['key' => self::KNOWN], ['value' => $currentIds]);
 
+        if ($settings->clamav()['scheduled']) {
+            $this->reportFailedScan($settings, $notifications);
+        }
+
         return self::SUCCESS;
+    }
+
+    /**
+     * Tell administrators about a scheduled scan that stopped with an error on
+     * its retry too, once per run. A run that waits for its retry is not
+     * reported yet: the retry often finishes.
+     */
+    private function reportFailedScan(ServerSettingsService $settings, NotificationService $notifications): void
+    {
+        $scan = $settings->clamavStatus()['scan'];
+
+        if ($scan['state'] !== 'failed' || $scan['finished_at'] === 0) {
+            return;
+        }
+
+        $notifications->toAdmins(
+            NotificationEvents::VIRUS_FOUND,
+            fn (): array => [
+                __('The scheduled virus scan failed'),
+                $scan['error'] === ''
+                    ? __('The scheduled scan of /home stopped with an error, also on its second try. Files it did not reach are scanned on the next nightly run; see the Antivirus page.')
+                    : __('The scheduled scan of /home stopped with an error, also on its second try: :error. Files it did not reach are scanned on the next nightly run; see the Antivirus page.', ['error' => $scan['error']]),
+            ],
+            'virus-scan:'.$scan['finished_at'],
+            48,
+        );
     }
 }

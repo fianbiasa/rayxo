@@ -35,7 +35,11 @@ final class NotificationEvents
     /** Server config drifted from what RAYXO would write. */
     public const CONFIG_DRIFTED = 'config_drifted';
 
-    /** ClamAV found and quarantined an infected file. */
+    /**
+     * ClamAV found and quarantined an infected file, or the scheduled scan
+     * stopped with an error on its retry too (both are the admin's antivirus
+     * alerts, so one choice in the notification settings covers them).
+     */
     public const VIRUS_FOUND = 'virus_found';
 
     /**
