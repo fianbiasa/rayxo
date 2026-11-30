@@ -25,6 +25,7 @@ import {
     Mail,
     MailWarning,
     Network,
+    Newspaper,
     Package,
     Palette,
     ScrollText,
@@ -78,6 +79,7 @@ import { edit as profileEdit } from '@/routes/profile';
 import { index as redirectsIndex } from '@/routes/redirects';
 import { index as sshIndex } from '@/routes/ssh';
 import { index as ticketsIndex } from '@/routes/tickets';
+import { index as wordpressIndex } from '@/routes/wordpress';
 import type { NavItem } from '@/types';
 
 export type NavSection = {
@@ -292,6 +294,11 @@ export function useNavigation(): {
             href: filesIndex(),
             icon: FolderOpen,
         };
+        const wordpress: NavItem = {
+            title: 'WordPress',
+            href: wordpressIndex(),
+            icon: Newspaper,
+        };
         const ftp: NavItem = {
             title: 'FTP',
             href: ftpIndex(),
@@ -326,6 +333,7 @@ export function useNavigation(): {
                 dns,
                 email,
                 files,
+                wordpress,
                 databases,
                 redis,
                 postgres,

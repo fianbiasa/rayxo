@@ -354,6 +354,26 @@ esac
 echo "    $version"
 ' || die "Composer is not set up as expected"
 
+# WP-CLI is installed in /usr/local/bin too, for the panel's WordPress manager
+# (which runs it as each account with the domain's PHP) and for accounts over
+# SSH. It must be the release setup.sh pins.
+step "WP-CLI is installed for the WordPress manager"
+as_root bash -c '
+set -e
+[ -x /usr/local/bin/wp ] || { echo "wp is not installed in /usr/local/bin"; exit 1; }
+pinned=$(sed -n "s/^readonly WP_CLI_VERSION=\"\(.*\)\"$/\1/p" /usr/local/rayxo/current/setup.sh 2>/dev/null || true)
+version=$(/usr/bin/php8.4 /usr/local/bin/wp --version --allow-root 2>/dev/null | head -n 1)
+case "$version" in
+    "WP-CLI 2."*) ;;
+    *) echo "wp does not run as expected: ${version:-no output}"; exit 1 ;;
+esac
+if [ -n "$pinned" ] && [ "$version" != "WP-CLI $pinned" ]; then
+    echo "wp is $version, setup.sh pins $pinned"
+    exit 1
+fi
+echo "    $version"
+' || die "WP-CLI is not set up as expected"
+
 # nftables is installed, but the managed firewall is off on a fresh install:
 # no inet rayxo table exists until the admin turns it on from the panel.
 step "nftables is installed and the managed firewall is off by default"

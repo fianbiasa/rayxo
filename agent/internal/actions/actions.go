@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"rayxo/agent/internal/accountcmd"
 	"rayxo/agent/internal/bandwidth"
 	"rayxo/agent/internal/bfm"
 	"rayxo/agent/internal/cgroup"
@@ -36,6 +37,7 @@ import (
 	"rayxo/agent/internal/version"
 	"rayxo/agent/internal/waf"
 	"rayxo/agent/internal/webserver"
+	"rayxo/agent/internal/wordpress"
 )
 
 // Config is the agent's setup that methods need.
@@ -141,6 +143,17 @@ func Register(registry *rpc.Registry, config Config) {
 	}
 
 	for name, method := range nodeappMethods(sysuser.System{}, nodeapps) {
+		registry.Register(name, method)
+	}
+
+	// WP-CLI runs as the account, in its slice; the files of a site are
+	// handled by the files helper, as the account too.
+	sites := wordpress.New(wordpress.Config{
+		Commands: accountcmd.New(accountcmd.DefaultConfig()),
+		Files:    helper,
+	})
+
+	for name, method := range wordpressMethods(sysuser.System{}, sites) {
 		registry.Register(name, method)
 	}
 

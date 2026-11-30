@@ -91,6 +91,10 @@ final class FakeAgentClient implements AgentClient
             'account.check_slice', 'redis.check', 'nodeapp.check', 'panel.check_login_domain' => ['targets' => [], 'simulated' => true],
             'nodeapp.provision', 'nodeapp.deprovision', 'nodeapp.restart' => ['simulated' => true],
             'nodeapp.status' => ['running' => true, 'simulated' => true],
+            'wordpress.install', 'wordpress.info', 'wordpress.update' => $this->wordpressSite((string) ($params['url'] ?? '')),
+            'wordpress.scan' => ['sites' => [], 'simulated' => true],
+            'wordpress.maintenance' => ['maintenance' => ($params['enabled'] ?? false) === true, 'simulated' => true],
+            'wordpress.reset_password', 'wordpress.delete' => ['simulated' => true],
             'fs.list' => $this->fileListing((string) ($params['username'] ?? ''), (string) ($params['path'] ?? '')),
             'fs.read' => ['content' => "<?php\n\necho 'Hello from RAYXO';\n", 'size' => 33, 'version' => 'simulated-1'],
             'fs.write' => ['size' => strlen((string) ($params['content'] ?? '')), 'version' => 'simulated-'.now()->getTimestamp()],
@@ -110,6 +114,32 @@ final class FakeAgentClient implements AgentClient
             ],
             default => ['simulated' => true],
         };
+    }
+
+    /**
+     * A WordPress site as wordpress.info reports one: an update on offer for
+     * the core, a plugin and the theme, and one admin. Only an install knows
+     * the site's address; otherwise the panel works it out itself.
+     *
+     * @return array<string, mixed>
+     */
+    private function wordpressSite(string $url): array
+    {
+        return [
+            'version' => '6.7.1',
+            'site_url' => $url,
+            'core_update' => '6.8.1',
+            'plugins' => [
+                ['name' => 'akismet', 'title' => 'Akismet Anti-spam', 'status' => 'inactive', 'version' => '5.3', 'update' => '5.4'],
+                ['name' => 'hello', 'title' => 'Hello Dolly', 'status' => 'inactive', 'version' => '1.7.2', 'update' => ''],
+            ],
+            'themes' => [
+                ['name' => 'twentytwentyfive', 'title' => 'Twenty Twenty-Five', 'status' => 'active', 'version' => '1.0', 'update' => '1.1'],
+            ],
+            'admins' => [['id' => 1, 'login' => 'owner', 'email' => 'owner@example.com']],
+            'maintenance' => false,
+            'simulated' => true,
+        ];
     }
 
     /**
