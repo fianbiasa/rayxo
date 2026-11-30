@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react';
 import { createElement, Fragment, isValidElement } from 'react';
 import type { ReactNode } from 'react';
 
@@ -62,6 +63,24 @@ export async function loadTranslations(locale: string): Promise<void> {
 
     currentLocale = locale;
     lines = load === undefined ? {} : await load();
+}
+
+/**
+ * Load the page again when a visit brings a page in another language than
+ * the translations loaded: signing in to an account that has a language of
+ * its own, signing out, or a language picked in another tab. Inertia leaves
+ * out visits that stay on the same address (a saved form, a poll), so they
+ * never reload and lose what is being typed; switching the language
+ * reloads by itself. A page just loaded never reloads, so it cannot loop.
+ */
+export function reloadWhenTheLanguageChanges(): void {
+    router.on('navigate', (event) => {
+        const { page, type } = event.detail;
+
+        if (type !== 'initial' && page.props.locale !== currentLocale) {
+            window.location.reload();
+        }
+    });
 }
 
 /** The language the panel is shown in, such as "id". */
