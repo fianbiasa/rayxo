@@ -3,7 +3,9 @@
 namespace Tests\Feature\Backups;
 
 use App\Agent\AgentClient;
+use App\Enums\NodeAppStatus;
 use App\Enums\TaskStatus;
+use App\Events\AgentTaskFinished;
 use App\Jobs\RunAgentTask;
 use App\Models\AuditLog;
 use App\Models\Database;
@@ -11,6 +13,7 @@ use App\Models\DatabaseUser;
 use App\Models\Domain;
 use App\Models\Mailbox;
 use App\Models\MailDomain;
+use App\Models\NodeApp;
 use App\Models\Package;
 use App\Models\Task;
 use App\Models\User;
@@ -135,6 +138,84 @@ class BackupTest extends TestCase
         $this->assertDatabaseHas(AuditLog::class, ['action' => 'backup.restored']);
     }
 
+    public function test_a_backup_holds_each_node_app_and_the_folder_a_subdomain_is_served_from()
+    {
+        $blog = Domain::factory()->subdomainOf($this->domain)->create(['document_root' => 'domains/tokobudi.com/blog']);
+        $this->nodeApp($this->domain, '.output/server/index.mjs', ['APP_KEY' => 'secret', 'DATABASE_URL' => 'mysql://u:p@127.0.0.1/db']);
+        $this->nodeApp($blog, 'server.mjs', null);
+
+        $this->actingAs($this->account)
+            ->post(route('backups.store'), ['files' => true, 'email' => false, 'databases' => false])
+            ->assertSessionHasNoErrors();
+
+        $settings = Task::query()->sole()->payload['settings'];
+        $this->assertSame([
+            ['domain' => 'tokobudi.com', 'entry' => '.output/server/index.mjs', 'env' => [
+                ['name' => 'APP_KEY', 'value' => 'secret'],
+                ['name' => 'DATABASE_URL', 'value' => 'mysql://u:p@127.0.0.1/db'],
+            ]],
+            ['domain' => 'blog.tokobudi.com', 'entry' => 'server.mjs', 'env' => []],
+        ], $settings['node_apps']);
+        $this->assertSame(
+            ['tokobudi.com' => null, 'blog.tokobudi.com' => 'domains/tokobudi.com/blog'],
+            collect($settings['domains'])->pluck('document_root', 'name')->all(),
+        );
+    }
+
+    public function test_restoring_files_brings_back_a_node_app_turned_off_since_once_its_files_are_back()
+    {
+        $second = Domain::factory()->for($this->account, 'account')->create(['name' => 'second.com']);
+        $running = $this->nodeApp($second, 'current.mjs', null);
+
+        $this->agentAnswers('backup.inspect', ['username' => 'budi', 'name' => 'b.tar.gz'], $this->meta([], [
+            'node_apps' => [
+                ['domain' => 'tokobudi.com', 'entry' => 'index.mjs', 'env' => [['name' => 'APP_KEY', 'value' => 'secret']]],
+                // The app the domain runs now stays as it is.
+                ['domain' => 'second.com', 'entry' => 'old.mjs', 'env' => []],
+                // Gone, or not what the panel would accept: left out.
+                ['domain' => 'gone.example', 'entry' => 'index.mjs', 'env' => []],
+                ['domain' => 'tokobudi.com', 'entry' => '../../etc/passwd', 'env' => []],
+            ],
+        ]));
+
+        $this->actingAs($this->account)
+            ->post(route('backups.restore', 'b.tar.gz'), ['files' => true, 'email' => false, 'databases' => []])
+            ->assertSessionHasNoErrors();
+
+        // The app is back but off: started before its files, it would fail.
+        $app = $this->domain->nodeApp()->sole();
+        $this->assertSame([false, NodeAppStatus::Restoring, 'index.mjs', ['APP_KEY' => 'secret']], [$app->enabled, $app->status, $app->entry, $app->env]);
+        $this->assertSame([true, 'current.mjs'], [$running->fresh()->enabled, $running->fresh()->entry]);
+        $this->assertSame(2, NodeApp::query()->count());
+        $this->assertSame(['backup.restore'], Task::query()->pluck('action')->all());
+
+        $restore = Task::query()->sole();
+        $restore->markSucceeded([]);
+        event(new AgentTaskFinished($restore));
+
+        $app->refresh();
+        $this->assertSame([true, NodeAppStatus::Pending], [$app->enabled, $app->status]);
+        $this->assertSame(
+            ['username' => 'budi', 'domain' => 'tokobudi.com', 'entry' => 'index.mjs', 'env' => ['APP_KEY' => 'secret']],
+            Task::query()->where('action', 'nodeapp.provision')->sole()->payload,
+        );
+        $this->assertTrue(Task::query()->where('action', 'web.apply_domain')->sole()->payload['node_app']);
+    }
+
+    public function test_restoring_without_files_brings_back_no_node_app()
+    {
+        $this->agentAnswers('backup.inspect', ['username' => 'budi', 'name' => 'b.tar.gz'], $this->meta(['budi_shop'], [
+            'node_apps' => [['domain' => 'tokobudi.com', 'entry' => 'index.mjs', 'env' => []]],
+        ]));
+        Database::factory()->for($this->account, 'account')->create(['name' => 'budi_shop']);
+
+        $this->actingAs($this->account)
+            ->post(route('backups.restore', 'b.tar.gz'), ['files' => false, 'email' => false, 'databases' => ['budi_shop']])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(0, NodeApp::query()->count());
+    }
+
     public function test_a_backup_of_another_account_or_a_database_it_does_not_hold_is_not_restored()
     {
         $this->mock(AgentClient::class, function (MockInterface $mock) {
@@ -200,6 +281,18 @@ class BackupTest extends TestCase
         foreach ([User::factory()->admin()->create(), User::factory()->reseller()->create()] as $other) {
             $this->actingAs($other)->get(route('backups.index'))->assertForbidden();
         }
+    }
+
+    /**
+     * @param  array<string, string>|null  $env
+     */
+    private function nodeApp(Domain $domain, string $entry, ?array $env): NodeApp
+    {
+        $app = new NodeApp;
+        $app->domain()->associate($domain);
+        $app->forceFill(['entry' => $entry, 'env' => $env, 'enabled' => true, 'status' => NodeAppStatus::Active])->save();
+
+        return $app;
     }
 
     /**

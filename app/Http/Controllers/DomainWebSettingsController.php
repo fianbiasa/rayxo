@@ -118,14 +118,14 @@ class DomainWebSettingsController extends Controller
      * The domain's Node.js app for the page: whether it is on, its status, the
      * entry script and the environment (as name/value pairs the UI edits).
      *
-     * @return array{enabled: bool, status: string|null, entry: string, port: int|null, env: list<array{name: string, value: string}>}
+     * @return array{enabled: bool, status: string|null, entry: string, env: list<array{name: string, value: string}>}
      */
     private function nodeAppProps(Domain $domain): array
     {
         $app = $domain->nodeApp;
 
         if ($app === null) {
-            return ['enabled' => false, 'status' => null, 'entry' => '', 'port' => null, 'env' => []];
+            return ['enabled' => false, 'status' => null, 'entry' => '', 'env' => []];
         }
 
         $env = [];
@@ -138,7 +138,6 @@ class DomainWebSettingsController extends Controller
             'enabled' => $app->enabled,
             'status' => $app->status->value,
             'entry' => $app->entry,
-            'port' => $app->port,
             'env' => $env,
         ];
     }

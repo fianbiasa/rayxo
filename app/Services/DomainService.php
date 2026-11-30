@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\AccountStatus;
 use App\Enums\DomainStatus;
 use App\Enums\DomainType;
+use App\Enums\NodeAppStatus;
 use App\Enums\PointerMode;
 use App\Enums\Role;
 use App\Enums\SslSource;
@@ -515,6 +516,17 @@ class DomainService
         DB::transaction(function () use ($domain, $root, $account, $actor, $previous): void {
             $domain->forceFill(['document_root' => $root, 'status' => DomainStatus::Pending])->save();
             $this->dispatchApply($domain, $account, $actor);
+
+            // A Node.js app runs from the document root, so it starts again
+            // from the new folder (the agent re-renders its unit), after the
+            // website's set-up above has made that folder.
+            $app = $domain->nodeApp;
+
+            if ($app !== null && $app->enabled) {
+                $app->setRelation('domain', $domain);
+                $app->forceFill(['status' => NodeAppStatus::Pending])->save();
+                $this->tasks->dispatch('nodeapp.provision', $app->toAgentParams(), $account, $actor);
+            }
 
             $domain->children()
                 ->where('type', DomainType::Pointer)
@@ -1125,7 +1137,6 @@ class DomainService
 
         if ($nodeApp !== null && $nodeApp->enabled && $domain->pointer_mode !== PointerMode::Redirect) {
             $params['node_app'] = true;
-            $params['node_port'] = $nodeApp->port;
         }
 
         // An account with addresses of its own is served there only.
@@ -1146,7 +1157,7 @@ class DomainService
     private function dispatchRemove(Domain $domain, User $account, ?User $actor): void
     {
         // Stop the domain's Node.js app (if any) before its vhost goes, so no
-        // request reaches a port that is about to be freed.
+        // request reaches an app that is about to go.
         if ($domain->nodeApp()->exists()) {
             $this->tasks->dispatch('nodeapp.deprovision', [
                 'username' => $account->username,

@@ -263,14 +263,21 @@ func (m *Manager) siteData(site Site) siteData {
 // nodeProxyTo is the address of the domain's Node.js app, or "" when the domain
 // is not in Node app mode. The app listens on a per-account unix socket, not a
 // loopback TCP port, so no other tenant can reach it; the path matches the one
-// the nodeapp package points the app at (socketRoot/<user>/<domain>.sock). The
-// trailing colon ends the socket path in Nginx's http://unix:<path>: syntax.
+// the nodeapp package points the app at (socketRoot/<user>/<domain>.sock). An
+// alias has no app of its own: it shows the website of its parent, so it
+// proxies to the parent's app. The trailing colon ends the socket path in
+// Nginx's http://unix:<path>: syntax.
 func nodeProxyTo(site Site) string {
 	if !site.NodeApp {
 		return ""
 	}
 
-	return "http://unix:" + nodeSocketRoot + "/" + site.User + "/" + site.Domain + ".sock:"
+	app := site.Domain
+	if site.kind() == KindAlias {
+		app = site.Parent
+	}
+
+	return "http://unix:" + nodeSocketRoot + "/" + site.User + "/" + app + ".sock:"
 }
 
 // sitePoolData returns the pool of site: named after its domain, with a

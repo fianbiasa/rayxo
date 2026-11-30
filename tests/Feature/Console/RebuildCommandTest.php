@@ -78,7 +78,6 @@ class RebuildCommandTest extends TestCase
         $app->domain()->associate($domain);
         $app->forceFill([
             'entry' => 'index.mjs',
-            'port' => 40000,
             'enabled' => true,
             'status' => NodeAppStatus::Active,
         ])->save();

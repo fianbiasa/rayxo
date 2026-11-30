@@ -7,20 +7,28 @@
 // runs the built output. Each app's environment (including its secrets) is
 // written 0600 and owned by the account, outside /etc/rayxo so the app's own
 // user can read it.
+//
+// A suspended account's apps are stopped and cannot start again until it is
+// unsuspended: the unit refuses to start while the account's suspended.inc
+// exists, the same file that stops its PHP-FPM pools.
 package nodeapp
 
 import (
 	"bytes"
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	osuser "os/user"
 	"path/filepath"
 	"sort"
 	"strings"
 	"text/template"
 
 	"rayxo/agent/internal/runner"
+	"rayxo/agent/internal/validate"
 )
 
 //go:embed templates/nodeapp.service.tmpl
@@ -40,6 +48,12 @@ const (
 	// nginxGroup owns the socket directory as group and, through the setgid
 	// bit, the socket itself, so Nginx (which runs as rayxo-nginx) can connect.
 	nginxGroup = "rayxo-nginx"
+	// nginxDir holds one directory per account; the web server writes
+	// <nginxDir>/<user>/suspended.inc while the account is suspended
+	// (webserver.Config.NginxDir).
+	nginxDir = "/etc/nginx/rayxo"
+	// mailGroup is the group Postfix's setgid postdrop and postqueue run as.
+	mailGroup = "postdrop"
 )
 
 // Config sets where the manager writes files and how it runs programs.
@@ -52,6 +66,14 @@ type Config struct {
 	// each app is reachable only by Nginx and its own account, never on a
 	// shared loopback TCP port other accounts could connect to.
 	SocketRoot string
+	// NginxDir is the web server's directory of account directories; an app
+	// does not start while <NginxDir>/<user>/suspended.inc exists.
+	NginxDir string
+	// MailGroup is a group the app also runs in, so it can still queue mail
+	// through sendmail: NoNewPrivileges makes the setgid postdrop run without
+	// its group, and it then cannot write the maildrop queue (sendmail, and
+	// with it e.g. nodemailer's sendmail transport, hangs). Empty adds none.
+	MailGroup string
 	// NodeBinary is the node executable the unit runs.
 	NodeBinary string
 	// Run runs a program; nil uses the real runner. Tests inject a fake.
@@ -66,9 +88,24 @@ func DefaultConfig() Config {
 		ConfDir:    "/etc/rayxo-nodeapp",
 		UnitDir:    "/etc/systemd/system",
 		SocketRoot: socketRoot,
+		NginxDir:   nginxDir,
+		// Postfix's group gives the app nothing more than every local user
+		// has through the setgid postdrop and postqueue, as Postfix lets
+		// anyone submit, list and flush mail. Only when it exists: a unit
+		// naming a missing group does not start.
+		MailGroup:  existingGroup(mailGroup),
 		NodeBinary: nodeBinary,
 		Run:        runner.Run,
 	}
+}
+
+// existingGroup returns name when the group exists, otherwise "".
+func existingGroup(name string) string {
+	if _, err := osuser.LookupGroup(name); err != nil {
+		return ""
+	}
+
+	return name
 }
 
 // Manager provisions and removes per-domain Node.js app services.
@@ -88,6 +125,10 @@ func New(cfg Config) *Manager {
 		cfg.SocketRoot = socketRoot
 	}
 
+	if cfg.NginxDir == "" {
+		cfg.NginxDir = nginxDir
+	}
+
 	return &Manager{cfg: cfg}
 }
 
@@ -95,19 +136,18 @@ func New(cfg Config) *Manager {
 // its entry file and environment. It listens on the per-account unix socket
 // the manager points its env and Nginx at, not a TCP port.
 type App struct {
-	User    string
-	UID     int
-	GID     int
-	Domain  string
+	User   string
+	UID    int
+	GID    int
+	Domain string
+	// WorkDir is the domain's document root (its own folder, or the one a
+	// subdomain is served from); the app runs there.
 	WorkDir string
 	// Entry is the script node runs, relative to WorkDir.
 	Entry string
 	// Env are the account's own variables; NODE_ENV and the socket variables
 	// are added by the manager and win over any the account sets.
 	Env map[string]string
-	// Port is the loopback port the panel allocated. It is no longer bound (the
-	// app listens on a unix socket); kept so the panel's payload stays stable.
-	Port int
 }
 
 // Provision creates or updates the domain's Node.js app service and starts
@@ -162,7 +202,9 @@ func (m *Manager) Provision(ctx context.Context, app App) error {
 		return err
 	}
 
-	// A changed entry, env or port only takes effect on restart.
+	// A changed entry, env or folder only takes effect on restart. While the
+	// account is suspended, neither this nor enable --now starts the app (the
+	// unit's condition fails, which systemctl does not report as an error).
 	if envChanged || unitChanged {
 		if err := m.systemctl(ctx, "restart", name); err != nil {
 			return err
@@ -210,6 +252,84 @@ func (m *Manager) Running(ctx context.Context, domain string) (bool, error) {
 	return false, fmt.Errorf("check whether the Node.js app of %s is running: %w", domain, err)
 }
 
+// StopAccount stops every Node.js app of user, for account.suspend, before
+// the account's leftover processes are killed. The units stay enabled, but
+// none starts again while the account's suspended.inc exists (the unit's
+// ConditionPathExists), so neither a reboot nor a re-provision brings an app
+// back. A stopped unit is not restarted by Restart=on-failure, which a kill
+// alone would trigger. An account without apps succeeds.
+func (m *Manager) StopAccount(ctx context.Context, user string) error {
+	units, err := m.accountUnits(user)
+	if err != nil || len(units) == 0 {
+		return err
+	}
+
+	// One call, so the apps stop side by side and a slow one does not hold up
+	// the others.
+	return m.systemctl(ctx, append([]string{"stop"}, units...)...)
+}
+
+// StartAccount starts every Node.js app of user again, for
+// account.unsuspend, once the account's suspended.inc is gone. An account
+// without apps succeeds.
+func (m *Manager) StartAccount(ctx context.Context, user string) error {
+	units, err := m.accountUnits(user)
+	if err != nil || len(units) == 0 {
+		return err
+	}
+
+	return m.systemctl(ctx, append([]string{"start"}, units...)...)
+}
+
+// accountUnits returns the units of user's apps: those rayxod wrote in
+// UnitDir (rayxo-nodeapp-<domain>.service) whose service runs as user, in
+// name order. Deprovision removes a unit file, so each one is a live app.
+func (m *Manager) accountUnits(user string) ([]string, error) {
+	if err := validate.Username(user); err != nil {
+		return nil, err
+	}
+
+	entries, err := os.ReadDir(m.cfg.UnitDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("list %s: %w", m.cfg.UnitDir, err)
+	}
+
+	var units []string
+
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.Type().IsRegular() || !strings.HasPrefix(name, unitPrefix) || !strings.HasSuffix(name, ".service") {
+			continue
+		}
+
+		unit, err := os.ReadFile(filepath.Join(m.cfg.UnitDir, name))
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", name, err)
+		}
+
+		if runsAs(unit, user) {
+			units = append(units, name)
+		}
+	}
+
+	return units, nil
+}
+
+// runsAs reports whether a unit rayxod wrote runs its service as user.
+func runsAs(unit []byte, user string) bool {
+	for line := range strings.Lines(string(unit)) {
+		if strings.TrimSpace(line) == "User="+user {
+			return true
+		}
+	}
+
+	return false
+}
+
 func (m *Manager) unitName(domain string) string { return unitPrefix + domain + ".service" }
 
 func (m *Manager) unitPath(domain string) string {
@@ -241,18 +361,20 @@ func (m *Manager) renderUnit(app App) ([]byte, error) {
 
 	var buf bytes.Buffer
 	data := struct {
-		User, Group, Domain, WorkDir, Entry, EnvFile, NodeBinary, SocketRoot, SocketDir, Socket string
+		User, Group, MailGroup, Domain, WorkDir, Entry, EnvFile, SuspendedFile, NodeBinary, SocketRoot, SocketDir, Socket string
 	}{
-		User:       app.User,
-		Group:      nginxGroup,
-		Domain:     app.Domain,
-		WorkDir:    app.WorkDir,
-		Entry:      app.Entry,
-		EnvFile:    m.envPath(app.Domain),
-		NodeBinary: m.cfg.NodeBinary,
-		SocketRoot: m.cfg.SocketRoot,
-		SocketDir:  m.socketDir(app.User),
-		Socket:     m.socketPath(app.User, app.Domain),
+		User:          app.User,
+		Group:         nginxGroup,
+		MailGroup:     m.cfg.MailGroup,
+		Domain:        app.Domain,
+		WorkDir:       app.WorkDir,
+		Entry:         app.Entry,
+		EnvFile:       m.envPath(app.Domain),
+		SuspendedFile: filepath.Join(m.cfg.NginxDir, app.User, "suspended.inc"),
+		NodeBinary:    m.cfg.NodeBinary,
+		SocketRoot:    m.cfg.SocketRoot,
+		SocketDir:     m.socketDir(app.User),
+		Socket:        m.socketPath(app.User, app.Domain),
 	}
 
 	if err := tmpl.Execute(&buf, data); err != nil {
