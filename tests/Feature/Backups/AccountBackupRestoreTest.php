@@ -260,6 +260,52 @@ class AccountBackupRestoreTest extends TestCase
         $this->assertSame(2, Task::query()->where('action', 'nodeapp.provision')->count());
     }
 
+    public function test_the_websites_of_a_deleted_account_made_again_get_their_files_without_a_default_page()
+    {
+        $backup = ServerBackup::factory()->create(['user_id' => null, 'owner_id' => $this->admin->id, 'username' => 'lama']);
+        $this->answers['backup.server_inspect'] = $this->meta($this->settings(Hash::make('Old-Password-123')));
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.backups.restore-account', $backup))
+            ->assertSessionHasNoErrors();
+
+        $created = Task::query()->sole();
+        $created->markSucceeded(['uid' => 1500, 'gid' => 1500]);
+        event(new AgentTaskFinished($created));
+
+        // A default page would stay beside the files the restore brings (and
+        // be shown instead of an index.htm), so the folders are left for it to
+        // fill. A pointer never gets one.
+        $websites = Task::query()->where('action', 'web.apply_domain')->orderBy('id')->get();
+        $this->assertSame(
+            ['lama.example' => true, 'shop.example' => true, 'taken.example' => true, 'blog.lama.example' => true, 'www-lama.example' => false],
+            $websites->mapWithKeys(fn (Task $task): array => [$task->payload['domain'] => $task->payload['no_default_page'] ?? false])->all(),
+        );
+
+        // The files are restored once the folders are there.
+        $this->assertGreaterThan($websites->last()->id, Task::query()->where('action', 'backup.server_restore')->sole()->id);
+    }
+
+    public function test_the_websites_of_an_account_made_again_from_a_backup_without_files_get_the_default_page()
+    {
+        $backup = ServerBackup::factory()->create(['user_id' => null, 'owner_id' => $this->admin->id, 'username' => 'lama', 'files' => false]);
+        $this->answers['backup.server_inspect'] = $this->meta($this->settings(Hash::make('Old-Password-123')), files: false);
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.backups.restore-account', $backup))
+            ->assertSessionHasNoErrors();
+
+        $created = Task::query()->sole();
+        $created->markSucceeded(['uid' => 1500, 'gid' => 1500]);
+        event(new AgentTaskFinished($created));
+
+        // Nothing fills their folders, so they get the page a new website gets.
+        $websites = Task::query()->where('action', 'web.apply_domain')->get();
+        $this->assertCount(5, $websites);
+        $this->assertFalse($websites->contains(fn (Task $task): bool => array_key_exists('no_default_page', $task->payload)));
+        $this->assertFalse(Task::query()->where('action', 'backup.server_restore')->sole()->payload['files']);
+    }
+
     public function test_a_backup_folder_that_is_not_a_website_folder_is_not_restored()
     {
         $backup = ServerBackup::factory()->create(['user_id' => null, 'owner_id' => $this->admin->id, 'username' => 'lama']);
@@ -353,10 +399,10 @@ class AccountBackupRestoreTest extends TestCase
      * @param  array<string, mixed>  $settings
      * @return array{manifest: string, settings: string}
      */
-    private function meta(array $settings): array
+    private function meta(array $settings, bool $files = true): array
     {
         return [
-            'manifest' => (string) json_encode(['format' => 1, 'username' => 'lama', 'created_at' => '2026-11-13T02:00:00+00:00', 'files' => true, 'email' => true, 'databases' => ['lama_shop']]),
+            'manifest' => (string) json_encode(['format' => 1, 'username' => 'lama', 'created_at' => '2026-11-13T02:00:00+00:00', 'files' => $files, 'email' => true, 'databases' => ['lama_shop']]),
             'settings' => (string) json_encode(['format' => 1, ...$settings]),
         ];
     }

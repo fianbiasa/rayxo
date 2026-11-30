@@ -273,6 +273,7 @@ func TestWebMethodsRejectInvalidParams(t *testing.T) {
 			{"username": "budi", "domain": "example.com", "php_version": "8.4", "ipv4": "192.0.2.10:8080"},
 			{"username": "budi", "domain": "example.com", "php_version": "8.4", "ipv6": "192.0.2.10"},
 			{"username": "budi", "domain": "example.com", "php_version": "8.4", "ipv6": "[2001:db8::10]"},
+			{"username": "budi", "domain": "example.com", "php_version": "8.4", "no_default_page": "yes"},
 		},
 		"web.remove_domain": {
 			{"username": "budi"},
@@ -350,6 +351,24 @@ func TestApplyDomainSetsUpTheWebsite(t *testing.T) {
 	again, err := env.call("web.apply_domain", applyParams("example.com", "8.4"))
 	if err != nil || string(again) != string(result) {
 		t.Fatalf("second apply: %s, %v", again, err)
+	}
+}
+
+func TestApplyDomainLeavesTheFolderEmptyWhenAskedTo(t *testing.T) {
+	env := newWebEnv(t)
+
+	params := map[string]any{"username": "budi", "domain": "example.com", "php_version": "8.4", "no_default_page": true}
+	if _, err := env.call("web.apply_domain", params); err != nil {
+		t.Fatalf("apply failed: %v", err)
+	}
+
+	// Without it, a new folder gets the default page.
+	if _, err := env.call("web.apply_domain", applyParams("example.org", "8.4")); err != nil {
+		t.Fatalf("apply failed: %v", err)
+	}
+
+	if len(env.sites) != 2 || len(env.sites[0].Index) != 0 || !strings.Contains(string(env.sites[1].Index), "<title>example.org</title>") {
+		t.Fatalf("folders prepared as %+v", env.sites)
 	}
 }
 

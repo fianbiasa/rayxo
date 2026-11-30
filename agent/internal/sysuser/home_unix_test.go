@@ -155,6 +155,26 @@ func TestPrepareSiteCreatesTheFoldersAndIndex(t *testing.T) {
 	assertFile(t, index, "<h1>ready</h1>\n", 0o644)
 }
 
+func TestPrepareSiteWithoutAnIndexLeavesTheNewFolderEmpty(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "budi")
+	mustMkdir(t, home, 0o710)
+
+	site := testSite(home)
+	site.Index = nil
+
+	if err := prepareSite(site); err != nil {
+		t.Fatalf("prepare failed: %v", err)
+	}
+
+	public := filepath.Join(home, "domains/example.com/public_html")
+	assertDir(t, public, 0o755)
+
+	entries, err := os.ReadDir(public)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("%s holds %v (%v), want nothing", public, entries, err)
+	}
+}
+
 func TestPrepareSiteKeepsExistingFiles(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "budi")
 	mustMkdir(t, home, 0o710)
