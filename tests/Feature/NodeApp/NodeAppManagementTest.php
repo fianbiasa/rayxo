@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\NodeApp;
 
+use App\Enums\DomainStatus;
 use App\Enums\NodeAppStatus;
 use App\Enums\TaskStatus;
 use App\Events\AgentTaskFinished;
@@ -9,6 +10,7 @@ use App\Models\Domain;
 use App\Models\NodeApp;
 use App\Models\Task;
 use App\Models\User;
+use App\Services\DomainService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -39,7 +41,6 @@ class NodeAppManagementTest extends TestCase
         $app->forceFill([
             'entry' => '.output/server/index.mjs',
             'env' => ['DATABASE_URL' => 'mysql://u:p@127.0.0.1/db'],
-            'port' => 40000,
             'enabled' => true,
             'status' => NodeAppStatus::Active,
         ])->save();
@@ -59,7 +60,7 @@ class NodeAppManagementTest extends TestCase
                 ->where('node_app.env', []));
     }
 
-    public function test_enabling_stores_the_app_allocates_a_port_and_queues_provision_and_reapply()
+    public function test_enabling_stores_the_app_and_queues_provision_and_reapply()
     {
         $this->actingAs($this->account)
             ->post(route('domains.node-app.store', $this->domain), [
@@ -72,16 +73,91 @@ class NodeAppManagementTest extends TestCase
         $this->assertTrue($app->enabled);
         $this->assertSame('.output/server/index.mjs', $app->entry);
         $this->assertSame(['APP_KEY' => 'secret'], $app->env);
-        $this->assertGreaterThanOrEqual(NodeApp::PORT_MIN, $app->port);
-        $this->assertLessThanOrEqual(NodeApp::PORT_MAX, $app->port);
         $this->assertSame(NodeAppStatus::Pending, $app->status);
 
+        // The app listens on a unix socket, so no port is sent; a domain served
+        // from its own folder sends no root (the agent's default).
         $provision = Task::query()->where('action', 'nodeapp.provision')->sole();
-        $this->assertSame('example.com', $provision->payload['domain']);
-        $this->assertSame($app->port, $provision->payload['port']);
-        $this->assertSame(['APP_KEY' => 'secret'], $provision->payload['env']);
+        $this->assertSame(['username' => 'budi', 'domain' => 'example.com', 'entry' => '.output/server/index.mjs', 'env' => ['APP_KEY' => 'secret']], $provision->payload);
 
+        $apply = Task::query()->where('action', 'web.apply_domain')->sole();
+        $this->assertTrue($apply->payload['node_app']);
+        $this->assertArrayNotHasKey('node_port', $apply->payload);
+    }
+
+    public function test_a_subdomain_served_from_another_folder_runs_its_app_there()
+    {
+        $blog = Domain::factory()->subdomainOf($this->domain)->create(['document_root' => 'domains/example.com/blog']);
+
+        $this->actingAs($this->account)
+            ->post(route('domains.node-app.store', $blog), [
+                'entry' => 'server.mjs',
+                'env' => [],
+            ])
+            ->assertRedirect();
+
+        $provision = Task::query()->where('action', 'nodeapp.provision')->sole();
+        $this->assertSame(['username' => 'budi', 'domain' => 'blog.example.com', 'entry' => 'server.mjs', 'root' => 'domains/example.com/blog'], $provision->payload);
+    }
+
+    public function test_moving_a_subdomain_to_another_folder_runs_its_app_from_there()
+    {
+        $blog = Domain::factory()->subdomainOf($this->domain)->create();
+        $app = new NodeApp;
+        $app->domain()->associate($blog);
+        $app->forceFill(['entry' => 'server.mjs', 'enabled' => true, 'status' => NodeAppStatus::Active])->save();
+
+        $this->actingAs($this->account)
+            ->put(route('domains.document-root.update', $blog), ['document_root' => 'domains/example.com/blog'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(NodeAppStatus::Pending, $app->fresh()->status);
+        $provision = Task::query()->where('action', 'nodeapp.provision')->sole();
+        $this->assertSame(['username' => 'budi', 'domain' => 'blog.example.com', 'entry' => 'server.mjs', 'root' => 'domains/example.com/blog'], $provision->payload);
         $this->assertDatabaseHas('tasks', ['action' => 'web.apply_domain', 'user_id' => $this->account->id]);
+
+        // Back to its own folder (once the move is applied): the app runs from
+        // there again.
+        Task::query()->delete();
+        $blog->refresh()->forceFill(['status' => DomainStatus::Active])->save();
+
+        $this->actingAs($this->account)
+            ->put(route('domains.document-root.update', $blog), ['document_root' => ''])
+            ->assertSessionHasNoErrors();
+
+        $this->assertArrayNotHasKey('root', Task::query()->where('action', 'nodeapp.provision')->sole()->payload);
+    }
+
+    public function test_moving_a_subdomain_without_an_app_queues_no_app()
+    {
+        $blog = Domain::factory()->subdomainOf($this->domain)->create();
+
+        $this->actingAs($this->account)
+            ->put(route('domains.document-root.update', $blog), ['document_root' => 'domains/example.com/blog'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseMissing('tasks', ['action' => 'nodeapp.provision']);
+    }
+
+    public function test_the_page_shows_no_port_and_an_app_waiting_for_its_restore()
+    {
+        $app = $this->enableApp();
+
+        $this->actingAs($this->account)
+            ->get(route('domains.web.show', $this->domain))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('node_app.enabled', true)
+                ->where('node_app.status', 'active')
+                ->missing('node_app.port'));
+
+        $app->forceFill(['enabled' => false, 'status' => NodeAppStatus::Restoring])->save();
+
+        $this->actingAs($this->account)
+            ->get(route('domains.web.show', $this->domain))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('node_app.enabled', false)
+                ->where('node_app.status', 'restoring')
+                ->where('node_app.entry', '.output/server/index.mjs'));
     }
 
     public function test_enabling_with_no_environment_omits_env_from_the_provision_payload()
@@ -103,19 +179,22 @@ class NodeAppManagementTest extends TestCase
         $this->assertArrayNotHasKey('env', $provision->payload);
     }
 
-    public function test_enabling_gives_each_app_a_distinct_port()
+    public function test_an_alias_of_a_domain_running_an_app_is_proxied_to_it()
     {
+        $alias = Domain::factory()->pointerOf($this->domain)->create(['name' => 'example.net']);
         $this->enableApp();
-        $other = Domain::factory()->for($this->account, 'account')->create(['name' => 'second.com']);
 
         $this->actingAs($this->account)
-            ->post(route('domains.node-app.store', $other), [
-                'entry' => 'index.mjs',
-                'env' => [],
-            ])
+            ->post(route('domains.node-app.restart', $this->domain))
             ->assertRedirect();
 
-        $this->assertNotSame(40000, $other->nodeApp()->sole()->port);
+        app(DomainService::class)->reapplyWebsite($this->domain, $this->account);
+
+        $apply = Task::query()->where('action', 'web.apply_domain')->get()->first(fn (Task $task): bool => $task->payload['domain'] === 'example.net');
+        $this->assertTrue($apply->payload['node_app']);
+        $this->assertSame('example.com', $apply->payload['parent']);
+        $this->assertArrayNotHasKey('node_port', $apply->payload);
+        $this->assertSame($alias->id, Domain::query()->where('name', 'example.net')->value('id'));
     }
 
     public function test_enabling_rejects_an_entry_outside_the_app_folder()

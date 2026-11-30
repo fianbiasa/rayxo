@@ -23,6 +23,25 @@ class NodeAppRequest extends WebsiteSettingsRequest
      */
     public function rules(): array
     {
+        return self::appRules();
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return self::appMessages();
+    }
+
+    /**
+     * The rules of an app's entry and environment (name/value pairs), also
+     * for the apps a backup brings back.
+     *
+     * @return array<string, array<mixed>>
+     */
+    public static function appRules(): array
+    {
         return [
             // A path relative to the document root: no leading slash and no
             // ".." segment, so it cannot point outside the app; and a single
@@ -40,7 +59,7 @@ class NodeAppRequest extends WebsiteSettingsRequest
     /**
      * @return array<string, string>
      */
-    public function messages(): array
+    public static function appMessages(): array
     {
         return [
             'entry.regex' => __('The entry is a path inside the app folder, like .output/server/index.mjs.'),

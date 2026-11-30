@@ -12,20 +12,22 @@ use Illuminate\Support\Carbon;
 /**
  * A Node.js application a domain runs instead of PHP: the agent runs the
  * account's own built app as a systemd service (as the account's user, in its
- * slice) on a localhost port, and Nginx reverse-proxies the domain to it. The
- * account builds the app over SSH; the panel only runs the built output.
+ * slice) from the domain's document root, listening on a per-account unix
+ * socket, and Nginx reverse-proxies the domain to it. The account builds the
+ * app over SSH; the panel only runs the built output.
  *
  * The environment is stored encrypted (it holds the app's secrets) and sent to
  * the agent inside the (encrypted) task payload.
  *
- * `domain_id`, `port`, `enabled` and `status` are deliberately not mass
- * assignable.
+ * An app a restore brought back is off and Restoring until the restore has put
+ * its files back; then it is turned on ({@see NodeAppService::startRestored()}).
+ *
+ * `domain_id`, `enabled` and `status` are deliberately not mass assignable.
  *
  * @property int $id
  * @property int $domain_id
  * @property string $entry
  * @property array<string, string>|null $env
- * @property int $port
  * @property bool $enabled
  * @property NodeAppStatus $status
  * @property Carbon|null $created_at
@@ -37,31 +39,37 @@ use Illuminate\Support\Carbon;
 class NodeApp extends Model
 {
     /**
-     * The first and last localhost port handed to a Node.js app. The agent
-     * keeps the panel's own port out of this range (panelport.Reserved).
-     */
-    public const int PORT_MIN = 40000;
-
-    public const int PORT_MAX = 49999;
-
-    /**
-     * Pick a port no other Node.js app holds. Call this inside a transaction
-     * that locked the table (see NodeAppService), so two accounts enabled at
-     * once never get the same port.
+     * The params of nodeapp.provision and nodeapp.check: the account, the
+     * domain, the folder it is served from (only when a subdomain has a folder
+     * of its own; the agent's default is domains/<name>/public_html), the
+     * entry script and the environment.
      *
-     * @param  list<int>  $taken  Ports already in use.
+     * The env is left out when the app has none: the task payload is stored
+     * and reloaded as an associative array, so an empty map would reach the
+     * agent as a JSON array ([]) and fail its map[string]string decode; a
+     * missing env is the agent's empty map.
+     *
+     * @return array<string, mixed>
      */
-    public static function firstFreePort(array $taken): int
+    public function toAgentParams(): array
     {
-        $used = array_flip($taken);
+        $domain = $this->domain;
 
-        for ($port = self::PORT_MIN; $port <= self::PORT_MAX; $port++) {
-            if (! isset($used[$port])) {
-                return $port;
-            }
+        $params = [
+            'username' => $domain->account->username,
+            'domain' => $domain->name,
+            'entry' => $this->entry,
+        ];
+
+        if ($domain->document_root !== null) {
+            $params['root'] = $domain->document_root;
         }
 
-        throw new \RuntimeException('No free Node.js app port is left.');
+        if (! empty($this->env)) {
+            $params['env'] = (object) $this->env;
+        }
+
+        return $params;
     }
 
     /**
@@ -73,7 +81,6 @@ class NodeApp extends Model
     {
         return [
             'env' => 'encrypted:array',
-            'port' => 'integer',
             'enabled' => 'boolean',
             'status' => NodeAppStatus::class,
         ];
