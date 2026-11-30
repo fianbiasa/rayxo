@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -11,6 +12,17 @@ import (
 	"rayxo/agent/internal/rpc"
 	"rayxo/agent/internal/validate"
 )
+
+// RefreshRedis brings the installed per-account Redis unit up to this agent's
+// and stops the Redis of every suspended account, for rayxod as it starts, so
+// an update reaches servers that ran Redis with an older release (see
+// redis.Manager.RefreshUnit and StopSuspended). Both run even when the other
+// fails.
+func RefreshRedis(ctx context.Context) error {
+	caches := redis.New(redis.DefaultConfig())
+
+	return errors.Join(caches.RefreshUnit(ctx), caches.StopSuspended(ctx))
+}
 
 // redisServer is what the redis.* actions need. *redis.Manager implements it.
 type redisServer interface {
