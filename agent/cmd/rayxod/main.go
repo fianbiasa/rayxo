@@ -129,6 +129,13 @@ func run(logger *slog.Logger, cfg config) error {
 		logger.Error("could not refresh the ClamAV units", "error", err)
 	}
 
+	// Likewise the per-account Redis unit, which is otherwise only written when
+	// an account's Redis is provisioned; older releases also left a suspended
+	// account's Redis running.
+	if err := actions.RefreshRedis(context.Background()); err != nil {
+		logger.Error("could not refresh the Redis unit", "error", err)
+	}
+
 	manager := services.New(services.DefaultConfig())
 	changer := reconfigure.New(reconfigure.DefaultConfig())
 	ports := panelport.New(panelport.DefaultConfig())

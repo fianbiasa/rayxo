@@ -91,6 +91,15 @@ type accountNodeApps interface {
 	StartAccount(ctx context.Context, user string) error
 }
 
+// accountRedis is what the account actions need from the account's own Redis:
+// stopping it when the account is suspended, before its processes are killed,
+// and starting it again when it is unsuspended. Both succeed for an account
+// without Redis. *redis.Manager implements it.
+type accountRedis interface {
+	Stop(ctx context.Context, user string) error
+	Start(ctx context.Context, user string) error
+}
+
 // accountDatabases is what the account actions need from MariaDB.
 // *database.Manager implements it.
 type accountDatabases interface {
@@ -146,6 +155,7 @@ type accountActions struct {
 	system    accountSystem
 	web       accountWeb
 	nodeapps  accountNodeApps
+	redis     accountRedis
 	quotas    accountQuota
 	databases accountDatabases
 	postgres  accountDatabases
@@ -156,8 +166,8 @@ type accountActions struct {
 // accountMethods returns the account.* and quota.* methods by name. Calls
 // for the same username run one at a time; quota.report only reads and
 // locks nothing.
-func accountMethods(system accountSystem, web accountWeb, nodeapps accountNodeApps, quotas accountQuota, databases, postgres accountDatabases, jails accountJails, limits accountLimits) map[string]rpc.Method {
-	accounts := accountActions{system: system, web: web, nodeapps: nodeapps, quotas: quotas, databases: databases, postgres: postgres, jails: jails, limits: limits}
+func accountMethods(system accountSystem, web accountWeb, nodeapps accountNodeApps, redis accountRedis, quotas accountQuota, databases, postgres accountDatabases, jails accountJails, limits accountLimits) map[string]rpc.Method {
+	accounts := accountActions{system: system, web: web, nodeapps: nodeapps, redis: redis, quotas: quotas, databases: databases, postgres: postgres, jails: jails, limits: limits}
 
 	return map[string]rpc.Method{
 		"account.create":       {Handler: accounts.create, LockKey: accountLockKey},
@@ -267,8 +277,9 @@ func (a accountActions) addUser(ctx context.Context, name string) (sysuser.User,
 // suspend locks the account's password, takes away its login shell, ends
 // its SSH sessions and removes its jail (the panel enables SSH again when it
 // unsuspends the account), shows a "temporarily unavailable" page on all
-// its websites, stops its PHP and its Node.js apps, and kills whatever it
-// still has running so a suspended account stops using the server.
+// its websites, stops its PHP, its Node.js apps and its Redis, and kills
+// whatever it still has running so a suspended account stops using the
+// server.
 func (a accountActions) suspend(ctx context.Context, raw json.RawMessage) (any, error) {
 	user, err := a.existingAccount(ctx, raw)
 	if err != nil {
@@ -291,16 +302,21 @@ func (a accountActions) suspend(ctx context.Context, raw json.RawMessage) (any, 
 		return nil, webError(err, "account "+user.Name)
 	}
 
-	// Stop the Node.js apps through systemd before the kill below: a killed
-	// app would only be restarted (Restart=on-failure). Now that the account's
-	// suspended.inc exists, they do not start again until it is unsuspended.
+	// Stop the Node.js apps and then the Redis they may use through systemd
+	// before the kill below: a killed app or Redis would only be restarted
+	// (Restart=on-failure). Now that the account's suspended.inc exists, they
+	// do not start again until it is unsuspended.
 	if err := a.nodeapps.StopAccount(ctx, user.Name); err != nil {
 		return nil, nodeappError(err, "stop the Node.js apps of "+user.Name)
 	}
 
-	// The pools and apps are stopped now, so nothing respawns: kill what is
-	// left, such as a CGI script, a leftover shell, a cron job or a daemon the
-	// account started, so it cannot keep running while suspended.
+	if err := a.redis.Stop(ctx, user.Name); err != nil {
+		return nil, redisError(err, "stop Redis for "+user.Name)
+	}
+
+	// The pools, apps and Redis are stopped now, so nothing respawns: kill
+	// what is left, such as a CGI script, a leftover shell, a cron job or a
+	// daemon the account started, so it cannot keep running while suspended.
 	if err := a.system.KillProcesses(ctx, user.UID); err != nil {
 		return nil, systemError(err)
 	}
@@ -317,7 +333,7 @@ func (a accountActions) suspend(ctx context.Context, raw json.RawMessage) (any, 
 }
 
 // unsuspend unlocks the account's password, serves its websites again and
-// starts its PHP and its Node.js apps.
+// starts its PHP, its Redis and its Node.js apps.
 func (a accountActions) unsuspend(ctx context.Context, raw json.RawMessage) (any, error) {
 	user, err := a.existingAccount(ctx, raw)
 	if err != nil {
@@ -340,10 +356,14 @@ func (a accountActions) unsuspend(ctx context.Context, raw json.RawMessage) (any
 		return nil, postgresError(err, "unlock the PostgreSQL roles of "+user.Name)
 	}
 
-	// The Node.js apps last: they may start only now that suspended.inc is
-	// gone, an app that connects to its database as it starts finds it
-	// unlocked, and an app that does not start leaves the rest of the
-	// account unsuspended.
+	// Redis and then the Node.js apps last: they may start only now that
+	// suspended.inc is gone, an app that connects to its database or its Redis
+	// as it starts finds them ready, and one that does not start leaves the
+	// rest of the account unsuspended.
+	if err := a.redis.Start(ctx, user.Name); err != nil {
+		return nil, redisError(err, "start Redis for "+user.Name)
+	}
+
 	if err := a.nodeapps.StartAccount(ctx, user.Name); err != nil {
 		return nil, nodeappError(err, "start the Node.js apps of "+user.Name)
 	}

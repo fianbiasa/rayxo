@@ -68,8 +68,9 @@ func Register(registry *rpc.Registry, config Config) {
 	jails := jail.New(jail.DefaultConfig())
 	limits := cgroup.New(cgroup.Config{UnitDir: "/etc/systemd/system", Root: "/sys/fs/cgroup", Run: runner.Run})
 	nodeapps := nodeapp.New(nodeapp.DefaultConfig())
+	caches := redis.New(redis.DefaultConfig())
 
-	for name, method := range accountMethods(sysuser.System{}, web, nodeapps, quotas, databases, postgresdbs, jails, limits) {
+	for name, method := range accountMethods(sysuser.System{}, web, nodeapps, caches, quotas, databases, postgresdbs, jails, limits) {
 		registry.Register(name, method)
 	}
 
@@ -138,7 +139,7 @@ func Register(registry *rpc.Registry, config Config) {
 		registry.Register(name, method)
 	}
 
-	for name, method := range redisMethods(sysuser.System{}, redis.New(redis.DefaultConfig())) {
+	for name, method := range redisMethods(sysuser.System{}, caches) {
 		registry.Register(name, method)
 	}
 
