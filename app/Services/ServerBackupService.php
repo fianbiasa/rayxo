@@ -603,7 +603,9 @@ class ServerBackupService
     /**
      * Queue the restore of the parts asked for into the account, as a task
      * on the backups queue. Databases, database users and mailboxes the
-     * backup holds that the account no longer has come back first.
+     * backup holds that the account no longer has come back first. A
+     * website the files bring their own index to loses its default page
+     * (see BackupService::defaultPages()).
      *
      * @param  list<string>  $databases
      *
@@ -626,6 +628,7 @@ class ServerBackupService
                 'files' => $files,
                 'email' => $email,
                 'databases' => $databases,
+                ...$this->backups->defaultPages($account, $files),
             ], $account, $actor);
 
             $this->audit->record('backup.server_restored', $account, ['name' => $backup->name, 'files' => $files, 'email' => $email, 'databases' => $databases], $actor);

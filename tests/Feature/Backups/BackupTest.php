@@ -128,7 +128,10 @@ class BackupTest extends TestCase
         $this->assertSame('db.create_database', $actions[0]);
         $this->assertContains('db.apply_user', $actions);
         $this->assertSame('backup.restore', end($actions));
-        $this->assertSame(['username' => 'budi', 'name' => 'b.tar.gz', 'files' => true, 'email' => true, 'databases' => ['budi_old', 'budi_shop']], Task::query()->latest('id')->first()->payload);
+        $this->assertSame([
+            'username' => 'budi', 'name' => 'b.tar.gz', 'files' => true, 'email' => true, 'databases' => ['budi_old', 'budi_shop'],
+            'default_pages' => [['domain' => 'tokobudi.com', 'folder' => 'domains/tokobudi.com/public_html']],
+        ], Task::query()->latest('id')->first()->payload);
 
         $this->assertSame($oldHash, DatabaseUser::query()->where('name', 'budi_olduser')->sole()->password_hash);
         $this->assertSame(['budi_old', 'budi_shop'], DatabaseUser::query()->where('name', 'budi_olduser')->sole()->databases()->orderBy('name')->pluck('name')->all());
@@ -200,6 +203,35 @@ class BackupTest extends TestCase
             Task::query()->where('action', 'nodeapp.provision')->sole()->payload,
         );
         $this->assertTrue(Task::query()->where('action', 'web.apply_domain')->sole()->payload['node_app']);
+    }
+
+    public function test_a_restore_of_the_files_names_the_websites_whose_default_page_may_go()
+    {
+        Domain::factory()->subdomainOf($this->domain)->create(['document_root' => 'domains/tokobudi.com/blog']);
+        Domain::factory()->pointerOf($this->domain)->create(['name' => 'toko-budi.com']);
+        Domain::factory()->for($this->account, 'account')->deleting()->create(['name' => 'gone.com']);
+        Database::factory()->for($this->account, 'account')->create(['name' => 'budi_shop']);
+        $this->agentAnswers('backup.inspect', ['username' => 'budi', 'name' => 'b.tar.gz'], $this->meta(['budi_shop'], []));
+
+        $this->actingAs($this->account)
+            ->post(route('backups.restore', 'b.tar.gz'), ['files' => true, 'email' => false, 'databases' => []])
+            ->assertSessionHasNoErrors();
+
+        // The agent deletes a website's default page where the files bring
+        // its own index.php or index.htm; a pointer has no folder of its own.
+        $this->assertSame([
+            ['domain' => 'tokobudi.com', 'folder' => 'domains/tokobudi.com/public_html'],
+            ['domain' => 'blog.tokobudi.com', 'folder' => 'domains/tokobudi.com/blog'],
+        ], Task::query()->where('action', 'backup.restore')->sole()->payload['default_pages']);
+
+        // Without the files, no website comes back.
+        Task::query()->delete();
+
+        $this->actingAs($this->account)
+            ->post(route('backups.restore', 'b.tar.gz'), ['files' => false, 'email' => false, 'databases' => ['budi_shop']])
+            ->assertSessionHasNoErrors();
+
+        $this->assertArrayNotHasKey('default_pages', Task::query()->where('action', 'backup.restore')->sole()->payload);
     }
 
     public function test_restoring_without_files_brings_back_no_node_app()

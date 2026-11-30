@@ -51,7 +51,7 @@ func TestABackupIsPackedReadAndRestoredByFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result, err := h.BackupExtract("backups/budi.tar.gz", "", nil, []string{BackupFolder, "imap", "backups"})
+	result, err := h.BackupExtract("backups/budi.tar.gz", "", nil, []string{BackupFolder, "imap", "backups"}, nil)
 	if err != nil || result.Files != 1 || result.Links != 1 {
 		t.Fatalf("extract = %+v, %v", result, err)
 	}
@@ -73,7 +73,7 @@ func TestABackupIsPackedReadAndRestoredByFolder(t *testing.T) {
 	}
 
 	// The dumps go to a folder of their own.
-	if _, err := h.BackupExtract("backups/budi.tar.gz", ".rayxo-restore", []string{BackupFolder}, nil); err != nil {
+	if _, err := h.BackupExtract("backups/budi.tar.gz", ".rayxo-restore", []string{BackupFolder}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -209,7 +209,7 @@ func TestTheAgentsBackupHoldsTheMetaFirstThenTheStreamedHome(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result, err := h.BackupUnpack(&restore, "")
+	result, err := h.BackupUnpack(&restore, "", nil)
 	if err != nil || result.Files != 1 || result.Links != 1 {
 		t.Fatalf("unpack = %+v, %v", result, err)
 	}

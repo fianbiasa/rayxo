@@ -657,6 +657,14 @@ func (m *Manager) deleteOtherCertificate(ctx context.Context, site Site) error {
 	return m.deleteCustomCertificate(site.Domain)
 }
 
+// DefaultPage is the index.html a new folder of the website domain gets.
+// A restore removes it again where the website's own files come back
+// without one, by comparing it byte for byte: what it renders must never
+// change, or the pages earlier versions wrote would no longer be known.
+func DefaultPage(domain string) ([]byte, error) {
+	return render("index.html.tmpl", siteData{Domain: domain})
+}
+
 // prepareFolders creates the folder a domain or an alias serves. A new
 // folder of a domain gets a default index.html, unless the site asks for
 // none; that of an alias's parent stays empty until the parent itself is
@@ -671,7 +679,7 @@ func (m *Manager) prepareFolders(ctx context.Context, site Site) error {
 	}
 
 	if site.Kind != KindAlias && !site.NoDefaultPage {
-		page, err := render("index.html.tmpl", m.siteData(site))
+		page, err := DefaultPage(site.Domain)
 		if err != nil {
 			return err
 		}

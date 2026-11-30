@@ -23,7 +23,8 @@ use Illuminate\Support\Facades\DB;
  * empty: the Linux users, the MariaDB databases with their users and
  * passwords, then the configuration of every website, quota, crontab, FTP
  * folder, DNS zone and mail domain (as "rayxo rebuild" does). The data of
- * the accounts comes back afterwards from their own backups.
+ * the accounts comes back afterwards from their own backups, so the
+ * websites of an account with a backup of its files get no default page.
  */
 class ServerRestoreService
 {
@@ -76,7 +77,7 @@ class ServerRestoreService
 
         $databases = $this->databases->reapplyAll();
         $this->postgres->reapplyAll();
-        $rebuilt = $this->rebuild->queueAll();
+        $rebuilt = $this->rebuild->queueAll(withoutDefaultPages: $this->filledFromBackups());
         $this->ssh->reapply(User::query(), null);
 
         foreach ($accounts->where('status', AccountStatus::Suspended) as $account) {
@@ -84,6 +85,27 @@ class ServerRestoreService
         }
 
         return ['accounts' => $accounts->count(), 'databases' => $databases, ...$rebuilt];
+    }
+
+    /**
+     * The accounts whose files come back from a backup of them: one that
+     * finished and holds files, whether its file is copied here or taken
+     * back from the remote destination. Their websites are set up without
+     * a default page, which would stay beside the files; an account without
+     * such a backup gets it, as a new website does.
+     *
+     * @return list<int>
+     */
+    private function filledFromBackups(): array
+    {
+        return array_values(ServerBackup::query()
+            ->whereNotNull('user_id')
+            ->where('status', ServerBackupStatus::Completed)
+            ->where('files', true)
+            ->distinct()
+            ->pluck('user_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->all());
     }
 
     /**

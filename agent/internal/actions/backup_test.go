@@ -12,6 +12,7 @@ import (
 
 	"rayxo/agent/internal/files"
 	"rayxo/agent/internal/rpc"
+	"rayxo/agent/internal/webserver"
 )
 
 // backupHelper fakes the files helper: it keeps what was uploaded, lists a
@@ -187,6 +188,67 @@ func TestARestoreOfOnlyTheMailTakesOnlyItsFolder(t *testing.T) {
 	}
 
 	if !slices.Equal(helper.ops, []string{`backup_extract {"archive":"backups/b.tar.gz","destination":"","include":["imap"],"exclude":[".rayxo-backup","backups",".rayxo-restore"]}`}) {
+		t.Errorf("ops = %q", helper.ops)
+	}
+}
+
+func TestARestoreOfTheFilesTellsTheHelperTheDefaultPagesOfTheWebsites(t *testing.T) {
+	sites := []map[string]string{
+		{"domain": "budi.test", "folder": "domains/budi.test/public_html"},
+		{"domain": "shop.budi.test", "folder": "domains/shop.budi.test/app/public"},
+	}
+
+	// extracted returns the params of the helper's extraction.
+	extracted := func(params map[string]any) files.BackupExtractParams {
+		t.Helper()
+
+		methods, helper, _ := backupEnv()
+		if _, err := callBackup(methods, "backup.restore", params); err != nil {
+			t.Fatal(err)
+		}
+
+		var extract files.BackupExtractParams
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(helper.ops[0], files.OpBackupExtract+" ")), &extract); err != nil {
+			t.Fatal(err)
+		}
+
+		return extract
+	}
+
+	extract := extracted(map[string]any{"username": "budi", "name": "b.tar.gz", "files": true, "default_pages": sites})
+
+	page, err := webserver.DefaultPage("shop.budi.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(extract.DefaultPages) != 2 || extract.DefaultPages[1] != (files.DefaultPage{Folder: "domains/shop.budi.test/app/public", Page: string(page)}) {
+		t.Errorf("default pages = %+v", extract.DefaultPages)
+	}
+
+	// The mail alone brings no website back.
+	if extract := extracted(map[string]any{"username": "budi", "name": "b.tar.gz", "email": true, "default_pages": sites}); extract.DefaultPages != nil {
+		t.Errorf("default pages = %+v", extract.DefaultPages)
+	}
+}
+
+func TestTheWebsitesOfARestoreAreChecked(t *testing.T) {
+	methods, helper, _ := backupEnv()
+
+	for _, site := range []map[string]string{
+		{"domain": "budi.test", "folder": "public_html"},
+		{"domain": "budi.test", "folder": "domains/../.ssh"},
+		{"domain": "budi.test", "folder": "/home/budi/domains/budi.test/public_html"},
+		{"domain": "budi.test", "folder": ""},
+		{"domain": "not a domain", "folder": "domains/budi.test/public_html"},
+	} {
+		// backup.server_restore takes the same params.
+		if _, err := callBackup(methods, "backup.restore", map[string]any{"username": "budi", "name": "b.tar.gz", "files": true, "default_pages": []map[string]string{site}}); err == nil {
+			t.Errorf("accepted %v", site)
+		}
+	}
+
+	if len(helper.ops) != 0 {
 		t.Errorf("ops = %q", helper.ops)
 	}
 }
