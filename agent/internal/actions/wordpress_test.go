@@ -86,7 +86,7 @@ func installParams() map[string]any {
 	params["version"] = ""
 	params["db_name"] = "budi_wp1"
 	params["db_user"] = "budi_wp1"
-	params["db_password"] = "Ab3dEf6hIj9kLm2nOp5r"
+	params["db_password"] = "testdbpasswordxxxxxx"
 	params["table_prefix"] = "wp_x7k2_"
 
 	return params
