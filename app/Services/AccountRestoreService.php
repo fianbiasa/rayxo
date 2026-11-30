@@ -24,7 +24,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * Deleted hosting accounts made again from a backup the server keeps, with
  * the username they had. The account and its websites are created first,
- * from the panel's settings in the backup. Once the account exists on the
+ * from the panel's settings in the backup; the websites get no default
+ * page when their files come from the backup. Once the account exists on the
  * server, its databases with their users, its mailboxes, forwarders and
  * cron jobs come back, and then its files, mail and the data of its
  * databases, in a task that waits for everything before it. Its Node.js
@@ -251,6 +252,16 @@ class AccountRestoreService
         }
 
         return $notes;
+    }
+
+    /**
+     * Whether the account is being made again from a backup that holds its
+     * files: its websites then get theirs from there, and are set up
+     * without a default page, which would stay beside them.
+     */
+    public function bringsBackFiles(User $account): bool
+    {
+        return $this->waiting($account)?->backup?->files === true;
     }
 
     /**

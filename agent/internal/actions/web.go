@@ -93,6 +93,10 @@ type applyDomainParams struct {
 	// ModSecurity overrides the global WAF mode for this website: "off",
 	// "detection" or "on"; empty inherits the server-wide default.
 	ModSecurity string `json:"modsecurity"`
+	// NoDefaultPage leaves a folder made for the website empty, without the
+	// default index.html: the websites of an account made again from a
+	// backup get their files from it, and the page would stay beside them.
+	NoDefaultPage bool `json:"no_default_page"`
 }
 
 // protectedDirectoryParams are one protected directory of
@@ -211,6 +215,7 @@ func (p applyDomainParams) site(user sysuser.User) webserver.Site {
 		IPv6Address:          p.IPv6,
 		NodeApp:              p.NodeApp,
 		ModSecurity:          webserver.ModSecurityMode(p.ModSecurity),
+		NoDefaultPage:        p.NoDefaultPage,
 	}
 }
 

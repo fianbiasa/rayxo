@@ -517,6 +517,38 @@ func TestWebsiteServedFromItsOwnFolder(t *testing.T) {
 	assertContains(t, "alias vhost", env.read(env.apacheVhost("budi", "blog.example.net")), "DocumentRoot /home/budi/domains/example.com/public_html/blog\n")
 }
 
+func TestWebsiteWithoutDefaultPageGetsAnEmptyFolder(t *testing.T) {
+	env := newEnv(t)
+
+	site := budiSite
+	site.NoDefaultPage = true
+	env.mustApply(site)
+
+	// Also one served from a folder of its own, as an imported app is.
+	shop := site
+	shop.Domain = "shop.example.com"
+	shop.Root = "domains/shop.example.com/app/public"
+	env.mustApply(shop)
+
+	if len(env.sites) != 2 {
+		t.Fatalf("PrepareSite called %d times", len(env.sites))
+	}
+
+	for _, prepared := range env.sites {
+		if len(prepared.Index) != 0 {
+			t.Errorf("the folders %+v got a default page:\n%s", prepared.Dirs, prepared.Index)
+		}
+	}
+
+	if dirs := env.sites[1].Dirs; dirs[len(dirs)-1].Name != "public" {
+		t.Fatalf("folders = %+v, want .../app/public", dirs)
+	}
+
+	// Only the page is left out: the websites are served as usual.
+	assertContains(t, "Apache vhost", env.read(env.apacheVhost("budi", "example.com")), "DocumentRoot /home/budi/domains/example.com/public_html\n")
+	assertContains(t, "Apache vhost", env.read(env.apacheVhost("budi", "shop.example.com")), "DocumentRoot /home/budi/domains/shop.example.com/app/public\n")
+}
+
 func TestDocumentRootStaysInsideDomains(t *testing.T) {
 	env := newEnv(t)
 
