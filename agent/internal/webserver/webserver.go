@@ -357,6 +357,11 @@ type Site struct {
 	// ModSecurity overrides the global ModSecurity (WAF) engine state for the
 	// site; empty inherits the server-wide default.
 	ModSecurity ModSecurityMode
+	// NoDefaultPage leaves the folder made for the site empty: no default
+	// index.html. A site of an account made again from a backup gets its
+	// files from there, and the page would stay beside them. An alias and
+	// a forward never get one anyway.
+	NoDefaultPage bool
 }
 
 // ModSecurityMode overrides the global ModSecurity (WAF) engine state for one
@@ -653,8 +658,9 @@ func (m *Manager) deleteOtherCertificate(ctx context.Context, site Site) error {
 }
 
 // prepareFolders creates the folder a domain or an alias serves. A new
-// folder of a domain gets a default index.html; that of an alias's parent
-// stays empty until the parent itself is applied.
+// folder of a domain gets a default index.html, unless the site asks for
+// none; that of an alias's parent stays empty until the parent itself is
+// applied.
 func (m *Manager) prepareFolders(ctx context.Context, site Site) error {
 	folder := site.Domain
 
@@ -664,7 +670,7 @@ func (m *Manager) prepareFolders(ctx context.Context, site Site) error {
 		folder = site.Parent
 	}
 
-	if site.Kind != KindAlias {
+	if site.Kind != KindAlias && !site.NoDefaultPage {
 		page, err := render("index.html.tmpl", m.siteData(site))
 		if err != nil {
 			return err
