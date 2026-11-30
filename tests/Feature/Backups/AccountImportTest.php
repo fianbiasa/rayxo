@@ -112,7 +112,8 @@ class AccountImportTest extends TestCase
     public function test_an_import_shows_how_the_restore_of_its_account_went()
     {
         $done = AccountRestore::factory()->create(['status' => AccountRestore::STATUS_RESTORING, 'skipped' => ['shop.cptest1.example: Its domain did not come back.']]);
-        Task::create(['user_id' => $done->user_id, 'action' => 'backup.server_restore', 'payload' => [], 'status' => TaskStatus::Success]);
+        Task::create(['user_id' => $done->user_id, 'action' => 'backup.server_restore', 'payload' => [], 'status' => TaskStatus::Success])
+            ->forceFill(['output' => ['files' => ['files' => 10, 'skipped' => 2, 'refused' => 1], 'databases' => []]])->save();
         AccountImport::factory()->create(['status' => AccountImport::STATUS_RESTORING, 'server_backup_id' => $done->server_backup_id, 'user_id' => $done->user_id, 'notes' => ['DNS zones are made new here.']]);
 
         $broken = AccountRestore::factory()->create(['status' => AccountRestore::STATUS_RESTORING]);
@@ -124,7 +125,12 @@ class AccountImportTest extends TestCase
                 ->where('imports.0.status', 'failed')
                 ->where('imports.0.error', 'disk full')
                 ->where('imports.1.status', 'completed')
-                ->where('imports.1.notes', ['DNS zones are made new here.', 'shop.cptest1.example: Its domain did not come back.'])
+                ->where('imports.1.notes', [
+                    'DNS zones are made new here.',
+                    'shop.cptest1.example: Its domain did not come back.',
+                    'Files and folders of the backup not restored because something of another kind was already in their place: 2.',
+                    'Entries of the backup not restored because they are not files, folders or links, or their names cannot be used here: 1.',
+                ])
                 ->where('going', false));
 
         // A restore still running keeps the page refreshing itself.
@@ -170,10 +176,10 @@ class AccountImportTest extends TestCase
 
         $settings = $converted['settings'];
         $this->assertSame([
-            ['name' => 'cptest1.example', 'type' => 'domain', 'parent' => null, 'pointer_mode' => null, 'php_version' => '8.2', 'is_primary' => true],
-            ['name' => 'addon.example', 'type' => 'domain', 'parent' => null, 'pointer_mode' => null, 'php_version' => null, 'is_primary' => false],
-            ['name' => 'blog.cptest1.example', 'type' => 'subdomain', 'parent' => 'cptest1.example', 'pointer_mode' => null, 'php_version' => '8.2', 'is_primary' => false],
-            ['name' => 'alias.example', 'type' => 'pointer', 'parent' => 'cptest1.example', 'pointer_mode' => 'alias', 'php_version' => null, 'is_primary' => false],
+            ['name' => 'cptest1.example', 'type' => 'domain', 'parent' => null, 'pointer_mode' => null, 'php_version' => '8.2', 'document_root' => null, 'is_primary' => true],
+            ['name' => 'addon.example', 'type' => 'domain', 'parent' => null, 'pointer_mode' => null, 'php_version' => null, 'document_root' => null, 'is_primary' => false],
+            ['name' => 'blog.cptest1.example', 'type' => 'subdomain', 'parent' => 'cptest1.example', 'pointer_mode' => null, 'php_version' => '8.2', 'document_root' => null, 'is_primary' => false],
+            ['name' => 'alias.example', 'type' => 'pointer', 'parent' => 'cptest1.example', 'pointer_mode' => 'alias', 'php_version' => null, 'document_root' => null, 'is_primary' => false],
         ], $settings['domains']);
         $this->assertSame([['from' => 'cptest1_shop', 'to' => 'cptest1_shop']], $converted['databases']);
         $this->assertSame([['name' => 'cptest1_wp', 'password_hash' => $this->databaseHash('wp-secret'), 'databases' => ['cptest1_shop']]], $settings['database_users']);
@@ -195,7 +201,15 @@ class AccountImportTest extends TestCase
             ['from' => 'public_html/blog.cptest1.example', 'to' => 'domains/blog.cptest1.example/public_html', 'mail' => false],
             ['from' => 'mail/cptest1.example/info', 'to' => 'imap/cptest1.example/info/Maildir', 'mail' => true],
             ['from' => 'mail/addon.example/sales', 'to' => 'imap/addon.example/sales/Maildir', 'mail' => true],
+            // cPanel's own files and what the panel here keeps are left out
+            // on purpose, so the conversion can tell them from files lost.
+            ['from' => '.cpanel', 'to' => '', 'mail' => false],
+            ['from' => '.ssh', 'to' => '', 'mail' => false],
             ['from' => 'bin', 'to' => 'bin', 'mail' => false],
+            ['from' => 'domains', 'to' => '', 'mail' => false],
+            ['from' => 'etc', 'to' => '', 'mail' => false],
+            ['from' => 'mail', 'to' => '', 'mail' => false],
+            ['from' => 'www', 'to' => '', 'mail' => false],
         ], $converted['rules']);
 
         $this->assertSame([
@@ -298,14 +312,16 @@ class AccountImportTest extends TestCase
         $this->assertSame(['directadmin', '', 'DirectAdmin'], [$converted['kind'], $converted['top'], $converted['manifest']['source']]);
         $this->assertMatchesRegularExpression('/^datest1-2026-11-14-\d{6}-directadmin\.tar\.gz$/', $converted['name']);
 
+        // A subdomain in the folder of its domain stays there, and is served
+        // from it, as DirectAdmin did.
         $settings = $converted['settings'];
         $this->assertSame([
-            ['name' => 'datest1.example', 'type' => 'domain', 'parent' => null, 'pointer_mode' => null, 'php_version' => null, 'is_primary' => true],
-            ['name' => 'datest2.example', 'type' => 'domain', 'parent' => null, 'pointer_mode' => null, 'php_version' => null, 'is_primary' => false],
-            ['name' => 'blog.datest1.example', 'type' => 'subdomain', 'parent' => 'datest1.example', 'pointer_mode' => null, 'php_version' => null, 'is_primary' => false],
-            ['name' => 'old.datest1.example', 'type' => 'subdomain', 'parent' => 'datest1.example', 'pointer_mode' => null, 'php_version' => null, 'is_primary' => false],
-            ['name' => 'alias.example', 'type' => 'pointer', 'parent' => 'datest1.example', 'pointer_mode' => 'alias', 'php_version' => null, 'is_primary' => false],
-            ['name' => 'moved.example', 'type' => 'pointer', 'parent' => 'datest1.example', 'pointer_mode' => 'redirect', 'php_version' => null, 'is_primary' => false],
+            ['name' => 'datest1.example', 'type' => 'domain', 'parent' => null, 'pointer_mode' => null, 'php_version' => null, 'document_root' => null, 'is_primary' => true],
+            ['name' => 'datest2.example', 'type' => 'domain', 'parent' => null, 'pointer_mode' => null, 'php_version' => null, 'document_root' => null, 'is_primary' => false],
+            ['name' => 'blog.datest1.example', 'type' => 'subdomain', 'parent' => 'datest1.example', 'pointer_mode' => null, 'php_version' => null, 'document_root' => null, 'is_primary' => false],
+            ['name' => 'old.datest1.example', 'type' => 'subdomain', 'parent' => 'datest1.example', 'pointer_mode' => null, 'php_version' => null, 'document_root' => 'domains/datest1.example/public_html/old', 'is_primary' => false],
+            ['name' => 'alias.example', 'type' => 'pointer', 'parent' => 'datest1.example', 'pointer_mode' => 'alias', 'php_version' => null, 'document_root' => null, 'is_primary' => false],
+            ['name' => 'moved.example', 'type' => 'pointer', 'parent' => 'datest1.example', 'pointer_mode' => 'redirect', 'php_version' => null, 'document_root' => null, 'is_primary' => false],
         ], $settings['domains']);
         $this->assertSame([['from' => 'datest1_shop', 'to' => 'datest1_shop']], $converted['databases']);
         $this->assertSame([['name' => 'datest1_wp', 'password_hash' => $this->databaseHash('wp-secret'), 'databases' => ['datest1_shop']]], $settings['database_users']);
@@ -315,19 +331,21 @@ class AccountImportTest extends TestCase
         ], $settings['mailboxes']);
         $this->assertSame([['domain' => 'datest1.example', 'local_part' => 'billing', 'destinations' => ['owner@example.net']]], $settings['forwarders']);
         $this->assertSame([['schedule' => '*/15 * * * *', 'command' => 'php /home/datest1/domains/datest1.example/public_html/cron.php', 'description' => 'DirectAdmin', 'enabled' => true]], $settings['cron_jobs']);
+        // domains/ comes as it is, with what each website keeps beside its
+        // public_html.
         $this->assertSame([
-            ['from' => 'domains/datest1.example/public_html', 'to' => 'domains/datest1.example/public_html', 'mail' => false],
-            ['from' => 'domains/datest2.example/public_html', 'to' => 'domains/datest2.example/public_html', 'mail' => false],
-            ['from' => 'domains/blog.datest1.example/public_html', 'to' => 'domains/blog.datest1.example/public_html', 'mail' => false],
-            ['from' => 'domains/datest1.example/public_html/old', 'to' => 'domains/old.datest1.example/public_html', 'mail' => false],
+            ['from' => 'domains', 'to' => 'domains', 'mail' => false],
             ['from' => 'imap/datest1.example/info', 'to' => 'imap/datest1.example/info', 'mail' => true],
             ['from' => 'imap/datest2.example/sales', 'to' => 'imap/datest2.example/sales', 'mail' => true],
             ['from' => '.bashrc', 'to' => '.bashrc', 'mail' => false],
+            ['from' => '.ssh', 'to' => '', 'mail' => false],
+            ['from' => 'Maildir', 'to' => '', 'mail' => false],
+            ['from' => 'imap', 'to' => '', 'mail' => false],
             ['from' => 'private', 'to' => 'private', 'mail' => false],
         ], $converted['rules']);
 
         $this->assertSame([
-            'datest2.example used PHP choice 4 of DirectAdmin, which the backup does not name: it gets the default version; choose its version again.',
+            'datest2.example used PHP option 4 of DirectAdmin, whose version the backup does not name: it gets the default version. Name the versions of the DirectAdmin options when importing, or choose its version again.',
             'SSH keys (.ssh) are left out: add them again in the panel.',
             'The automatic replies of datest2.example are left out: set them again in the panel.',
             'The catch-all of datest2.example is left out: set it again in the panel.',
@@ -338,6 +356,237 @@ class AccountImportTest extends TestCase
 
         $account = User::query()->where('username', 'datest1')->sole();
         $this->assertSame(['owner@example.net', 'datest1.example'], [$account->email, $account->domains()->where('is_primary', true)->value('name')]);
+        $this->assertSame('domains/datest1.example/public_html/old', $account->domains()->where('name', 'old.datest1.example')->value('document_root'));
+    }
+
+    public function test_a_directadmin_domain_without_public_html_is_served_from_its_app()
+    {
+        // DirectAdmin served datest1.example from the public folder of the
+        // app beside it, through its custom httpd configuration, which the
+        // backup does not carry: the backup has no public_html for it.
+        $inspection = $this->directAdminInspection();
+        $inspection['folders'] = [
+            ['name' => 'domains/blog.datest1.example', 'type' => 'directory', 'bytes' => 30],
+            ['name' => 'domains/blog.datest1.example/public_html', 'type' => 'directory', 'bytes' => 30],
+            ['name' => 'domains/datest1.example', 'type' => 'directory', 'bytes' => 9000],
+            ['name' => 'domains/datest1.example/logs', 'type' => 'directory', 'bytes' => 1500],
+            ['name' => 'domains/datest1.example/private_html', 'type' => 'directory', 'bytes' => 300],
+            ['name' => 'domains/datest1.example/shop', 'type' => 'directory', 'bytes' => 7000],
+            ['name' => 'domains/datest1.example/stats', 'type' => 'directory', 'bytes' => 200],
+            ['name' => 'domains/datest2.example', 'type' => 'directory', 'bytes' => 100],
+            ['name' => 'domains/datest2.example/public_html', 'type' => 'directory', 'bytes' => 100],
+            ['name' => 'domains/datest2.example/stats', 'type' => 'link', 'bytes' => 0],
+        ];
+        $inspection['web_folders'] = [
+            'domains/blog.datest1.example/public_html',
+            'domains/datest1.example/shop/public',
+            'domains/datest1.example/shop/vendor/someone/demo',
+            'domains/datest1.example/stats/2026',
+            'domains/datest2.example/public_html',
+        ];
+        $this->answers['backup.import_inspect'] = $inspection;
+        $this->answers['backup.server_list'] = ['backups' => [['name' => 'user.admin.datest1.tar.zst', 'size' => 11833, 'modified' => 1794728100]]];
+        $import = AccountImport::factory()->create(['file' => 'user.admin.datest1.tar.zst', 'actor_id' => $this->admin->id]);
+
+        app(AccountImportService::class)->run($import);
+
+        $import->refresh();
+        $this->assertSame(AccountImport::STATUS_RESTORING, $import->status, (string) $import->error);
+
+        [, $converted] = collect($this->agentCalls)->firstWhere(0, 'backup.import_convert');
+        $this->assertSame('domains/datest1.example/shop/public', $converted['settings']['domains'][0]['document_root']);
+        $this->assertSame([
+            ['from' => 'domains', 'to' => 'domains', 'mail' => false],
+            ['from' => 'domains/datest1.example/logs', 'to' => '', 'mail' => false],
+            ['from' => 'domains/datest1.example/stats', 'to' => '', 'mail' => false],
+        ], array_slice($converted['rules'], 0, 3));
+
+        $this->assertContains('datest1.example has no public_html in the backup, so DirectAdmin served it from another folder: it is served from domains/datest1.example/shop/public, its folder with a home page. Check that this is the right one.', $import->notes);
+        $this->assertContains('datest1.example had a folder of its own for HTTPS, private_html: here HTTPS serves the same folder as HTTP, so private_html is kept but not served.', $import->notes);
+
+        // The restore serves the domain from there.
+        $account = User::query()->where('username', 'datest1')->sole();
+        $this->assertSame('domains/datest1.example/shop/public', $account->domains()->where('is_primary', true)->value('document_root'));
+
+        // With two apps, the importer does not guess.
+        $inspection['web_folders'][] = 'domains/datest1.example/landing';
+        $inspection['web_folders'][] = 'domains/datest1.example/api/public';
+        $this->answers['backup.import_inspect'] = $inspection;
+        $again = AccountImport::factory()->create(['file' => 'user.admin.datest1.tar.zst', 'actor_id' => $this->admin->id, 'username' => 'datest9']);
+        Domain::query()->where('user_id', $account->id)->delete();
+
+        app(AccountImportService::class)->run($again);
+
+        [, $converted] = collect($this->agentCalls)->last(fn (array $call): bool => $call[0] === 'backup.import_convert');
+        $this->assertNull($converted['settings']['domains'][0]['document_root']);
+        $this->assertContains('datest1.example has no public_html in the backup, so DirectAdmin served it from another folder: choose its website folder in Domains, such as domains/datest1.example/api/public, domains/datest1.example/landing, domains/datest1.example/shop/public.', $again->refresh()->notes);
+    }
+
+    public function test_a_directadmin_public_html_that_links_elsewhere_is_served_from_its_folder()
+    {
+        // A link in the place of public_html would stop the panel from
+        // setting the website up, so the website is served from the folder
+        // the link leads to, or, without one it may serve, gets its own.
+        $inspection = $this->directAdminInspection();
+        $inspection['folders'] = [
+            ['name' => 'domains/datest1.example', 'type' => 'directory', 'bytes' => 9000],
+            ['name' => 'domains/datest1.example/public_html', 'type' => 'link', 'bytes' => 0, 'target' => 'shop/public'],
+            ['name' => 'domains/datest2.example', 'type' => 'directory', 'bytes' => 100],
+            ['name' => 'domains/datest2.example/public_html', 'type' => 'link', 'bytes' => 0, 'target' => '../../../etc'],
+        ];
+        $this->answers['backup.import_inspect'] = $inspection;
+        $import = AccountImport::factory()->create(['file' => self::FILE, 'actor_id' => $this->admin->id]);
+
+        app(AccountImportService::class)->run($import);
+
+        [, $converted] = collect($this->agentCalls)->firstWhere(0, 'backup.import_convert');
+        $this->assertSame(['domains/datest1.example/shop/public', null], array_column(array_slice($converted['settings']['domains'], 0, 2), 'document_root'));
+        $this->assertContains(['from' => 'domains/datest2.example/public_html', 'to' => '', 'mail' => false], $converted['rules']);
+        $this->assertContains('datest1.example had its public_html link to domains/datest1.example/shop/public: it is served from that folder.', $import->refresh()->notes);
+        $this->assertContains('datest2.example had its public_html link to ../../../etc, which cannot be a website folder here: the link is left out, and the domain gets an empty public_html.', $import->notes);
+    }
+
+    public function test_directadmin_php_options_get_the_versions_the_administrator_named()
+    {
+        $this->answers['backup.import_inspect'] = $this->directAdminInspection();
+        $this->answers['backup.server_list'] = ['backups' => [['name' => 'user.admin.datest1.tar.zst', 'size' => 11833, 'modified' => 1794728100]]];
+
+        $this->actingAs($this->admin)->post(route('admin.transfers.imports.store'), ['file' => 'user.admin.datest1.tar.zst', 'password' => 'Kata-Sandi-Baru-2026', 'php_versions' => ['1' => '8.3', '4' => '7.4']])
+            ->assertSessionHasErrors('php_versions.4');
+        $this->actingAs($this->admin)->post(route('admin.transfers.imports.store'), ['file' => 'user.admin.datest1.tar.zst', 'password' => 'Kata-Sandi-Baru-2026', 'php_versions' => ['5' => '8.3']])
+            ->assertSessionHasErrors('php_versions');
+        $this->actingAs($this->admin)->post(route('admin.transfers.imports.store'), ['file' => 'user.admin.datest1.tar.zst', 'password' => 'Kata-Sandi-Baru-2026', 'php_versions' => ['1' => '8.3', '2' => '', '4' => '8.1']])
+            ->assertSessionHasNoErrors();
+
+        $import = AccountImport::query()->sole();
+        $this->assertSame(['1' => '8.3', '4' => '8.1'], $import->php_versions);
+
+        app(AccountImportService::class)->run($import);
+
+        [, $converted] = collect($this->agentCalls)->firstWhere(0, 'backup.import_convert');
+        // datest2 ran option 4; the subdomains run their domain's, unless
+        // their own override names one.
+        $this->assertSame([
+            'datest1.example' => '8.3', 'datest2.example' => '8.1', 'blog.datest1.example' => '8.3', 'old.datest1.example' => '8.3', 'alias.example' => null, 'moved.example' => null,
+        ], array_column($converted['settings']['domains'], 'php_version', 'name'));
+        $this->assertEmpty(array_filter($import->refresh()->notes ?? [], fn (string $note): bool => str_contains($note, 'PHP')));
+    }
+
+    public function test_a_package_too_small_for_the_account_is_refused_before_the_restore()
+    {
+        $inspection = $this->directAdminInspection();
+        $inspection['disk'] = 6 * 1048576;
+        $inspection['files']['backup/user.usage'] = "quota=700.5\ninode=90\n";
+        $this->answers['backup.import_inspect'] = $inspection;
+        $this->answers['backup.server_list'] = ['backups' => [['name' => 'user.admin.datest1.tar.zst', 'size' => 11833, 'modified' => 1794728100]]];
+
+        // Too little disk space: refused before hours of converting.
+        $tiny = Package::factory()->for($this->admin, 'owner')->create(['name' => 'Tiny', 'disk_mb' => 2, 'inodes' => null]);
+        $import = AccountImport::factory()->create(['file' => 'user.admin.datest1.tar.zst', 'actor_id' => $this->admin->id, 'package_id' => $tiny->id]);
+
+        app(AccountImportService::class)->run($import);
+
+        $this->assertSame([AccountImport::STATUS_FAILED, 'The account needs about 6 MB of disk space here, but the package Tiny allows 2 MB. Choose a larger package and import again.'], [$import->refresh()->status, $import->error]);
+        $this->assertNull(collect($this->agentCalls)->firstWhere(0, 'backup.import_convert'));
+
+        // Too few files and folders, which only the conversion counts: the
+        // converted backup stays for a restore on a larger package.
+        $this->answers['backup.import_convert'] = fn (array $params): array => [
+            'name' => $params['name'],
+            'size' => 52000,
+            'manifest' => (string) json_encode($params['manifest']),
+            'settings' => (string) json_encode($params['settings']),
+            'read' => 80, 'read_bytes' => 12735, 'entries' => 70, 'created' => 1, 'disk' => 5 * 1048576,
+        ];
+        $few = Package::factory()->for($this->admin, 'owner')->create(['name' => 'Few', 'disk_mb' => 100, 'inodes' => 50]);
+        $import = AccountImport::factory()->create(['file' => 'user.admin.datest1.tar.zst', 'actor_id' => $this->admin->id, 'package_id' => $few->id]);
+
+        app(AccountImportService::class)->run($import);
+
+        $import->refresh();
+        $backup = ServerBackup::query()->sole();
+        $this->assertSame(AccountImport::STATUS_FAILED, $import->status);
+        $this->assertSame("The account has 72 files and folders, but the package Few allows 50. The converted backup {$backup->name} is kept: restore it on a larger package in Backups, or import again.", $import->error);
+        $this->assertSame($backup->id, $import->server_backup_id);
+        $this->assertContains('DirectAdmin counted 700.5 MB and 90 files for the account, more than the package Few allows; the files the import brings take less, and are checked again before the restore.', $import->notes);
+        $this->assertFalse(User::query()->where('username', 'datest1')->exists());
+
+        // A package that fits lets it through.
+        $roomy = Package::factory()->for($this->admin, 'owner')->create(['name' => 'Roomy', 'disk_mb' => 1000, 'inodes' => 1000]);
+        $import = AccountImport::factory()->create(['file' => 'user.admin.datest1.tar.zst', 'actor_id' => $this->admin->id, 'package_id' => $roomy->id]);
+        ServerBackup::query()->delete();
+
+        app(AccountImportService::class)->run($import);
+
+        $this->assertSame(AccountImport::STATUS_RESTORING, $import->refresh()->status, (string) $import->error);
+    }
+
+    public function test_a_conversion_that_reads_the_backup_differently_fails_and_leaves_nothing()
+    {
+        $this->answers['backup.import_convert'] = fn (array $params): array => [
+            'name' => $params['name'],
+            'size' => 26000,
+            'manifest' => (string) json_encode($params['manifest']),
+            'settings' => (string) json_encode($params['settings']),
+            'read' => 61, 'read_bytes' => 6000, 'entries' => 61,
+        ];
+        $import = AccountImport::factory()->create(['file' => self::FILE, 'actor_id' => $this->admin->id]);
+
+        app(AccountImportService::class)->run($import);
+
+        $import->refresh();
+        $this->assertSame(AccountImport::STATUS_FAILED, $import->status);
+        $this->assertSame('The backup read differently the second time: 120 files and folders (12.6 KB) at first, 61 (5.9 KB) now. It may be damaged, or it changed during the import: copy it here again and import it again.', $import->error);
+        [, $converted] = collect($this->agentCalls)->firstWhere(0, 'backup.import_convert');
+        [, $deleted] = collect($this->agentCalls)->firstWhere(0, 'backup.server_delete');
+        $this->assertSame([$converted['name']], $deleted['names']);
+        $this->assertSame(0, ServerBackup::query()->count());
+        $this->assertFalse(User::query()->where('username', 'cptest1')->exists());
+    }
+
+    public function test_an_import_notes_everything_the_conversion_left_out_or_changed()
+    {
+        $this->answers['backup.import_convert'] = fn (array $params): array => [
+            'name' => $params['name'],
+            'size' => 52000,
+            'manifest' => (string) json_encode($params['manifest']),
+            'settings' => (string) json_encode($params['settings']),
+            'read' => 120, 'read_bytes' => 12860, 'entries' => 100, 'dropped' => 20, 'disk' => 400000, 'created' => 1,
+            'left_out' => [
+                ['path' => 'laravel', 'reason' => 'unclaimed', 'entries' => 9, 'bytes' => 5242880],
+                ['path' => 'mail', 'reason' => 'omitted', 'entries' => 6, 'bytes' => 1200],
+                ['path' => '.cpanel', 'reason' => 'omitted', 'entries' => 2, 'bytes' => 300],
+                ['path' => 'public_html/fifo', 'reason' => 'type', 'entries' => 1, 'bytes' => 0],
+                ['path' => 'public_html/img', 'reason' => 'link', 'entries' => 1, 'bytes' => 0],
+                ['path' => 'public_html/node_modules', 'reason' => 'link-limit', 'entries' => 3, 'bytes' => 0],
+                ['path' => 'imap/cptest1.example/info', 'reason' => 'cache', 'entries' => 1, 'bytes' => 20],
+            ],
+            'links' => 2, 'link_bytes' => 2048,
+            'htaccess' => [
+                ['path' => 'domains/cptest1.example/public_html/.htaccess', 'moved' => ['memory_limit', 'upload_max_filesize'], 'guarded' => ['include_path'], 'php_off' => false],
+                ['path' => 'domains/cptest1.example/public_html/uploads/.htaccess', 'moved' => [], 'guarded' => [], 'php_off' => true],
+                ['path' => 'domains/cptest1.example/.htaccess', 'moved' => ['max_input_vars'], 'guarded' => [], 'php_off' => false],
+            ],
+            'htaccess_count' => 3,
+        ];
+        $import = AccountImport::factory()->create(['file' => self::FILE, 'actor_id' => $this->admin->id]);
+
+        app(AccountImportService::class)->run($import);
+
+        $this->assertSame(AccountImport::STATUS_RESTORING, $import->refresh()->status, (string) $import->error);
+        $notes = array_slice($import->notes, -10);
+        $this->assertSame([
+            'laravel is left out (5 MB in 9 files): no website, mailbox or folder of the import takes it.',
+            'public_html/fifo: 1 entries are left out because they are not files, folders or links (such as devices or pipes).',
+            'public_html/img: 1 hard links are left out because the files they link to are not in the backup.',
+            'public_html/node_modules: 3 hard links are left out because the backup holds more hard links than one import copies: copy these files again by hand.',
+            "Left out on purpose, as the old panel's own files or the mail of what is not made here: mail, .cpanel (1.5 KB in 8 files).",
+            'Hard links copied as files of their own: 2 (2 KB).',
+            'PHP settings of domains/cptest1.example/public_html/.htaccess moved to .user.ini in its folder, because PHP-FPM ignores php_value and php_flag in .htaccess: memory_limit, upload_max_filesize.',
+            'PHP settings of domains/cptest1.example/public_html/.htaccess that cannot move to .user.ini now only apply with mod_php, which this server does not run: include_path. Set them again in the PHP settings of the website.',
+            'domains/cptest1.example/public_html/uploads/.htaccess turned PHP off in its folder (engine off), which PHP-FPM cannot do for a folder: PHP files there are refused instead.',
+            'PHP settings of domains/cptest1.example/.htaccess moved to .user.ini in its folder, but that folder is above every website folder, where PHP-FPM does not read it: set them again in the PHP settings of the website: max_input_vars.',
+        ], $notes);
     }
 
     public function test_an_import_stops_before_converting_what_cannot_be_made_here()

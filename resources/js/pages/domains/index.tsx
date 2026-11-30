@@ -748,7 +748,7 @@ function RowActions({
     // A redirecting pointer sends everyone to its domain anyway.
     const canChooseWww = isActive && domain.pointer_mode !== 'redirect';
     const canChooseFolder =
-        domain.type === 'subdomain' && (isActive || domain.status === 'failed');
+        domain.type !== 'pointer' && (isActive || domain.status === 'failed');
     const canRequestSsl = isActive && sslAllowed && domain.ssl_status === null;
     const canRetrySsl =
         isActive && sslAllowed && domain.ssl_status === 'failed';
@@ -1332,7 +1332,7 @@ function CustomCertificateForm({
     );
 }
 
-/** The folder a subdomain is served from, inside domains/ of the home. */
+/** The folder a website is served from, inside domains/ of the home. */
 function DocumentRootForm({
     domain,
     onSuccess,

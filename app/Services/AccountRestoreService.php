@@ -226,8 +226,31 @@ class AccountRestoreService
         return [
             'status' => $status,
             'error' => $restore->error ?? ($status === 'failed' ? $task?->error : null),
-            'skipped' => $restore->skipped ?? [],
+            'skipped' => [...($restore->skipped ?? []), ...($status === 'completed' ? $this->entriesNotRestored($task) : [])],
         ];
+    }
+
+    /**
+     * What the restore of the files said it did not write, so a restore
+     * that completed is not taken for one that brought everything back.
+     *
+     * @return list<string>
+     */
+    private function entriesNotRestored(?Task $task): array
+    {
+        $files = $task?->output['files'] ?? null;
+        $files = is_array($files) ? $files : [];
+        $notes = [];
+
+        if (($skipped = (int) ($files['skipped'] ?? 0)) > 0) {
+            $notes[] = __('Files and folders of the backup not restored because something of another kind was already in their place: :count.', ['count' => $skipped]);
+        }
+
+        if (($refused = (int) ($files['refused'] ?? 0)) > 0) {
+            $notes[] = __('Entries of the backup not restored because they are not files, folders or links, or their names cannot be used here: :count.', ['count' => $refused]);
+        }
+
+        return $notes;
     }
 
     /**
@@ -264,7 +287,9 @@ class AccountRestoreService
     }
 
     /**
-     * The well-formed websites in a backup's settings.
+     * The well-formed websites in a backup's settings, with the folder each
+     * was served from when it was not its own (backups made before they held
+     * it say nothing).
      *
      * @param  array<string, mixed>  $settings
      * @return list<array{name: string, type: string, parent: string|null, pointer_mode: string|null, php_version: string|null, is_primary: bool, document_root: string|null}>
@@ -299,8 +324,8 @@ class AccountRestoreService
     /**
      * Add the websites of the backup to the new account: domains, then
      * their subdomains and pointers, with the PHP version each had and the
-     * folder a subdomain was served from. The primary domain was added with
-     * the account. Returns what was left out.
+     * folder a domain or subdomain was served from. The primary domain was
+     * added with the account. Returns what was left out.
      *
      * @param  list<array{name: string, type: string, parent: string|null, pointer_mode: string|null, php_version: string|null, is_primary: bool, document_root: string|null}>  $domains
      * @return list<string>
@@ -332,7 +357,7 @@ class AccountRestoreService
 
             // Its set-up waits until the account exists on the server, so it
             // is served from this folder from the start.
-            if ($made->type === DomainType::Subdomain && $domain['document_root'] !== null && $domain['document_root'] !== "domains/{$made->name}/public_html") {
+            if ($made->type !== DomainType::Pointer && $domain['document_root'] !== null && $domain['document_root'] !== "domains/{$made->name}/public_html") {
                 $made->forceFill(['document_root' => $domain['document_root']])->save();
             }
         }

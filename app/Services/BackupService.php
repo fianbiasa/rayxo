@@ -339,7 +339,8 @@ class BackupService
                 'pointer_mode' => $domain->pointer_mode?->value,
                 'php_version' => $domain->php_version,
                 'is_primary' => $domain->is_primary,
-                // The folder a subdomain is served from, when it has its own.
+                // The folder a domain or subdomain is served from, when it is
+                // not its own.
                 'document_root' => $domain->document_root,
             ])->all(),
             // Each Node.js app's entry and environment, so a restore runs it

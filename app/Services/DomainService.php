@@ -481,17 +481,18 @@ class DomainService
     }
 
     /**
-     * Serve a subdomain from another folder of the home, inside domains/
-     * ({@see DocumentRoot}); null, or its own folder, goes back to
-     * domains/<name>/public_html. The files of the old folder are kept.
+     * Serve a domain or subdomain from another folder of the home, inside
+     * domains/ ({@see DocumentRoot}), such as the public folder of an app;
+     * null, or its own folder, goes back to domains/<name>/public_html. The
+     * files of the old folder are kept. A pointer shows its domain's folder.
      *
      * @throws ValidationException
      */
     public function setDocumentRoot(Domain $domain, ?string $root, User $actor): void
     {
-        if ($domain->type !== DomainType::Subdomain) {
+        if ($domain->type === DomainType::Pointer) {
             throw ValidationException::withMessages([
-                'document_root' => __('Only a subdomain can be served from another folder.'),
+                'document_root' => __('A pointer shows the folder of its domain.'),
             ]);
         }
 

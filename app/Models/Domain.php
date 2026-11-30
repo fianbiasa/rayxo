@@ -56,7 +56,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $ssl_error
  * @property bool $force_https
  * @property bool $php_enabled Whether the website runs PHP; a pointer follows its domain.
- * @property string|null $document_root The folder a subdomain is served from, relative to the home; null is domains/<name>/public_html.
+ * @property string|null $document_root The folder a domain or subdomain is served from, relative to the home; null is domains/<name>/public_html.
  * @property WwwMode $www_mode Which of its two names visitors end up on; a redirecting pointer ignores it.
  * @property list<int>|null $error_pages The statuses the website shows its own page for ({@see WebSettings}); a pointer shows its domain's.
  * @property array{extensions: list<string>, domains: list<string>, allow_direct: bool, redirect_to: string|null}|null $hotlink Hotlink protection; null is off.

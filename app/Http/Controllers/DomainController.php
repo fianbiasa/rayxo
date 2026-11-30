@@ -207,7 +207,8 @@ class DomainController extends Controller
     }
 
     /**
-     * Serve a subdomain from another folder of the home, or its own again.
+     * Serve a domain or subdomain from another folder of the home, or its
+     * own again.
      */
     public function updateDocumentRoot(Request $request, Domain $domain): RedirectResponse
     {

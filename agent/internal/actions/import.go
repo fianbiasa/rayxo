@@ -197,6 +197,7 @@ func (s serverBackupActions) importConvert(_ context.Context, raw json.RawMessag
 
 	guard.out = temp
 	out := files.NewBackupWriter(guard)
+	out.TempDir = s.config.Dir
 
 	if err := s.addImportMeta(out, source, params); err != nil {
 		return nil, err
@@ -226,16 +227,18 @@ func (s serverBackupActions) importConvert(_ context.Context, raw json.RawMessag
 		return nil, fmt.Errorf("read backup %s: %w", params.Name, err)
 	}
 
-	return map[string]any{
-		"name":          params.Name,
-		"size":          info.Size(),
-		"manifest":      string(params.Manifest),
-		"settings":      string(params.Settings),
-		"entries":       copied.Entries,
-		"dropped":       copied.Dropped,
-		"refused":       copied.Refused,
-		"refused_names": copied.RefusedNames,
-	}, nil
+	return importConverted{Name: params.Name, Size: info.Size(), Manifest: string(params.Manifest), Settings: string(params.Settings), HomeCopied: copied}, nil
+}
+
+// importConverted is what backup.import_convert returns: the backup it
+// wrote, with the manifest and settings the panel registers it with, and
+// what the copy of the home took and left out.
+type importConverted struct {
+	Name     string `json:"name"`
+	Size     int64  `json:"size"`
+	Manifest string `json:"manifest"`
+	Settings string `json:"settings"`
+	files.HomeCopied
 }
 
 // addImportMeta adds .rayxo-backup/ with the manifest, the settings and

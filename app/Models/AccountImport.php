@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $email Null takes the contact address in the backup.
  * @property string|null $password_hash The new password, hashed; null once the account exists.
  * @property int|null $package_id
+ * @property array<string, string>|null $php_versions The PHP version behind each PHP option of a DirectAdmin server ("1" => "8.2").
  * @property string $status One of the STATUS_ constants.
  * @property string|null $source The panel that made the backup (cpanel, directadmin), once read.
  * @property string|null $source_user The username there, once read.
@@ -60,6 +61,7 @@ class AccountImport extends Model
     {
         return [
             'notes' => 'array',
+            'php_versions' => 'array',
         ];
     }
 

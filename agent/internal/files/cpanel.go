@@ -40,10 +40,10 @@ func readCpanel(stream io.Reader, in *inspector) error {
 }
 
 // addCpanelHome copies the home of a cPanel backup, homedir/.
-func (b *BackupWriter) addCpanelHome(stream io.Reader, top string, rules []HomeRule, copied *HomeCopied, dropped *droppedNames) error {
+func (c *homeCopier) addCpanelHome(stream io.Reader, top string, dropped *droppedNames) error {
 	return walkCpanel(stream, &top, dropped, func(rel string, header *tar.Header, content io.Reader) error {
 		if inner, ok := strings.CutPrefix(rel, cpanelHome+"/"); ok {
-			return b.addHomeEntry(rules, inner, header, content, copied)
+			return c.entry(inner, header, content, false)
 		}
 
 		return nil

@@ -11,7 +11,6 @@ import (
 	"io"
 	"maps"
 	"os/exec"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,8 +52,15 @@ const (
 	maxForeignFiles = 32 << 20
 	// maxForeignHomeNames bounds the names listed at the top of the home.
 	maxForeignHomeNames = 10_000
+	// maxForeignFolders bounds the folders of the websites listed, and
+	// maxWebFolders the folders with a home page.
+	maxForeignFolders = 10_000
+	maxWebFolders     = 2_000
 	// maxZstdErrors bounds what is kept of what zstd says on failure.
 	maxZstdErrors = 4 << 10
+	// blockSize is the block of a filesystem, by which the disk space files
+	// take is estimated.
+	blockSize = 4096
 )
 
 // ZstdProgram decompresses zstd. It is Debian's, which the installer puts
@@ -76,9 +82,18 @@ type ForeignInspection struct {
 	// Home are the files and folders at the top of the home.
 	Home []ForeignHomeEntry `json:"home"`
 	// Entries and Bytes are all the files and folders of the home, and
-	// the size of its files.
+	// the size of its files; Disk is about the disk space they take.
 	Entries int   `json:"entries"`
 	Bytes   int64 `json:"bytes"`
+	Disk    int64 `json:"disk"`
+	// Folders are the folders of the websites in a DirectAdmin home,
+	// domains/<name> and what each holds right inside it, with the size of
+	// their files; at most maxForeignFolders.
+	Folders []ForeignHomeEntry `json:"folders"`
+	// WebFolders are the folders up to three deep in domains/<name> that
+	// hold a home page (index.php, index.html or index.htm), so a website
+	// DirectAdmin served from another folder than public_html can be found.
+	WebFolders []string `json:"web_folders"`
 }
 
 // ForeignDump is the dump of one database.
@@ -88,11 +103,13 @@ type ForeignDump struct {
 }
 
 // ForeignHomeEntry is a file or folder at the top of the home, with the
-// size of the files in it.
+// size of the files in it; for a link of the folders of the websites, also
+// what it links to.
 type ForeignHomeEntry struct {
-	Name  string `json:"name"`
-	Type  string `json:"type"`
-	Bytes int64  `json:"bytes"`
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	Bytes  int64  `json:"bytes"`
+	Target string `json:"target,omitempty"`
 }
 
 // HomeRule moves a part of the home of a backup: what is in From (a path
@@ -107,15 +124,37 @@ type HomeRule struct {
 	Mail bool `json:"mail"`
 }
 
-// HomeCopied counts what a copy of the home took and left out. Refused
-// counts the entries left out because their names could lead out of the
-// home (non-UTF-8, traversal, absolute); RefusedNames are the first
-// maxDroppedNames of those names, quoted so non-UTF-8 bytes are safe to show.
+// HomeCopied accounts for every entry of the home a copy read: each one was
+// copied (Entries), was a folder a rule moved elsewhere whose content was
+// copied instead (Folded), or was left out (Dropped, grouped in LeftOut by
+// folder and why), so Read = Entries + Folded + Dropped and ReadBytes =
+// Bytes + DroppedBytes. Hard links are copied as files of their own (Links,
+// LinkBytes on top of Bytes), and Created counts the .user.ini files the
+// copy made for PHP settings it moved out of .htaccess (Htaccess lists the
+// first of those .htaccess files). Disk is about the disk space the copy
+// takes once restored.
+//
+// Refused counts the entries left out because their names could lead out
+// of the home (non-UTF-8, traversal, absolute); they are not read at all.
+// RefusedNames are the first maxDroppedNames of those names, quoted so
+// non-UTF-8 bytes are safe to show.
 type HomeCopied struct {
-	Entries      int      `json:"entries"`
-	Dropped      int      `json:"dropped"`
-	Refused      int      `json:"refused"`
-	RefusedNames []string `json:"refused_names"`
+	Read          int              `json:"read"`
+	ReadBytes     int64            `json:"read_bytes"`
+	Entries       int              `json:"entries"`
+	Bytes         int64            `json:"bytes"`
+	Folded        int              `json:"folded"`
+	Dropped       int              `json:"dropped"`
+	DroppedBytes  int64            `json:"dropped_bytes"`
+	LeftOut       []LeftOut        `json:"left_out"`
+	Links         int              `json:"links"`
+	LinkBytes     int64            `json:"link_bytes"`
+	Created       int              `json:"created"`
+	Htaccess      []HtaccessChange `json:"htaccess"`
+	HtaccessCount int              `json:"htaccess_count"`
+	Disk          int64            `json:"disk"`
+	Refused       int              `json:"refused"`
+	RefusedNames  []string         `json:"refused_names"`
 }
 
 // CheckHomeRule reports whether rule only names paths inside the home.
@@ -141,7 +180,7 @@ func CheckHomeRule(rule HomeRule) error {
 
 // ReadForeignBackup reads a backup of cPanel or DirectAdmin through.
 func ReadForeignBackup(ctx context.Context, backup io.Reader) (ForeignInspection, error) {
-	inspection := ForeignInspection{Files: map[string]string{}, Databases: []ForeignDump{}, Home: []ForeignHomeEntry{}}
+	inspection := ForeignInspection{Files: map[string]string{}, Databases: []ForeignDump{}, Home: []ForeignHomeEntry{}, Folders: []ForeignHomeEntry{}, WebFolders: []string{}}
 
 	stream, err := openArchive(backup)
 	if err != nil {
@@ -149,7 +188,7 @@ func ReadForeignBackup(ctx context.Context, backup io.Reader) (ForeignInspection
 	}
 
 	inspection.Kind = stream.kind()
-	in := &inspector{inspection: &inspection, home: map[string]*ForeignHomeEntry{}}
+	in := &inspector{inspection: &inspection, home: map[string]*ForeignHomeEntry{}, folders: map[string]*ForeignHomeEntry{}, webFolders: map[string]bool{}}
 	reader := ctxReader{ctx: ctx, r: stream.reader}
 
 	if inspection.Kind == KindDirectAdmin {
@@ -181,7 +220,14 @@ func ReadForeignBackup(ctx context.Context, backup io.Reader) (ForeignInspection
 		inspection.Home = append(inspection.Home, *entry)
 	}
 
-	slices.SortFunc(inspection.Home, func(a, b ForeignHomeEntry) int { return strings.Compare(a.Name, b.Name) })
+	for _, folder := range in.folders {
+		inspection.Folders = append(inspection.Folders, *folder)
+	}
+
+	byName := func(a, b ForeignHomeEntry) int { return strings.Compare(a.Name, b.Name) }
+	slices.SortFunc(inspection.Home, byName)
+	slices.SortFunc(inspection.Folders, byName)
+	inspection.WebFolders = slices.Sorted(maps.Keys(in.webFolders))
 
 	return inspection, nil
 }
@@ -253,83 +299,61 @@ func CopyForeignDumps(backup io.Reader, kind, top string, want []string, add fun
 
 // AddForeignHome copies the home of a backup of kind into the backup, each
 // file where rules put it. A folder a rule moves elsewhere is not copied
-// itself, so the one here keeps its own permissions.
-func (b *BackupWriter) AddForeignHome(backup io.Reader, kind, top string, rules []HomeRule) (HomeCopied, error) {
-	var copied HomeCopied
+// itself, so the one here keeps its own permissions. Hard links are copied
+// as files of their own, which takes a second read of the backup when it
+// holds any, so backup must be at its start and able to go back to it.
+// Every entry read is accounted for in what it returns; one that is not
+// fails the copy.
+func (b *BackupWriter) AddForeignHome(backup io.ReadSeeker, kind, top string, rules []HomeRule) (HomeCopied, error) {
+	c := newHomeCopier(b, rules)
 
 	stream, err := openArchive(backup)
 	if err != nil {
-		return copied, err
+		return c.result(), err
 	}
 
 	var dropped droppedNames
 
 	if kind == KindDirectAdmin {
-		err = b.addDirectAdminHome(stream.reader, rules, &copied, &dropped)
+		err = c.addDirectAdminHome(stream.reader, &dropped)
 	} else {
-		err = b.addCpanelHome(stream.reader, top, rules, &copied, &dropped)
+		err = c.addCpanelHome(stream.reader, top, &dropped)
 	}
 
 	if closed := stream.close(err == nil); err == nil {
 		err = closed
 	}
 
+	if err == nil {
+		err = c.copyLinks(backup, kind)
+	}
+
+	if err == nil {
+		err = c.finish()
+	}
+
+	copied := c.result()
 	copied.Refused, copied.RefusedNames = dropped.count, dropped.names
 
 	return copied, err
-}
-
-// addHomeEntry copies one entry of the home, at path inner, where rules
-// put it.
-func (b *BackupWriter) addHomeEntry(rules []HomeRule, inner string, header *tar.Header, content io.Reader, copied *HomeCopied) error {
-	rule, found := homeRuleFor(rules, inner)
-	if !found || rule.To == "" || (rule.Mail && mailCache(path.Base(inner))) {
-		copied.Dropped++
-
-		return nil
-	}
-
-	if inner == rule.From && rule.From != rule.To && header.Typeflag == tar.TypeDir {
-		return nil
-	}
-
-	target, ok := entryName(rule.To + strings.TrimPrefix(inner, rule.From))
-	if first, _, _ := strings.Cut(target, "/"); !ok || first == BackupFolder {
-		copied.Dropped++
-
-		return nil
-	}
-
-	entry := &tar.Header{Name: target, Mode: header.Mode & 0o777, ModTime: header.ModTime}
-
-	switch header.Typeflag {
-	case tar.TypeDir:
-		entry.Typeflag, entry.Name = tar.TypeDir, target+"/"
-	case tar.TypeReg:
-		entry.Typeflag, entry.Size = tar.TypeReg, header.Size
-	case tar.TypeSymlink:
-		entry.Typeflag, entry.Linkname = tar.TypeSymlink, header.Linkname
-	default:
-		copied.Dropped++
-
-		return nil
-	}
-
-	copied.Entries++
-
-	return b.write(entry, content)
 }
 
 // inspector gathers what ReadForeignBackup reports.
 type inspector struct {
 	inspection *ForeignInspection
 	home       map[string]*ForeignHomeEntry
+	folders    map[string]*ForeignHomeEntry
+	webFolders map[string]bool
 	read       int
 }
 
 // homeEntry counts the entry at path inner of the home.
 func (i *inspector) homeEntry(inner string, header *tar.Header) {
+	size := entrySize(header)
+
 	i.inspection.Entries++
+	i.inspection.Bytes += size
+	i.inspection.Disk += diskSize(header.Typeflag, size)
 
 	top, _, nested := strings.Cut(inner, "/")
 	entry := i.home[top]
@@ -343,12 +367,50 @@ func (i *inspector) homeEntry(inner string, header *tar.Header) {
 		entry.Type = foreignEntryType(header.Typeflag)
 	}
 
-	if header.Typeflag == tar.TypeReg {
-		i.inspection.Bytes += header.Size
+	if entry != nil {
+		entry.Bytes += size
+	}
 
-		if entry != nil {
-			entry.Bytes += header.Size
+	i.websiteFolder(inner, header, size)
+}
+
+// websiteFolder counts the entry at path inner in the folder of a website
+// (domains/<name>/...) and what that folder holds right inside it, and
+// notes the folder of a home page.
+func (i *inspector) websiteFolder(inner string, header *tar.Header, size int64) {
+	parts := strings.Split(inner, "/")
+	if len(parts) < 2 || parts[0] != "domains" {
+		return
+	}
+
+	for depth := 2; depth <= min(3, len(parts)); depth++ {
+		name := strings.Join(parts[:depth], "/")
+		folder := i.folders[name]
+
+		if folder == nil {
+			if len(i.folders) >= maxForeignFolders {
+				continue
+			}
+
+			folder = &ForeignHomeEntry{Name: name, Type: TypeDirectory}
+			i.folders[name] = folder
 		}
+
+		if depth == len(parts) {
+			folder.Type = foreignEntryType(header.Typeflag)
+
+			if header.Typeflag == tar.TypeSymlink && len(header.Linkname) <= MaxPathBytes {
+				folder.Target = header.Linkname
+			}
+		}
+
+		folder.Bytes += size
+	}
+
+	// domains/<name>/a/index.php up to domains/<name>/a/b/c/index.php.
+	page := slices.Contains([]string{"index.php", "index.html", "index.htm"}, parts[len(parts)-1])
+	if page && fileType(header.Typeflag) && len(parts) >= 4 && len(parts) <= 6 && len(i.webFolders) < maxWebFolders {
+		i.webFolders[strings.Join(parts[:len(parts)-1], "/")] = true
 	}
 }
 
@@ -519,6 +581,12 @@ func walkTar(stream io.Reader, dropped *droppedNames, visit func(name string, he
 			return errorf(ReasonInvalid, "the backup is damaged: %v", err)
 		}
 
+		// A PAX global header (git archive writes one) says something of
+		// the archive, it is not a file of it.
+		if header.Typeflag == tar.TypeXGlobalHeader {
+			continue
+		}
+
 		name, ok := entryName(header.Name)
 		if !ok {
 			dropped.add(header.Name)
@@ -555,16 +623,48 @@ func mailCache(name string) bool {
 }
 
 func foreignEntryType(flag byte) string {
-	switch flag {
-	case tar.TypeDir:
+	switch {
+	case flag == tar.TypeDir:
 		return TypeDirectory
-	case tar.TypeReg:
+	case fileType(flag), flag == tar.TypeLink:
 		return TypeFile
-	case tar.TypeSymlink:
+	case flag == tar.TypeSymlink:
 		return TypeLink
 	}
 
 	return TypeOther
+}
+
+// fileType reports whether an entry of type flag is a file with its
+// content in the archive: a regular one, or a sparse one (GNU tar --sparse
+// in the old GNU format, which Go reads with its holes filled in), or a
+// contiguous one, which is a regular file everywhere but on old Unixes.
+func fileType(flag byte) bool {
+	return flag == tar.TypeReg || flag == tar.TypeGNUSparse || flag == tar.TypeCont
+}
+
+// entrySize is the size of the content of an entry: that of a file, 0 for
+// anything else.
+func entrySize(header *tar.Header) int64 {
+	if fileType(header.Typeflag) {
+		return header.Size
+	}
+
+	return 0
+}
+
+// diskSize is about the disk space an entry of type flag with size bytes
+// of content takes: whole blocks for a file, one for a folder, none for a
+// link.
+func diskSize(flag byte, size int64) int64 {
+	switch {
+	case flag == tar.TypeDir:
+		return blockSize
+	case fileType(flag):
+		return (size + blockSize - 1) / blockSize * blockSize
+	}
+
+	return 0
 }
 
 // headBuffer keeps the start of what is written to it.

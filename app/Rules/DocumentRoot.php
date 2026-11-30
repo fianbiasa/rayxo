@@ -6,7 +6,7 @@ use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 
 /**
- * The folder a subdomain is served from ends up in web server configs, so
+ * The folder a website is served from ends up in web server configs, so
  * this mirrors the agent's own check: a folder relative to the home, inside
  * domains/ with at least one folder below it (tmp/ holds PHP sessions and
  * .trash/ deleted files, neither may be served), of folder names that do

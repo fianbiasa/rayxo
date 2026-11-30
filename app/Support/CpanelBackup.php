@@ -70,7 +70,7 @@ final class CpanelBackup extends ForeignBackup
      *
      * @throws ValidationException
      */
-    protected function domains(array $phpVersions, array &$notes): array
+    protected function domains(array $phpVersions, array $phpOptions, array &$notes): array
     {
         $main = self::yaml($this->files['userdata/main'] ?? '');
         $mainDomain = strtolower(self::scalar($main['main_domain'] ?? null) ?? ($this->account()['DNS'] ?? ''));
