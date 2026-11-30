@@ -77,7 +77,9 @@ class ApplyAccountTaskResult
 
         $this->quotas->applyToNewAccount($account, $task->actor);
 
-        $this->domains->dispatchPendingDomains($account, $task->actor);
+        // The websites of an account made again from a backup get their
+        // files from it (below), not a default page.
+        $this->domains->dispatchPendingDomains($account, $task->actor, defaultPages: ! $this->restores->bringsBackFiles($account));
 
         $this->restores->resume($account);
     }

@@ -282,14 +282,17 @@ class DomainService
 
     /**
      * Queue the set-up of domains that were added while the account was
-     * still being created, and send the account's DNS zones.
+     * still being created, and send the account's DNS zones. Without
+     * default pages, their new folders stay empty: those of an account made
+     * again from a backup get their files from there, and a default page
+     * would stay beside them.
      */
-    public function dispatchPendingDomains(User $account, ?User $actor): void
+    public function dispatchPendingDomains(User $account, ?User $actor, bool $defaultPages = true): void
     {
         $account->domains()
             ->where('status', DomainStatus::Pending)
             ->orderBy('id')
-            ->each(fn (Domain $domain) => $this->dispatchApply($domain, $account, $actor));
+            ->each(fn (Domain $domain) => $this->dispatchApply($domain, $account, $actor, defaultPage: $defaultPages));
 
         $this->dns->syncAccount($account, $actor);
     }
@@ -1045,8 +1048,10 @@ class DomainService
      * only while its certificate is active. A pointer tells the agent what
      * it does and which domain it belongs to; redirects are only sent when
      * there are any, so the payload of a plain website stays as it was.
+     * The agent writes a default page into a folder it makes for the
+     * website, unless defaultPage is off.
      */
-    private function dispatchApply(Domain $domain, User $account, ?User $actor, string $action = 'web.apply_domain'): void
+    private function dispatchApply(Domain $domain, User $account, ?User $actor, string $action = 'web.apply_domain', bool $defaultPage = true): void
     {
         $ssl = $domain->hasActiveSsl();
 
@@ -1086,6 +1091,11 @@ class DomainService
 
         if (! $runsPhp && $domain->pointer_mode !== PointerMode::Redirect) {
             $params['no_php'] = true;
+        }
+
+        // A pointer gets no default page anyway.
+        if (! $defaultPage && $domain->type !== DomainType::Pointer) {
+            $params['no_default_page'] = true;
         }
 
         if ($domain->type === DomainType::Pointer) {

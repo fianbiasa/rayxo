@@ -6,6 +6,7 @@ use App\Agent\AgentClient;
 use App\Agent\AgentException;
 use App\Enums\AccountStatus;
 use App\Enums\TaskStatus;
+use App\Events\AgentTaskFinished;
 use App\Jobs\ImportAccount;
 use App\Models\AccountImport;
 use App\Models\AccountRestore;
@@ -420,6 +421,40 @@ class AccountImportTest extends TestCase
         [, $converted] = collect($this->agentCalls)->last(fn (array $call): bool => $call[0] === 'backup.import_convert');
         $this->assertNull($converted['settings']['domains'][0]['document_root']);
         $this->assertContains('datest1.example has no public_html in the backup, so DirectAdmin served it from another folder: choose its website folder in Domains, such as domains/datest1.example/api/public, domains/datest1.example/landing, domains/datest1.example/shop/public.', $again->refresh()->notes);
+    }
+
+    public function test_an_imported_website_waits_for_its_files_without_a_default_page()
+    {
+        // DirectAdmin served datest1.example from its app's public folder,
+        // whose index.php comes with the restore: a default page made there
+        // before it would stay beside it.
+        $inspection = $this->directAdminInspection();
+        $inspection['folders'] = [
+            ['name' => 'domains/blog.datest1.example', 'type' => 'directory', 'bytes' => 30],
+            ['name' => 'domains/blog.datest1.example/public_html', 'type' => 'directory', 'bytes' => 30],
+            ['name' => 'domains/datest1.example', 'type' => 'directory', 'bytes' => 9000],
+            ['name' => 'domains/datest1.example/shop', 'type' => 'directory', 'bytes' => 7000],
+            ['name' => 'domains/datest2.example', 'type' => 'directory', 'bytes' => 100],
+            ['name' => 'domains/datest2.example/public_html', 'type' => 'directory', 'bytes' => 100],
+        ];
+        $inspection['web_folders'] = ['domains/blog.datest1.example/public_html', 'domains/datest1.example/shop/public', 'domains/datest2.example/public_html'];
+        $this->answers['backup.import_inspect'] = $inspection;
+        $this->answers['backup.server_list'] = ['backups' => [['name' => 'user.admin.datest1.tar.zst', 'size' => 11833, 'modified' => 1794728100]]];
+        $import = AccountImport::factory()->create(['file' => 'user.admin.datest1.tar.zst', 'actor_id' => $this->admin->id]);
+
+        app(AccountImportService::class)->run($import);
+
+        $account = User::query()->where('username', 'datest1')->sole();
+        $created = Task::query()->where('user_id', $account->id)->where('action', 'account.create')->sole();
+        $created->markSucceeded(['uid' => 1500, 'gid' => 1500]);
+        event(new AgentTaskFinished($created));
+
+        $websites = Task::query()->where('action', 'web.apply_domain')->get()->keyBy('payload.domain');
+        $this->assertSame(['domains/datest1.example/shop/public', true], [$websites['datest1.example']->payload['root'], $websites['datest1.example']->payload['no_default_page'] ?? null]);
+        $this->assertTrue($websites['datest2.example']->payload['no_default_page'] ?? null);
+        $this->assertTrue($websites['old.datest1.example']->payload['no_default_page'] ?? null);
+        $this->assertArrayNotHasKey('no_default_page', $websites['alias.example']->payload);
+        $this->assertGreaterThan($websites->max('id'), Task::query()->where('action', 'backup.server_restore')->sole()->id);
     }
 
     public function test_a_directadmin_public_html_that_links_elsewhere_is_served_from_its_folder()
