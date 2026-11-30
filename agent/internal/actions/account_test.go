@@ -241,14 +241,16 @@ func TestUnsuspendUnlocksTheAccount(t *testing.T) {
 		t.Fatalf("unexpected result %s", result)
 	}
 
-	// The apps start only once the website is unsuspended (suspended.inc is
-	// gone), or their units would refuse to start.
-	assertCalls(t, system, "lookup budi", "unlock budi", "web unsuspend budi", "node start budi", "db unlock budi", "pg unlock budi")
+	// The apps start last: once the website is unsuspended (suspended.inc is
+	// gone, or their units would refuse to start) and the databases they may
+	// connect to as they start are unlocked.
+	assertCalls(t, system, "lookup budi", "unlock budi", "web unsuspend budi", "db unlock budi", "pg unlock budi", "node start budi")
 }
 
 // When the Node.js apps cannot be stopped (or started again), the method
-// fails with a readable message and goes no further, so the suspend does not
-// look done while an app could still be restarted after the kill.
+// fails with a readable message. A suspend goes no further, so it does not
+// look done while an app could still be restarted after the kill; an
+// unsuspend starts the apps last, so the rest of the account is back.
 func TestNodeAppFailuresOfSuspendAndUnsuspendAreReadable(t *testing.T) {
 	for method, want := range map[string]struct {
 		message string
@@ -260,7 +262,7 @@ func TestNodeAppFailuresOfSuspendAndUnsuspendAreReadable(t *testing.T) {
 		},
 		"account.unsuspend": {
 			message: "could not start the Node.js apps of budi; the agent log has the details",
-			calls:   []string{"lookup budi", "unlock budi", "web unsuspend budi", "node start budi"},
+			calls:   []string{"lookup budi", "unlock budi", "web unsuspend budi", "db unlock budi", "pg unlock budi", "node start budi"},
 		},
 	} {
 		system := newFakeSystem()

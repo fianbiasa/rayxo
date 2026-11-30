@@ -332,17 +332,20 @@ func (a accountActions) unsuspend(ctx context.Context, raw json.RawMessage) (any
 		return nil, webError(err, "account "+user.Name)
 	}
 
-	// Only now that suspended.inc is gone may the apps start.
-	if err := a.nodeapps.StartAccount(ctx, user.Name); err != nil {
-		return nil, nodeappError(err, "start the Node.js apps of "+user.Name)
-	}
-
 	if err := a.databases.LockAccount(ctx, user.Name, false); err != nil {
 		return nil, databaseError(err, "unlock the database users of "+user.Name)
 	}
 
 	if err := a.postgres.LockAccount(ctx, user.Name, false); err != nil {
 		return nil, postgresError(err, "unlock the PostgreSQL roles of "+user.Name)
+	}
+
+	// The Node.js apps last: they may start only now that suspended.inc is
+	// gone, an app that connects to its database as it starts finds it
+	// unlocked, and an app that does not start leaves the rest of the
+	// account unsuspended.
+	if err := a.nodeapps.StartAccount(ctx, user.Name); err != nil {
+		return nil, nodeappError(err, "start the Node.js apps of "+user.Name)
 	}
 
 	return struct{}{}, nil
