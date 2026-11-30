@@ -113,4 +113,28 @@ class RunAgentTaskTest extends TestCase
 
         $this->assertSame(TaskStatus::Success, $task->fresh()->status);
     }
+
+    public function test_a_wordpress_install_waits_for_the_tasks_queued_for_its_account_before_it()
+    {
+        Queue::fake();
+
+        $account = User::factory()->create();
+        $database = Task::create(['user_id' => $account->id, 'action' => 'db.create_database', 'status' => TaskStatus::Queued]);
+        $install = Task::create(['user_id' => $account->id, 'action' => 'wordpress.install', 'status' => TaskStatus::Queued]);
+
+        $agent = $this->app->make(AgentClient::class);
+        $this->assertInstanceOf(FakeAgentClient::class, $agent);
+
+        (new RunAgentTask($install))->handle($agent);
+
+        $this->assertSame(TaskStatus::Queued, $install->fresh()->status);
+        $this->assertSame([], $agent->calls());
+
+        $database->markSucceeded([]);
+
+        (new RunAgentTask($install->fresh()))->handle($agent);
+
+        $this->assertSame(TaskStatus::Success, $install->fresh()->status);
+        $this->assertSame(['wordpress.install'], array_column($agent->calls(), 'method'));
+    }
 }

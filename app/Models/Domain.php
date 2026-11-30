@@ -269,6 +269,16 @@ class Domain extends Model
     }
 
     /**
+     * The WordPress sites in the website's folder.
+     *
+     * @return HasMany<WordpressSite, $this>
+     */
+    public function wordpressSites(): HasMany
+    {
+        return $this->hasMany(WordpressSite::class);
+    }
+
+    /**
      * The website's URL redirects.
      *
      * @return HasMany<UrlRedirect, $this>
