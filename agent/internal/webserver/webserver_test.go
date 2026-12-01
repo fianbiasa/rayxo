@@ -361,6 +361,26 @@ func TestApplyDomainSetsUpEverything(t *testing.T) {
 	}
 }
 
+func TestNginxVhostLogsWordPressSignInsForFail2ban(t *testing.T) {
+	env := newEnv(t)
+	env.mustApply(budiSite)
+
+	line := "combined if=$rayxo_wordpress_login;"
+
+	if nginx := env.read(env.nginxVhost("budi", "example.com")); strings.Contains(nginx, line) {
+		t.Fatal("logged sign-ins without a log to write them to")
+	}
+
+	env.cfg.WordpressLoginLog = "/var/log/rayxo/wordpress-login.log"
+	env.manager = New(env.cfg)
+	env.mustApply(budiSite)
+
+	assertContains(t, "nginx vhost", env.read(env.nginxVhost("budi", "example.com")),
+		"    access_log /var/log/rayxo/wordpress-login.log "+line+"\n",
+		"access_log "+env.cfg.LogDir+"/example.com.access.log;",
+	)
+}
+
 func TestRenderedNginxVhost(t *testing.T) {
 	env := newEnv(t)
 	env.mustApply(budiSite)

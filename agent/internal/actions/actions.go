@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 
 	"rayxo/agent/internal/accountcmd"
+	"rayxo/agent/internal/apps"
 	"rayxo/agent/internal/bandwidth"
 	"rayxo/agent/internal/bfm"
 	"rayxo/agent/internal/cgroup"
@@ -148,13 +149,25 @@ func Register(registry *rpc.Registry, config Config) {
 	}
 
 	// WP-CLI runs as the account, in its slice; the files of a site are
-	// handled by the files helper, as the account too.
+	// handled by the files helper, as the account too, and a staging copy's
+	// database is loaded as the account's owner user.
 	sites := wordpress.New(wordpress.Config{
+		Commands:  accountcmd.New(accountcmd.DefaultConfig()),
+		Files:     helper,
+		Databases: databases,
+	})
+
+	for name, method := range wordpressMethods(sysuser.System{}, sites) {
+		registry.Register(name, method)
+	}
+
+	// Apps from recipes (Laravel) are made with Composer, as the account.
+	installer := apps.New(apps.Config{
 		Commands: accountcmd.New(accountcmd.DefaultConfig()),
 		Files:    helper,
 	})
 
-	for name, method := range wordpressMethods(sysuser.System{}, sites) {
+	for name, method := range appMethods(sysuser.System{}, installer) {
 		registry.Register(name, method)
 	}
 

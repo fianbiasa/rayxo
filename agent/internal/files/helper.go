@@ -45,6 +45,9 @@ const (
 	OpSearch     = "search"
 	OpDiskUsage  = "disk_usage"
 	OpSizes      = "sizes"
+	// OpMirror makes a folder a copy of another (see Mirror): a staging
+	// copy of a WordPress site, and its way back.
+	OpMirror = "mirror"
 
 	// Backups of the account's own home (see backup.go).
 	OpBackupPack    = "backup_pack"
@@ -426,6 +429,8 @@ func Execute(home, op string, raw json.RawMessage, data *os.File) (any, error) {
 		return run(raw, func(p PathsParams) (any, error) { return h.DiskUsage(p.Paths), nil })
 	case OpSizes:
 		return run(raw, func(p PathParams) (any, error) { return h.Sizes(p.Path) })
+	case OpMirror:
+		return run(raw, func(p MirrorParams) (any, error) { return h.Mirror(p.Source, p.Destination, p.Exclude, p.Delete) })
 	case OpBackupPack:
 		return run(raw, func(p BackupPackParams) (any, error) { return h.BackupPack(p.Paths, p.Destination) })
 	case OpBackupExtract:

@@ -53,6 +53,10 @@ server {
 {{- end}}
 
     access_log {{.LogDir}}/{{.Domain}}.access.log;
+{{- if .WordpressLoginLog}}
+    # Sign-ins to WordPress, for fail2ban's wordpress-hard jail.
+    access_log {{.WordpressLoginLog}} combined if=$rayxo_wordpress_login;
+{{- end}}
     error_log {{.LogDir}}/{{.Domain}}.error.log;
 
     server_tokens off;
