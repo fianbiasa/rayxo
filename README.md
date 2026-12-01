@@ -25,7 +25,7 @@
   <img src=".github/screenshots/admin-dashboard.png" alt="Dashboard admin RAYXO" width="900">
 </p>
 
-> **Status:** rilis stabil, versi terbaru [v1.3.0](https://github.com/fianbiasa/rayxo/releases/latest). Lihat juga [Berikutnya](#berikutnya).
+> **Status:** rilis stabil, versi terbaru [v1.4.0](https://github.com/fianbiasa/rayxo/releases/latest). Lihat juga [Berikutnya](#berikutnya).
 
 ## Instalasi
 
@@ -68,7 +68,7 @@ Dengan syarat itu terpenuhi, `setup.sh` otomatis memasang **SSL Let's Encrypt** 
 <details>
 <summary><strong>Pilihan instalasi, email panel, dan lupa password</strong></summary>
 
-`setup.sh` dari sebuah rilis otomatis mengunduh paket rilis yang sama dari GitHub dan memverifikasi checksum-nya. Versi tertentu: `--version 1.3.0`. Versi PHP untuk website (default 7.4 sampai 8.5): `--php-versions "8.2 8.3 8.4"`; versi yang sudah terpasang tidak dihapus. `setup.sh` aman dijalankan ulang kalau berhenti di tengah. Pilihan lengkap: `bash setup.sh --help`.
+`setup.sh` dari sebuah rilis otomatis mengunduh paket rilis yang sama dari GitHub dan memverifikasi checksum-nya. Versi tertentu: `--version 1.4.0`. Versi PHP untuk website (default 7.4 sampai 8.5): `--php-versions "8.2 8.3 8.4"`; versi yang sudah terpasang tidak dihapus. `setup.sh` aman dijalankan ulang kalau berhenti di tengah. Pilihan lengkap: `bash setup.sh --help`.
 
 **Email panel** (verifikasi, reset password) dikirim lewat Postfix di server itu sendiri (port 587 dengan login `rayxo@<hostname>`) dan ditandatangani DKIM oleh OpenDKIM. Di akhir instalasi, `setup.sh` menampilkan rekaman DNS yang perlu dipasang beserta statusnya (✔/✘), dan menyimpannya di `/etc/rayxo/dns-records.txt`:
 
@@ -103,7 +103,8 @@ Password baru ditampilkan sekali, dan semua session lama akun itu dikeluarkan.
 - **Web:** domain, subdomain, alias, pointer, redirect; Nginx → Apache → PHP-FPM per akun dengan PHP 7.4–8.5 per domain dan ionCube Loader opsional; pengaturan per website (halaman error, folder berpassword, proteksi hotlink, tipe MIME, CGI, batas bandwidth dan disk); log dan laporan GoAccess. Aplikasi Node.js: jalankan sebuah domain sebagai app Node.js (Node 22) yang kamu build sendiri lewat SSH — panel menjalankannya dari folder website-nya sebagai service milik akun dalam sandbox (berhenti selama akun di-suspend, ikut backup, restore, dan pindah server) dan Nginx mengarahkan domain ke app itu.
 - **SSL:** Let's Encrypt otomatis termasuk wildcard dan `mail.<domain>`, sertifikat sendiri, CSR, dan self-signed.
 - **Database:** MariaDB dengan phpMyAdmin sekali klik, import/export, periksa dan perbaiki tabel, akses dari luar server per IP. PostgreSQL juga tersedia: database dan role per akun dengan detail koneksi siap pakai, plus import/export dump. Redis bisa dinyalakan sendiri oleh akun dari menu Redis: satu instance khusus akun lewat socket pribadi, dipakai dari website, SSH, dan cron job, dengan ekstensi phpredis di semua versi PHP (berhenti selama akun di-suspend).
-- **WordPress:** pasang WordPress sekali klik dari menu WordPress (database dan user-nya dibuat otomatis, bahasa Indonesia atau English), lalu kelola situsnya dari panel: update core, plugin, dan tema, ganti password admin, mode maintenance, dan hapus situs beserta database-nya bila mau. Situs WordPress yang sudah ada, misalnya pindahan dari cPanel atau DirectAdmin, bisa dicari dan dikelola juga. Semua dijalankan dengan WP-CLI sebagai user akun itu sendiri, di dalam batas resource-nya.
+- **WordPress:** pasang WordPress sekali klik dari menu WordPress (database dan user-nya dibuat otomatis, bahasa Indonesia atau English), lalu kelola situsnya dari panel: update core, plugin, dan tema, ganti password admin, mode maintenance, dan hapus situs beserta database-nya bila mau. Situs WordPress yang sudah ada, misalnya pindahan dari cPanel atau DirectAdmin, bisa dicari dan dikelola juga. Coba perubahan dulu di salinan staging (subdomain sendiri, database sendiri, bisa dikunci password), lalu terbitkan ke situs live; situs live dicadangkan dulu ke `~/backups` dan bisa dipulihkan dari halaman Backup. Tiap situs bisa diperbarui otomatis tiap malam (rilis minor saja, atau core, plugin, dan tema), dengan notifikasi kalau gagal, dan admin melihat daftar semua situs WordPress beserta versinya. Semua dijalankan dengan WP-CLI sebagai user akun itu sendiri, di dalam batas resource-nya.
+- **Aplikasi (Laravel):** pasang Laravel di folder sendiri dari sebuah domain lewat menu Aplikasi; RAYXO membuatnya dengan Composer sebagai user akun, dengan PHP 8.3 ke atas dan database SQLite atau MySQL sendiri, lalu domainnya menampilkan folder `public` aplikasi itu (`.htaccess` Laravel sendiri yang mengarahkan ke `index.php`).
 - **Email:** Postfix, Dovecot, Rspamd, dan Roundcube; forwarder, catch-all, autoresponder, filter, filter spam, DKIM/SPF/DMARC otomatis, batas kirim, antrean email, dan konfigurasi otomatis aplikasi email.
 - **DNS:** PowerDNS dengan template zone (juga template sendiri per reseller), editor record, dan nameserver sendiri per reseller.
 - **File & akses:** file manager, FTP/FTPS, SFTP, SSH dalam jail dengan SSH key dan Composer, cron job.
@@ -113,7 +114,7 @@ Password baru ditampilkan sekali, dan semua session lama akun itu dikeluarkan.
 - **WHMCS:** modul server yang membuat, men-suspend, mengaktifkan lagi, menghapus, dan mengganti paket atau password akun, login ke panel tanpa password dari WHMCS, dan sinkron pemakaian disk dan bandwidth. Unduh di [rayxopanel.com/download](https://rayxopanel.com/download/).
 - **Operasional:** REST API dengan login key, notifikasi email dan Telegram, tiket bantuan dengan lampiran, pesan massal, monitor layanan dengan watchdog, process monitor, editor file konfigurasi, riwayat login, task, dan audit log; update panel satu-klik dari panel (pilihan channel stable/beta, log langsung); deteksi config drift yang membandingkan konfigurasi yang dikelola panel dengan isi di server dan menawarkan tulis ulang.
 - **Bahasa:** panel dalam bahasa Indonesia dan English. Setiap pengguna memilih bahasanya sendiri (juga di halaman login) dan admin menentukan bahasa default server; pesan validasi, notifikasi, email, dan alert ikut bahasa penerimanya.
-- **Keamanan akun:** setiap akun hosting adalah user Linux sendiri; login panel dengan 2FA atau passkey; monitor brute-force (fail2ban) yang memblokir percobaan login beruntun ke SSH, FTP, email, dan panel, diatur dari panel (lihat blokir, buka blokir, whitelist IP); firewall (nftables) yang kamu kelola dari panel, mati sampai dinyalakan, dengan masa coba yang otomatis dikembalikan supaya kamu tidak terkunci; antivirus ClamAV yang kamu nyalakan dari panel untuk memindai lampiran email, file saat diakses, terjadwal, dan sesuai permintaan, dengan halaman Antivirus sendiri untuk mengelola karantina file terinfeksi (lihat asal & virusnya, pulihkan atau hapus) dan notifikasi saat virus ditemukan atau scan terjadwal gagal (scan yang gagal diulang sekali), mati sampai dinyalakan karena database signature-nya besar di memori; web application firewall ModSecurity dengan OWASP Core Rule Set yang kamu nyalakan dari panel (mode mati / deteksi-saja / aktif, bisa di-override per website, dengan log audit per domain), mati sampai dinyalakan.
+- **Keamanan akun:** setiap akun hosting adalah user Linux sendiri; login panel dengan 2FA atau passkey; monitor brute-force (fail2ban) yang memblokir percobaan login beruntun ke SSH, FTP, email, panel, dan WordPress, diatur dari panel (lihat blokir, buka blokir, whitelist IP); firewall (nftables) yang kamu kelola dari panel, mati sampai dinyalakan, dengan masa coba yang otomatis dikembalikan supaya kamu tidak terkunci; antivirus ClamAV yang kamu nyalakan dari panel untuk memindai lampiran email, file saat diakses, terjadwal, dan sesuai permintaan, dengan halaman Antivirus sendiri untuk mengelola karantina file terinfeksi (lihat asal & virusnya, pulihkan atau hapus) dan notifikasi saat virus ditemukan atau scan terjadwal gagal (scan yang gagal diulang sekali), mati sampai dinyalakan karena database signature-nya besar di memori; web application firewall ModSecurity dengan OWASP Core Rule Set yang kamu nyalakan dari panel (mode mati / deteksi-saja / aktif, bisa di-override per website, dengan log audit per domain), mati sampai dinyalakan.
 
 <details>
 <summary><strong>Screenshot lainnya</strong></summary>
@@ -157,11 +158,11 @@ Repo ini berisi kode sumber lengkap. Server tidak membangun apa pun: `setup.sh` 
 
 ## Berikutnya
 
-RAYXO 1.0.0 adalah rilis stabil pertama: seluruh target fitur sampai siap produksi sudah ada, plus beberapa fitur lanjutan yang dimajukan (Redis, ClamAV, PostgreSQL, aplikasi Node.js). RAYXO 1.1.0 menambahkan Composer untuk akun hosting dan avatar Gravatar di panel, RAYXO 1.2.0 menghadirkan panel dalam dua bahasa (Indonesia & English), dan RAYXO 1.3.0 menambahkan installer dan manager WordPress. Rencana berikutnya:
+RAYXO 1.0.0 adalah rilis stabil pertama: seluruh target fitur sampai siap produksi sudah ada, plus beberapa fitur lanjutan yang dimajukan (Redis, ClamAV, PostgreSQL, aplikasi Node.js). RAYXO 1.1.0 menambahkan Composer untuk akun hosting dan avatar Gravatar di panel, RAYXO 1.2.0 menghadirkan panel dalam dua bahasa (Indonesia & English), RAYXO 1.3.0 menambahkan installer dan manager WordPress, dan RAYXO 1.4.0 menambahkan staging dan update otomatis WordPress serta installer aplikasi Laravel. Rencana berikutnya:
 
-| Versi | Isi                                                                                                                                                         |
-| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Nanti | Staging dan update otomatis WordPress, installer aplikasi lain, Git deploy, aplikasi Python, DNSSEC, mailing list, multi-server & DNS cluster, dan lainnya. |
+| Versi | Isi                                                                                                                  |
+| ----- | -------------------------------------------------------------------------------------------------------------------- |
+| Nanti | Aplikasi Python, Git deploy, installer aplikasi lain, DNSSEC, mailing list, multi-server & DNS cluster, dan lainnya. |
 
 Panel dirancang untuk menjual shared hosting (Admin → Reseller → User) di satu server; desain agent sudah disiapkan untuk multi-server.
 
