@@ -39,13 +39,15 @@ type BackupMeta struct {
 }
 
 // BackupPack packs paths (BackupFolder first, then the files of the home
-// the backup holds) into a new tar.gz at destination, as Compress does.
+// the backup holds) into a new tar.gz at destination, as Compress does,
+// but each under its path from the home, so a restore puts a folder deep
+// in the home (the folder of one website, say) back where it was.
 func (h *Home) BackupPack(paths []string, destination string) (Entry, error) {
 	if !strings.HasSuffix(destination, ".tar.gz") {
 		return Entry{}, errorf(ReasonInvalid, "a backup must be a .tar.gz file")
 	}
 
-	return h.compress(paths, destination, FormatTarGz, MaxBackupEntries, true)
+	return h.compress(paths, destination, FormatTarGz, MaxBackupEntries, true, byPath)
 }
 
 // BackupExtract unpacks the entries of backup archive whose first folder

@@ -337,3 +337,34 @@ func TestABackupStreamSkipsWhatTheAccountCannotRead(t *testing.T) {
 		t.Error("compressed a folder with an unreadable file")
 	}
 }
+
+func TestBackupPackKeepsAFolderDeepInTheHomeWhereItWas(t *testing.T) {
+	h, home, _ := newHome(t)
+
+	writeFile(t, filepath.Join(home, BackupManifest), "{}", 0o600)
+	writeFile(t, filepath.Join(home, "domains/example.com/public_html/index.php"), "site", 0o644)
+
+	if err := os.Mkdir(filepath.Join(home, "backups"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := h.BackupPack([]string{BackupFolder, "domains/example.com/public_html"}, "backups/site.tar.gz"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.RemoveAll(filepath.Join(home, "domains")); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := h.BackupExtract("backups/site.tar.gz", "", nil, []string{BackupFolder}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if readFile(t, filepath.Join(home, "domains/example.com/public_html/index.php")) != "site" {
+		t.Fatal("the website folder did not come back where it was")
+	}
+
+	if _, err := os.Lstat(filepath.Join(home, "public_html")); err == nil {
+		t.Fatal("the website folder came back at the top of the home")
+	}
+}
