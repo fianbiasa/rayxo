@@ -131,10 +131,12 @@ type InstallOptions struct {
 	TablePrefix string
 }
 
-// UpdateOptions say what to update: the core, and all or some plugins and
-// themes (by their slugs).
+// UpdateOptions say what to update: the core (to the newest release, or
+// with CoreMinor only to the newest of its own major version), and all or
+// some plugins and themes (by their slugs).
 type UpdateOptions struct {
 	Core       bool
+	CoreMinor  bool
 	AllPlugins bool
 	Plugins    []string
 	AllThemes  bool
@@ -201,6 +203,8 @@ type Config struct {
 	PHPInstalled func(version string) bool
 	Commands     Commands
 	Files        Files
+	// Databases dumps and loads databases, for staging copies.
+	Databases Databases
 }
 
 // Manager installs and looks after WordPress sites.
@@ -518,7 +522,12 @@ func (m *Manager) Update(ctx context.Context, site Site, opts UpdateOptions) (In
 	var failures []string
 
 	if opts.Core {
-		if _, err := m.wp(ctx, site, updateTimeout, nil, append(skipLoading(), "core", "update")...); err != nil {
+		core := append(skipLoading(), "core", "update")
+		if opts.CoreMinor {
+			core = append(core, "--minor")
+		}
+
+		if _, err := m.wp(ctx, site, updateTimeout, nil, core...); err != nil {
 			failures = append(failures, err.Error())
 		} else if _, err := m.wp(ctx, site, updateTimeout, nil, append(skipLoading(), "core", "update-db")...); err != nil {
 			failures = append(failures, err.Error())

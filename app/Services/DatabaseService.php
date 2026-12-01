@@ -78,6 +78,24 @@ class DatabaseService
     }
 
     /**
+     * The first name, <prefix>1, <prefix>2 and on, that neither a database
+     * nor a database user of the account has, for one made along with a
+     * WordPress site or an app (the part after "<username>_").
+     */
+    public function freeName(User $account, string $prefix): string
+    {
+        $taken = $account->databases()->pluck('name')
+            ->merge($account->databaseUsers()->pluck('name'))
+            ->flip();
+
+        for ($number = 1; ; $number++) {
+            if (! $taken->has($account->username.'_'.$prefix.$number)) {
+                return $prefix.$number;
+            }
+        }
+    }
+
+    /**
      * Drop a database and everyone's access to it. The panel record goes
      * once the agent reports success.
      *

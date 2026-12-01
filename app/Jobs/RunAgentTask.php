@@ -45,16 +45,23 @@ class RunAgentTask implements ShouldQueue
         'wordpress.install' => 25 * 60,
         'wordpress.info' => 30 * 60,
         'wordpress.update' => 3600,
+        // A staging copy moves a whole site and its database; pushing it
+        // back takes a snapshot of the live site first.
+        'wordpress.clone' => 2 * 3600,
+        'wordpress.push' => 3 * 3600,
+        // Composer downloads the app and its packages.
+        'app.install' => 30 * 60,
     ];
 
     /**
      * Tasks that need the ones queued for the account before them done
      * first: a restore fills the databases and mailboxes queued before it,
-     * and an install needs the database and user queued just before it.
+     * an install needs the database and user queued just before it, and a
+     * staging copy its subdomain too.
      *
      * @var list<string>
      */
-    public const WAITS_FOR_EARLIER_TASKS = ['backup.server_restore', 'wordpress.install'];
+    public const WAITS_FOR_EARLIER_TASKS = ['backup.server_restore', 'wordpress.install', 'wordpress.clone', 'app.install'];
 
     /**
      * Tasks that run on the backups queue, with the automatic backups,

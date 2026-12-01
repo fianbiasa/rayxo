@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,9 @@ type wordpressSites interface {
 	SetMaintenance(ctx context.Context, site wordpress.Site, on bool) error
 	Delete(ctx context.Context, site wordpress.Site) error
 	Scan(ctx context.Context, account wordpress.Account, roots []string) ([]wordpress.Found, error)
+	Clone(ctx context.Context, source, target wordpress.Site, opts wordpress.CloneOptions) (wordpress.Info, error)
+	Push(ctx context.Context, staging, live wordpress.Site, opts wordpress.PushOptions) (wordpress.Info, error)
+	RemoveFolder(ctx context.Context, account wordpress.Account, folder string) error
 }
 
 var (
@@ -63,15 +67,21 @@ func (p wordpressSiteParams) validate() error {
 		return err
 	}
 
-	if err := checkWebsiteFolder(p.Root); err != nil {
+	return validateSiteFolder(p.Root, p.Path, p.PHPVersion)
+}
+
+// validateSiteFolder accepts the folder of a site: its domain's website
+// folder, the folder inside it, and the domain's PHP version.
+func validateSiteFolder(root, path, phpVersion string) error {
+	if err := checkWebsiteFolder(root); err != nil {
 		return err
 	}
 
-	if !wordpress.ValidSubPath(p.Path) {
-		return fmt.Errorf("path %q must be at most two folder names of letters, digits, dots, dashes and underscores", p.Path)
+	if !wordpress.ValidSubPath(path) {
+		return fmt.Errorf("path %q must be at most two folder names of letters, digits, dots, dashes and underscores", path)
 	}
 
-	return validate.PHPVersion(p.PHPVersion)
+	return validate.PHPVersion(phpVersion)
 }
 
 // wordpressInstallParams are the params of wordpress.install: the site and
@@ -125,32 +135,207 @@ func (p wordpressInstallParams) validate() error {
 		return fmt.Errorf("version %q must look like 6.7 or 6.7.1", p.Version)
 	}
 
-	prefix := p.Username + "_"
-
-	if len(p.DBName) > 64 || !strings.HasPrefix(p.DBName, prefix) || !wpDBNamePattern.MatchString(p.DBName) {
-		return errors.New("db_name must be one of the account's databases")
+	if !wpTablePrefixRegex.MatchString(p.TablePrefix) {
+		return errors.New("table_prefix must be lowercase letters, digits and underscores ending in _")
 	}
 
-	if len(p.DBUser) > 32 || !strings.HasPrefix(p.DBUser, prefix) || !wpDBNamePattern.MatchString(p.DBUser) {
+	return validateSiteDatabase(p.Username, p.DBName, p.DBUser, p.DBPassword)
+}
+
+// validateSiteDatabase accepts a database and user of the account, and the
+// user's password, which goes into wp-config.php as it is.
+func validateSiteDatabase(username, name, user, password string) error {
+	if err := validateAccountDatabase(username, name); err != nil {
+		return err
+	}
+
+	prefix := username + "_"
+
+	if len(user) > 32 || !strings.HasPrefix(user, prefix) || !wpDBNamePattern.MatchString(user) {
 		return errors.New("db_user must be one of the account's database users")
 	}
 
-	if !wpDBPasswordRegexp.MatchString(p.DBPassword) {
+	if !wpDBPasswordRegexp.MatchString(password) {
 		return errors.New("db_password must be 16 to 64 letters and digits")
 	}
 
-	if !wpTablePrefixRegex.MatchString(p.TablePrefix) {
-		return errors.New("table_prefix must be lowercase letters, digits and underscores ending in _")
+	return nil
+}
+
+func validateAccountDatabase(username, name string) error {
+	if len(name) > 64 || !strings.HasPrefix(name, username+"_") || !wpDBNamePattern.MatchString(name) {
+		return fmt.Errorf("database %q must be one of the account's databases", name)
+	}
+
+	return nil
+}
+
+// wordpressFolderParams name another site of the same account: the folder
+// its domain serves, the folder inside it, and the domain's PHP version.
+type wordpressFolderParams struct {
+	Root       string `json:"root"`
+	Path       string `json:"path"`
+	PHPVersion string `json:"php_version"`
+}
+
+func (p wordpressFolderParams) validate() error {
+	return validateSiteFolder(p.Root, p.Path, p.PHPVersion)
+}
+
+// validateExclude accepts folders inside a site's folder, relative to it.
+func validateExclude(paths []string) error {
+	if len(paths) > files.MaxMirrorExclude {
+		return fmt.Errorf("exclude may name at most %d folders", files.MaxMirrorExclude)
+	}
+
+	for _, path := range paths {
+		if path == "" || files.CheckPath(path) != nil {
+			return fmt.Errorf("exclude: %q is not a folder inside the site's folder", path)
+		}
+	}
+
+	return nil
+}
+
+// wordpressCloneParams are the params of wordpress.clone: the staging copy
+// to make (the site named at the top), the site it copies, the address the
+// copy answers on, its own database and user, and the folders inside the
+// site's folder that belong to something else.
+type wordpressCloneParams struct {
+	wordpressSiteParams
+	Source           wordpressFolderParams `json:"source"`
+	URL              string                `json:"url"`
+	SourceDatabase   string                `json:"source_database"`
+	Database         string                `json:"database"`
+	DatabaseUser     string                `json:"database_user"`
+	DatabasePassword string                `json:"database_password"`
+	Exclude          []string              `json:"exclude"`
+}
+
+func (p wordpressCloneParams) validate() error {
+	if err := p.wordpressSiteParams.validate(); err != nil {
+		return err
+	}
+
+	if err := p.Source.validate(); err != nil {
+		return fmt.Errorf("source: %w", err)
+	}
+
+	if p.Source.Root == p.Root && p.Source.Path == p.Path {
+		return errors.New("a site cannot be copied onto itself")
+	}
+
+	if err := validateSiteURL(p.URL); err != nil {
+		return err
+	}
+
+	if err := validateAccountDatabase(p.Username, p.SourceDatabase); err != nil {
+		return err
+	}
+
+	if p.SourceDatabase == p.Database {
+		return errors.New("the copy needs a database of its own")
+	}
+
+	if err := validateSiteDatabase(p.Username, p.Database, p.DatabaseUser, p.DatabasePassword); err != nil {
+		return err
+	}
+
+	return validateExclude(p.Exclude)
+}
+
+// wordpressSnapshotParams are the backup a push takes of the site first:
+// its name in ~/backups, and the manifest and settings every backup of the
+// account starts with.
+type wordpressSnapshotParams struct {
+	Name     string          `json:"name"`
+	Manifest json.RawMessage `json:"manifest"`
+	Settings json.RawMessage `json:"settings"`
+}
+
+// wordpressPushParams are the params of wordpress.push: the staging copy
+// (the site named at the top), the site it replaces, both databases, the
+// folders inside the site's folder that belong to something else, and the
+// snapshot taken first.
+type wordpressPushParams struct {
+	wordpressSiteParams
+	Live         wordpressFolderParams   `json:"live"`
+	Database     string                  `json:"database"`
+	LiveDatabase string                  `json:"live_database"`
+	Exclude      []string                `json:"exclude"`
+	Snapshot     wordpressSnapshotParams `json:"snapshot"`
+}
+
+func (p wordpressPushParams) validate() error {
+	if err := p.wordpressSiteParams.validate(); err != nil {
+		return err
+	}
+
+	if err := p.Live.validate(); err != nil {
+		return fmt.Errorf("live: %w", err)
+	}
+
+	if p.Live.Root == p.Root && p.Live.Path == p.Path {
+		return errors.New("a copy cannot replace itself")
+	}
+
+	for _, name := range []string{p.Database, p.LiveDatabase} {
+		if err := validateAccountDatabase(p.Username, name); err != nil {
+			return err
+		}
+	}
+
+	if p.Database == p.LiveDatabase {
+		return errors.New("the copy and the site cannot share a database")
+	}
+
+	if err := validateBackupName(p.Snapshot.Name); err != nil {
+		return err
+	}
+
+	for name, value := range map[string]json.RawMessage{"manifest": p.Snapshot.Manifest, "settings": p.Snapshot.Settings} {
+		if len(value) > maxBackupJSON || !json.Valid(value) || !bytes.HasPrefix(bytes.TrimSpace(value), []byte("{")) {
+			return fmt.Errorf("snapshot %s must be a JSON object of at most %d bytes", name, maxBackupJSON)
+		}
+	}
+
+	return validateExclude(p.Exclude)
+}
+
+// wordpressDeleteParams are the params of wordpress.delete: the site, and
+// for a staging copy the website folder made for it, which goes whole.
+type wordpressDeleteParams struct {
+	wordpressSiteParams
+	RemoveFolder string `json:"remove_folder"`
+}
+
+func (p wordpressDeleteParams) validate() error {
+	if err := p.wordpressSiteParams.validate(); err != nil {
+		return err
+	}
+
+	if p.RemoveFolder == "" {
+		return nil
+	}
+
+	name, ok := strings.CutPrefix(p.RemoveFolder, "domains/")
+	if !ok || validate.Domain(name) != nil {
+		return fmt.Errorf("remove_folder %q must be the folder of a website, domains/<name>", p.RemoveFolder)
+	}
+
+	if !strings.HasPrefix(p.Root+"/", p.RemoveFolder+"/") {
+		return errors.New("remove_folder must hold the site")
 	}
 
 	return nil
 }
 
 // wordpressUpdateParams are the params of wordpress.update: the site and
-// what to update.
+// what to update. CoreMinor keeps the core to its major version.
 type wordpressUpdateParams struct {
 	wordpressSiteParams
 	Core       bool     `json:"core"`
+	CoreMinor  bool     `json:"core_minor"`
 	AllPlugins bool     `json:"all_plugins"`
 	Plugins    []string `json:"plugins"`
 	AllThemes  bool     `json:"all_themes"`
@@ -289,9 +474,76 @@ func wordpressMethods(system accountSystem, sites wordpressSites) map[string]rpc
 		"wordpress.update":         {Handler: actions.update, LockKey: webLockKey[wordpressUpdateParams], Timeout: time.Hour},
 		"wordpress.reset_password": {Handler: actions.resetPassword, LockKey: webLockKey[wordpressPasswordParams]},
 		"wordpress.maintenance":    {Handler: actions.maintenance, LockKey: webLockKey[wordpressMaintenanceParams]},
-		"wordpress.delete":         {Handler: actions.remove, LockKey: webLockKey[wordpressSiteParams]},
+		"wordpress.delete":         {Handler: actions.remove, LockKey: webLockKey[wordpressDeleteParams]},
 		"wordpress.scan":           {Handler: actions.scan, LockKey: webLockKey[wordpressScanParams]},
+		// A copy moves the whole site and its database, twice for a push
+		// (its snapshot first).
+		"wordpress.clone": {Handler: actions.clone, LockKey: webLockKey[wordpressCloneParams], Timeout: 2 * time.Hour},
+		"wordpress.push":  {Handler: actions.push, LockKey: webLockKey[wordpressPushParams], Timeout: 3 * time.Hour},
 	}
+}
+
+// otherSite makes the site of the same account that folder names.
+func otherSite(site wordpress.Site, folder wordpressFolderParams) wordpress.Site {
+	return wordpress.Site{Account: site.Account, Root: folder.Root, Path: folder.Path, PHPVersion: folder.PHPVersion}
+}
+
+// clone implements wordpress.clone: make a staging copy of a site, with its
+// own database, answering on its own address.
+func (w wordpressActions) clone(ctx context.Context, raw json.RawMessage) (any, error) {
+	params, err := decodeWebParams[wordpressCloneParams](raw)
+	if err != nil {
+		return nil, err
+	}
+
+	target, err := w.site(ctx, params.wordpressSiteParams)
+	if err != nil {
+		return nil, err
+	}
+
+	info, err := w.sites.Clone(ctx, otherSite(target, params.Source), target, wordpress.CloneOptions{
+		URL:              params.URL,
+		SourceDatabase:   params.SourceDatabase,
+		Database:         params.Database,
+		DatabaseUser:     params.DatabaseUser,
+		DatabasePassword: params.DatabasePassword,
+		Exclude:          params.Exclude,
+	})
+	if err != nil {
+		return nil, wordpressError(err, "copy a WordPress site of "+params.Username)
+	}
+
+	return info, nil
+}
+
+// push implements wordpress.push: back up the site, then make it what its
+// staging copy is; reports the site as wordpress.info does.
+func (w wordpressActions) push(ctx context.Context, raw json.RawMessage) (any, error) {
+	params, err := decodeWebParams[wordpressPushParams](raw)
+	if err != nil {
+		return nil, err
+	}
+
+	staging, err := w.site(ctx, params.wordpressSiteParams)
+	if err != nil {
+		return nil, err
+	}
+
+	info, err := w.sites.Push(ctx, staging, otherSite(staging, params.Live), wordpress.PushOptions{
+		Database:     params.Database,
+		LiveDatabase: params.LiveDatabase,
+		Exclude:      params.Exclude,
+		Snapshot: wordpress.Snapshot{
+			Name:     params.Snapshot.Name,
+			Manifest: params.Snapshot.Manifest,
+			Settings: params.Snapshot.Settings,
+		},
+	})
+	if err != nil {
+		return nil, wordpressError(err, "push a WordPress staging copy of "+params.Username)
+	}
+
+	return info, nil
 }
 
 // site looks up the account of params and makes the site it names.
@@ -379,6 +631,7 @@ func (w wordpressActions) update(ctx context.Context, raw json.RawMessage) (any,
 
 	info, err := w.sites.Update(ctx, site, wordpress.UpdateOptions{
 		Core:       params.Core,
+		CoreMinor:  params.CoreMinor,
 		AllPlugins: params.AllPlugins,
 		Plugins:    params.Plugins,
 		AllThemes:  params.AllThemes,
@@ -430,20 +683,27 @@ func (w wordpressActions) maintenance(ctx context.Context, raw json.RawMessage) 
 }
 
 // remove implements wordpress.delete: remove the site's WordPress files;
-// other files in its folder stay.
+// other files in its folder stay, unless it is a staging copy whose
+// website folder goes whole.
 func (w wordpressActions) remove(ctx context.Context, raw json.RawMessage) (any, error) {
-	params, err := decodeWebParams[wordpressSiteParams](raw)
+	params, err := decodeWebParams[wordpressDeleteParams](raw)
 	if err != nil {
 		return nil, err
 	}
 
-	site, err := w.site(ctx, params)
+	site, err := w.site(ctx, params.wordpressSiteParams)
 	if err != nil {
 		return nil, err
 	}
 
 	if err := w.sites.Delete(ctx, site); err != nil {
 		return nil, wordpressError(err, "remove the WordPress site of "+params.Username)
+	}
+
+	if params.RemoveFolder != "" {
+		if err := w.sites.RemoveFolder(ctx, site.Account, params.RemoveFolder); err != nil {
+			return nil, wordpressError(err, "remove the folder of a WordPress staging copy of "+params.Username)
+		}
 	}
 
 	return struct{}{}, nil

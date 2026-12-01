@@ -86,6 +86,12 @@ const eventLabels: Record<
             'The configuration on the server differs from what RAYXO should have written.',
         ),
     },
+    wordpress: {
+        title: tk('WordPress updates'),
+        description: tk(
+            'The automatic nightly update of a WordPress site does not finish.',
+        ),
+    },
     virus_found: {
         title: tk('Antivirus'),
         description: tk(

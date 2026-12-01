@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\WordpressAutoUpdate;
 use App\Enums\WordpressSiteStatus;
 use App\Enums\WwwMode;
 use Database\Factories\WordpressSiteFactory;
@@ -9,6 +10,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 /**
@@ -30,6 +32,8 @@ use Illuminate\Support\Carbon;
  * @property string $path
  * @property int|null $database_id
  * @property int|null $database_user_id
+ * @property int|null $staging_of_id
+ * @property WordpressAutoUpdate $auto_update
  * @property WordpressSiteStatus $status
  * @property string|null $task_id
  * @property string|null $version
@@ -48,6 +52,8 @@ use Illuminate\Support\Carbon;
  * @property-read Database|null $database
  * @property-read DatabaseUser|null $databaseUser
  * @property-read Task|null $task
+ * @property-read WordpressSite|null $stagingOf
+ * @property-read WordpressSite|null $staging
  */
 #[Fillable(['path'])]
 class WordpressSite extends Model
@@ -69,6 +75,7 @@ class WordpressSite extends Model
         'path' => '',
         'status' => 'installing',
         'maintenance' => false,
+        'auto_update' => 'off',
     ];
 
     /**
@@ -80,6 +87,7 @@ class WordpressSite extends Model
     {
         return [
             'status' => WordpressSiteStatus::class,
+            'auto_update' => WordpressAutoUpdate::class,
             'plugins' => 'array',
             'themes' => 'array',
             'admins' => 'array',
@@ -136,6 +144,45 @@ class WordpressSite extends Model
     public function task(): BelongsTo
     {
         return $this->belongsTo(Task::class);
+    }
+
+    /**
+     * The live site this one is a staging copy of.
+     *
+     * @return BelongsTo<WordpressSite, $this>
+     */
+    public function stagingOf(): BelongsTo
+    {
+        return $this->belongsTo(WordpressSite::class, 'staging_of_id');
+    }
+
+    /**
+     * The staging copy of this site, if it has one.
+     *
+     * @return HasOne<WordpressSite, $this>
+     */
+    public function staging(): HasOne
+    {
+        return $this->hasOne(WordpressSite::class, 'staging_of_id');
+    }
+
+    /**
+     * Whether the site is a staging copy of another.
+     */
+    public function isStaging(): bool
+    {
+        return $this->staging_of_id !== null;
+    }
+
+    /**
+     * The folder the site lives in, relative to the home: its domain's
+     * website folder, or a folder inside it.
+     */
+    public function folder(): string
+    {
+        $root = (string) $this->domain->documentRoot();
+
+        return $this->path === '' ? $root : $root.'/'.$this->path;
     }
 
     /**

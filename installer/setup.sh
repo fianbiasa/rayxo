@@ -122,6 +122,16 @@ readonly RELEASE_SIGNING_FPR='5D86B590BE967DF1932D97B9349BCB654A86560D'
 # hold a record that just changed (a Cloudflare node kept an old PTR for its
 # whole TTL), so a check that fails with one asks the next before failing.
 readonly DNS_RESOLVERS=("https://cloudflare-dns.com/dns-query" "https://dns.google/resolve")
+# The addresses Cloudflare's proxy reaches websites from
+# (https://www.cloudflare.com/ips/); a sign-in through it is not counted by
+# fail2ban, which would otherwise block Cloudflare itself.
+readonly CLOUDFLARE_RANGES=(
+    173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18
+    108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17
+    162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22
+    2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32
+    2a06:98c0::/29 2c0f:f248::/32
+)
 readonly POLICY_RC="/usr/sbin/policy-rc.d"
 readonly POLICY_RC_MARKER="# rayxo setup.sh: temporary"
 # The site PHP versions installed so far, one per line, so an upgrade keeps
@@ -2585,15 +2595,73 @@ datepattern = ^\[%%Y-%%m-%%d %%H:%%M:%%S\]
 ignoreregex =
 F2B_FILTER
 
+    # WordPress sign-ins of every website, from the log Nginx writes them to
+    # (see configure_web): repeated failed sign-ins and XML-RPC floods are
+    # blocked from the web ports. The threshold is loose on purpose, so a
+    # visitor who mistypes a password, or an app that talks XML-RPC, is not
+    # blocked.
+    cat >>/etc/fail2ban/jail.local <<F2B_WORDPRESS
+
+[wordpress-hard]
+enabled = true
+backend = auto
+filter = rayxo-wordpress
+logpath = $LOG_DIR/wordpress-login.log
+port = http,https
+maxretry = 20
+findtime = 10m
+F2B_WORDPRESS
+
+    wordpress_fail2ban_filter >/etc/fail2ban/filter.d/rayxo-wordpress.conf
+
     # fail2ban refuses to start a jail whose log file is missing, so make sure
-    # it exists before the service starts; never truncate one that is there.
+    # they exist before the service starts; never truncate one that is there.
     if [[ ! -e "$DATA_DIR/storage/logs/auth.log" ]]; then
         install -o "$PANEL_USER" -g "$PANEL_USER" -m 0640 /dev/null "$DATA_DIR/storage/logs/auth.log"
     fi
 
+    if [[ ! -e "$LOG_DIR/wordpress-login.log" ]]; then
+        install -o root -g adm -m 0640 /dev/null "$LOG_DIR/wordpress-login.log"
+    fi
+
     quietly systemctl enable fail2ban
     systemctl restart fail2ban
-    info "fail2ban aktif (SSH, FTP, IMAP/POP3, SMTP, login panel)"
+    info "fail2ban aktif (SSH, FTP, IMAP/POP3, SMTP, login panel, WordPress)"
+}
+
+# Sign-ins to WordPress and its XML-RPC: every website logs these POSTs to
+# one more file as well (the agent's vhost template, if=$rayxo_wordpress_login),
+# which fail2ban's wordpress-hard jail reads, so it never has to go through
+# all the traffic of every website. A request through Cloudflare comes from
+# Cloudflare's address, not the visitor's; those are left out, so the jail
+# never blocks Cloudflare (and every website behind it). Nginx config for
+# the http block, written into conf.d/rayxo-sites.conf by configure_web.
+wordpress_login_map() {
+    printf '\ngeo $rayxo_cloudflare {\n'
+    printf '    default 0;\n'
+    local range
+    for range in "${CLOUDFLARE_RANGES[@]}"; do
+        printf '    %s 1;\n' "$range"
+    done
+    printf '}\n'
+    printf '\nmap "$rayxo_cloudflare:$request_method:$uri" $rayxo_wordpress_login {\n'
+    printf '    default 0;\n'
+    printf '    "~^0:POST:/(?:.*/)?(?:wp-login|xmlrpc)\\.php$" 1;\n'
+    printf '}\n'
+}
+
+# The filter of the wordpress-hard jail, for the log Nginx writes in its
+# combined format (see configure_web). WordPress answers a failed sign-in
+# with its form again (200) and a good one with a redirect, so a POST to
+# wp-login.php answered with 200 failed; every POST to xmlrpc.php counts,
+# since a failed XML-RPC sign-in is a 200 too.
+wordpress_fail2ban_filter() {
+    cat <<'F2B_FILTER'
+# Managed by rayxo setup.sh; changes are overwritten.
+[Definition]
+failregex = ^<HOST> \S+ \S+ \[[^\]]*\] "POST /(?:[^" ]*/)?(?:wp-login|xmlrpc)\.php(?:\?[^" ]*)? HTTP/[0-9.]+" 200\s
+ignoreregex =
+F2B_FILTER
 }
 
 # DNS for the zones of hosting accounts. PowerDNS Authoritative serves them
@@ -3413,6 +3481,8 @@ CONF
         printf '    default upgrade;\n'
         printf "    ''      close;\n"
         printf '}\n'
+
+        wordpress_login_map
 
         # Room for long domain names (253 characters plus "www.") and many
         # websites; with the defaults, nginx -t fails on a long name.

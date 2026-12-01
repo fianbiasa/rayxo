@@ -3,6 +3,7 @@ import {
     Archive,
     ArrowLeftRight,
     Activity,
+    Blocks,
     BrickWall,
     Bug,
     ChartColumn,
@@ -37,6 +38,7 @@ import {
 } from 'lucide-react';
 import { t } from '@/lib/i18n';
 import { dashboard } from '@/routes';
+import { index as appsIndex } from '@/routes/apps';
 import { index as backupsIndex } from '@/routes/backups';
 import { index as cronJobsIndex } from '@/routes/cron-jobs';
 import { index as databasesIndex } from '@/routes/databases';
@@ -49,6 +51,7 @@ import { index as bruteForceIndex } from '@/routes/admin/brute-force';
 import { index as firewallIndex } from '@/routes/admin/firewall';
 import { index as serverBackupsIndex } from '@/routes/admin/backups';
 import { index as transfersIndex } from '@/routes/admin/transfers';
+import { index as adminWordpressIndex } from '@/routes/admin/wordpress';
 import { index as ipAddressesIndex } from '@/routes/admin/ip-addresses';
 import { index as loginHistoryIndex } from '@/routes/admin/login-history';
 import { index as adminDnsIndex } from '@/routes/admin/dns';
@@ -222,6 +225,11 @@ export function useNavigation(): {
             href: transfersIndex(),
             icon: ArrowLeftRight,
         };
+        const adminWordpress: NavItem = {
+            title: 'WordPress',
+            href: adminWordpressIndex(),
+            icon: Newspaper,
+        };
 
         sections.push(
             {
@@ -233,6 +241,7 @@ export function useNavigation(): {
                     resellerPackages,
                     adminDns,
                     statistics,
+                    adminWordpress,
                     ticketsItem,
                     announcementsItem,
                 ],
@@ -299,6 +308,11 @@ export function useNavigation(): {
             href: wordpressIndex(),
             icon: Newspaper,
         };
+        const apps: NavItem = {
+            title: t('Apps'),
+            href: appsIndex(),
+            icon: Blocks,
+        };
         const ftp: NavItem = {
             title: 'FTP',
             href: ftpIndex(),
@@ -334,6 +348,7 @@ export function useNavigation(): {
                 email,
                 files,
                 wordpress,
+                apps,
                 databases,
                 redis,
                 postgres,

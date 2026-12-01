@@ -61,6 +61,11 @@ export const auditActionLabels: Record<string, TranslationKey> = {
     'wordpress.password_reset': tk('WordPress admin password changed'),
     'wordpress.maintenance_changed': tk('WordPress maintenance mode changed'),
     'wordpress.deleted': tk('WordPress site deleted'),
+    'wordpress.staging_created': tk('WordPress staging copy made'),
+    'wordpress.staging_pushed': tk('WordPress staging copy pushed to live'),
+    'wordpress.auto_update_changed': tk('WordPress automatic updates changed'),
+    'app.installed': tk('App installed'),
+    'app.deleted': tk('App deleted'),
     'postgres.created': tk('PostgreSQL database created'),
     'postgres.deleted': tk('PostgreSQL database deleted'),
     'postgres.exported': tk('PostgreSQL database exported'),
@@ -377,6 +382,10 @@ export const taskActionLabels: Record<string, TranslationKey> = {
     'wordpress.maintenance': tk('Change WordPress maintenance mode'),
     'wordpress.delete': tk('Delete a WordPress site'),
     'wordpress.scan': tk('Look for WordPress sites'),
+    'wordpress.clone': tk('Make a WordPress staging copy'),
+    'wordpress.push': tk('Push a WordPress staging copy to live'),
+    'app.install': tk('Install an app'),
+    'app.delete': tk('Delete an app'),
 };
 
 /** A task's agent method in words, or the method when it has no label. */

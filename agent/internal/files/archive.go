@@ -35,12 +35,25 @@ const (
 // destination. Every path keeps its own name at the top of the archive;
 // links are stored as links.
 func (h *Home) Compress(paths []string, destination, format string) (Entry, error) {
-	return h.compress(paths, destination, format, MaxArchiveEntries, false)
+	return h.compress(paths, destination, format, MaxArchiveEntries, false, byName)
 }
 
-// compress is Compress with its own bound on the number of entries. A live
-// archive (a backup of a home in use) leaves out what it cannot read.
-func (h *Home) compress(paths []string, destination, format string, maxEntries int, live bool) (Entry, error) {
+// naming is what an item packed into an archive is called there.
+type naming func(p string) string
+
+var (
+	// byName keeps an item's own name at the top of the archive, as the file
+	// manager packs what was picked in a folder.
+	byName naming = path.Base
+	// byPath keeps an item's path from the home, as a backup packs it, so
+	// it goes back where it was.
+	byPath naming = func(p string) string { return p }
+)
+
+// compress is Compress with its own bound on the number of entries and its
+// own naming. A live archive (a backup of a home in use) leaves out what it
+// cannot read.
+func (h *Home) compress(paths []string, destination, format string, maxEntries int, live bool, name naming) (Entry, error) {
 	if err := h.checkSource(destination); err != nil {
 		return Entry{}, err
 	}
@@ -64,11 +77,11 @@ func (h *Home) compress(paths []string, destination, format string, maxEntries i
 			return Entry{}, fail(err, p)
 		}
 
-		if seen[path.Base(p)] {
-			return Entry{}, errorf(ReasonInvalid, "two items are named %s", path.Base(p))
+		if seen[name(p)] {
+			return Entry{}, errorf(ReasonInvalid, "two items are named %s", name(p))
 		}
 
-		seen[path.Base(p)] = true
+		seen[name(p)] = true
 	}
 
 	temp := join(parent(destination), ".rayxo-"+randomHex(8)+".tmp")
@@ -82,7 +95,7 @@ func (h *Home) compress(paths []string, destination, format string, maxEntries i
 	packer := packer{home: h, writer: writer, skip: map[string]bool{temp: true, destination: true}, maxEntries: maxEntries, live: live}
 
 	for _, p := range paths {
-		if err = packer.add(p, path.Base(p)); err != nil {
+		if err = packer.add(p, name(p)); err != nil {
 			break
 		}
 	}

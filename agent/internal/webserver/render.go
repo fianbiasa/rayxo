@@ -30,11 +30,14 @@ const nodeSocketRoot = "/run/rayxo-nodeapp"
 
 // siteData is what the vhost and index.html templates see.
 type siteData struct {
-	User            string
-	Domain          string
-	DocumentRoot    string
-	LogDir          string
-	NginxAccountDir string
+	User         string
+	Domain       string
+	DocumentRoot string
+	LogDir       string
+	// WordpressLoginLog also logs the website's WordPress sign-ins, for
+	// fail2ban; empty for none.
+	WordpressLoginLog string
+	NginxAccountDir   string
 	// Backend and TLSBackend are the addresses of the website's Apache
 	// vhosts: plain for the requests that came over HTTP, TLS for those
 	// that came over HTTPS.
@@ -226,6 +229,7 @@ func (m *Manager) siteData(site Site) siteData {
 		ForwardTo:         forwardTo,
 		Redirects:         redirectsData(site.Redirects),
 		LogDir:            m.cfg.LogDir,
+		WordpressLoginLog: m.cfg.WordpressLoginLog,
 		NginxAccountDir:   m.nginxAccountDir(site.User),
 		Backend:           m.cfg.Backend,
 		TLSBackend:        m.cfg.TLSBackend,

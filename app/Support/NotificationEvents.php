@@ -42,6 +42,9 @@ final class NotificationEvents
      */
     public const VIRUS_FOUND = 'virus_found';
 
+    /** The nightly automatic update of a WordPress site failed. */
+    public const WORDPRESS = 'wordpress';
+
     /**
      * @var array<string, list<Role>>
      */
@@ -55,6 +58,7 @@ final class NotificationEvents
         self::UPDATE_AVAILABLE => [Role::Admin],
         self::CONFIG_DRIFTED => [Role::Admin],
         self::VIRUS_FOUND => [Role::Admin],
+        self::WORDPRESS => [Role::Admin, Role::Reseller, Role::User],
     ];
 
     /**

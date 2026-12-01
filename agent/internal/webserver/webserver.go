@@ -66,6 +66,11 @@ type Config struct {
 	UnitDir string
 	// LogDir holds <domain>.access.log, .error.log and .apache-error.log.
 	LogDir string
+	// WordpressLoginLog is where every website also logs its sign-ins to
+	// WordPress (POST wp-login.php and xmlrpc.php), for fail2ban's
+	// wordpress-hard jail; nginx's $rayxo_wordpress_login (setup.sh's
+	// conf.d/rayxo-sites.conf) picks them out. Empty logs nothing extra.
+	WordpressLoginLog string
 	// LogGroup is the group of LogDir; empty leaves the group as it is.
 	LogGroup string
 	// WebGroup is the group Nginx and Apache run as. The user files of
@@ -157,23 +162,25 @@ type Config struct {
 // DefaultConfig returns the locations and operations used on a server.
 func DefaultConfig() Config {
 	return Config{
-		NginxDir:       "/etc/nginx/rayxo",
-		ApacheDir:      "/etc/apache2/rayxo",
-		PoolDir:        "/etc/rayxo/php-fpm",
-		GuardDir:       "/usr/local/rayxo/guard",
-		UnitDir:        "/etc/systemd/system",
-		LogDir:         "/var/log/rayxo/domains",
-		LogGroup:       "adm",
-		WebGroup:       "www-data",
-		RunDir:         "/run/rayxo-php",
-		HomeRoot:       "/home",
-		PHPFPMDir:      "/usr/sbin",
-		IPv6File:       "/proc/net/if_inet6",
-		Backend:        "127.0.0.1:8080",
-		TLSBackend:     "127.0.0.1:8444",
-		TLSUpstream:    "rayxo_apache_tls",
-		AcmeDir:        "/var/www/rayxo-acme",
-		LetsEncryptDir: "/etc/letsencrypt",
+		NginxDir:  "/etc/nginx/rayxo",
+		ApacheDir: "/etc/apache2/rayxo",
+		PoolDir:   "/etc/rayxo/php-fpm",
+		GuardDir:  "/usr/local/rayxo/guard",
+		UnitDir:   "/etc/systemd/system",
+		LogDir:    "/var/log/rayxo/domains",
+		// Beside LogDir, so logrotate's /var/log/rayxo/*.log rotates it.
+		WordpressLoginLog: "/var/log/rayxo/wordpress-login.log",
+		LogGroup:          "adm",
+		WebGroup:          "www-data",
+		RunDir:            "/run/rayxo-php",
+		HomeRoot:          "/home",
+		PHPFPMDir:         "/usr/sbin",
+		IPv6File:          "/proc/net/if_inet6",
+		Backend:           "127.0.0.1:8080",
+		TLSBackend:        "127.0.0.1:8444",
+		TLSUpstream:       "rayxo_apache_tls",
+		AcmeDir:           "/var/www/rayxo-acme",
+		LetsEncryptDir:    "/etc/letsencrypt",
 		// Root only, beside (not among) the panel's own certificate links
 		// in /etc/rayxo/ssl, so no domain name can clash with them.
 		CustomCertificateDir: "/etc/rayxo/ssl/domains",

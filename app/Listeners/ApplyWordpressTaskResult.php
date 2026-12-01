@@ -8,16 +8,21 @@ use App\Events\AgentTaskFinished;
 use App\Models\Task;
 use App\Models\User;
 use App\Models\WordpressSite;
+use App\Services\NotificationService;
 use App\Services\WordpressService;
+use App\Support\NotificationEvents;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 
 /**
  * Bring a WordPress site's panel record in line with what the agent did:
- * the install finished or failed, the site was read (version, plugins,
- * themes, admins, updates), its maintenance mode changed, it was removed.
- * A scan adds the sites the panel did not know yet. The task's error is
- * kept on the site until a later task on it succeeds.
+ * the install (or staging copy) finished or failed, the site was read
+ * (version, plugins, themes, admins, updates), its maintenance mode
+ * changed, it was removed. A push works on two sites, the staging copy and
+ * the live site it replaced; the live site is the one it reports. A scan
+ * adds the sites the panel did not know yet. The task's error is kept on
+ * the site until a later task on it succeeds, and a nightly update that
+ * failed is told to the account.
  *
  * The passwords a task carried (the new admin's, the database's, a reset
  * one) are removed from its payload once it is done: nothing needs them
@@ -30,16 +35,26 @@ class ApplyWordpressTaskResult
      *
      * @var list<string>
      */
-    private const SECRETS = ['admin_password', 'db_password', 'password'];
+    private const SECRETS = ['admin_password', 'db_password', 'password', 'database_password'];
 
     /**
      * Tasks whose output is the site as WP-CLI reports it.
      *
      * @var list<string>
      */
-    private const READS_THE_SITE = ['wordpress.install', 'wordpress.info', 'wordpress.update'];
+    private const READS_THE_SITE = ['wordpress.install', 'wordpress.info', 'wordpress.update', 'wordpress.clone', 'wordpress.push'];
 
-    public function __construct(private WordpressService $wordpress) {}
+    /**
+     * Tasks that make a site, which is ready once they succeed.
+     *
+     * @var list<string>
+     */
+    private const MAKE_A_SITE = ['wordpress.install', 'wordpress.clone'];
+
+    public function __construct(
+        private WordpressService $wordpress,
+        private NotificationService $notifications,
+    ) {}
 
     public function handle(AgentTaskFinished $event): void
     {
@@ -63,12 +78,15 @@ class ApplyWordpressTaskResult
             return;
         }
 
-        $site = WordpressSite::query()->where('task_id', $task->id)->first();
+        WordpressSite::query()
+            ->where('task_id', $task->id)
+            ->with(['account', 'domain'])
+            ->get()
+            ->each(fn (WordpressSite $site) => $this->apply($task, $site, $succeeded));
+    }
 
-        if ($site === null) {
-            return;
-        }
-
+    private function apply(Task $task, WordpressSite $site, bool $succeeded): void
+    {
         if ($task->action === 'wordpress.delete' && $succeeded) {
             $site->delete();
 
@@ -80,7 +98,7 @@ class ApplyWordpressTaskResult
             'error' => $succeeded ? null : Str::limit((string) $task->error, 1000),
         ];
 
-        if ($task->action === 'wordpress.install') {
+        if (in_array($task->action, self::MAKE_A_SITE, true)) {
             $changes['status'] = $succeeded ? WordpressSiteStatus::Active : WordpressSiteStatus::Failed;
         }
 
@@ -93,11 +111,34 @@ class ApplyWordpressTaskResult
             $changes['maintenance'] = (bool) ($task->output['maintenance'] ?? false);
         }
 
-        if ($succeeded && in_array($task->action, self::READS_THE_SITE, true)) {
+        // A push reports the live site, not the copy it came from.
+        $reportsThisSite = ! ($task->action === 'wordpress.push' && $site->isStaging());
+
+        if ($succeeded && $reportsThisSite && in_array($task->action, self::READS_THE_SITE, true)) {
             $changes = [...$changes, ...$this->siteAsReported((array) $task->output)];
         }
 
         $site->forceFill($changes)->save();
+
+        // The nightly updates are the ones nobody asked for in person.
+        if ($task->action === 'wordpress.update' && ! $succeeded && $task->actor_id === null) {
+            $this->tellUpdateFailed($site, (string) $task->error);
+        }
+    }
+
+    /**
+     * Tell the account, and its reseller and the administrators who asked
+     * for it, that the nightly update of a site failed.
+     */
+    private function tellUpdateFailed(WordpressSite $site, string $error): void
+    {
+        $url = $site->url();
+        $error = Str::limit($error, 300);
+
+        $this->notifications->aboutAccount($site->account, NotificationEvents::WORDPRESS, fn (): array => [
+            __('WordPress update failed on :site', ['site' => $url]),
+            __('The automatic update of :site did not finish: :error Open the WordPress page to update the site yourself.', ['site' => $url, 'error' => $error]),
+        ], 'wordpress-update:'.$site->id);
     }
 
     /**

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -25,12 +26,23 @@ type reply struct {
 type fakeCommands struct {
 	runs    []accountcmd.Command
 	replies map[string]reply
+	// inDir are replies for runs in one folder, before replies.
+	inDir map[string]map[string]reply
+	// events, when set, gets "wp <key>" for every run.
+	events *[]string
 }
 
 func (f *fakeCommands) Run(_ context.Context, cmd accountcmd.Command) (accountcmd.Result, error) {
 	f.runs = append(f.runs, cmd)
 
-	r := f.replies[f.key(cmd)]
+	if f.events != nil {
+		*f.events = append(*f.events, "wp "+f.key(cmd))
+	}
+
+	r, ok := f.inDir[cmd.Dir][f.key(cmd)]
+	if !ok {
+		r = f.replies[f.key(cmd)]
+	}
 
 	return accountcmd.Result{Stdout: []byte(r.stdout), Stderr: []byte(r.stderr), ExitCode: r.code}, nil
 }
@@ -75,11 +87,56 @@ type fakeFiles struct {
 	contents map[string]string
 	removed  []string
 	made     []string
+	// written holds what OpWrite and OpUpload stored, by path.
+	written map[string]string
+	mirrors []files.MirrorParams
+	packs   []files.BackupPackParams
+	// failOp makes an op fail.
+	failOp string
+	// events, when set, gets "<op> <path>" for every run.
+	events *[]string
 }
 
-func (f *fakeFiles) Run(_ context.Context, account files.Account, op string, params any, _ *os.File, result any) error {
+func (f *fakeFiles) Run(_ context.Context, account files.Account, op string, params any, data *os.File, result any) error {
 	if account.Home != "/home/budi" || account.UID != 1001 {
 		return errors.New("the files helper must run as the site's account")
+	}
+
+	if f.events != nil {
+		*f.events = append(*f.events, op+" "+describeParams(params))
+	}
+
+	if op == f.failOp {
+		return &files.Error{Reason: files.ReasonNoSpace, Message: "the disk quota is used up"}
+	}
+
+	if f.written == nil {
+		f.written = map[string]string{}
+	}
+
+	switch op {
+	case files.OpWrite:
+		write := params.(files.WriteParams)
+		f.written[write.Path] = write.Content
+
+		return fill(result, files.Content{Size: int64(len(write.Content))})
+	case files.OpUpload:
+		content, err := io.ReadAll(data)
+		if err != nil {
+			return err
+		}
+
+		f.written[params.(files.UploadParams).Path] = string(content)
+
+		return fill(result, files.Entry{Name: params.(files.UploadParams).Path})
+	case files.OpMirror:
+		f.mirrors = append(f.mirrors, params.(files.MirrorParams))
+
+		return fill(result, files.MirrorResult{Copied: 3})
+	case files.OpBackupPack:
+		f.packs = append(f.packs, params.(files.BackupPackParams))
+
+		return fill(result, files.Entry{Name: params.(files.BackupPackParams).Destination})
 	}
 
 	switch op {
@@ -117,6 +174,26 @@ func (f *fakeFiles) Run(_ context.Context, account files.Account, op string, par
 	}
 
 	return errors.New("unexpected op " + op)
+}
+
+// describeParams is the path an op works on, for the events of a test.
+func describeParams(params any) string {
+	switch p := params.(type) {
+	case files.PathParams:
+		return p.Path
+	case files.PathsParams:
+		return strings.Join(p.Paths, ",")
+	case files.WriteParams:
+		return p.Path
+	case files.UploadParams:
+		return p.Path
+	case files.MirrorParams:
+		return p.Source + ">" + p.Destination
+	case files.BackupPackParams:
+		return p.Destination
+	}
+
+	return ""
 }
 
 func fill(result any, value any) error {
