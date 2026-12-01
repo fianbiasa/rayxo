@@ -134,6 +134,9 @@ readonly CLOUDFLARE_RANGES=(
 )
 readonly POLICY_RC="/usr/sbin/policy-rc.d"
 readonly POLICY_RC_MARKER="# rayxo setup.sh: temporary"
+# needrestart's rules that keep the network services from being restarted
+# after a library update (needrestart_network_rules).
+readonly NEEDRESTART_CONF="/etc/needrestart/conf.d/rayxo.conf"
 # The site PHP versions installed so far, one per line, so an upgrade keeps
 # installing (and configuring) the same ones.
 readonly PHP_VERSIONS_FILE="$CONFIG_DIR/php-versions"
@@ -1231,10 +1234,46 @@ add_node_repository() {
     return 1
 }
 
+# needrestart's rules for the network services. After apt updates a library,
+# needrestart restarts the services that still run the old copy (prepare_apt
+# sets NEEDRESTART_MODE=a), but restarting a network service can take the
+# server's network down: systemd-networkd drops every address and route that
+# is not in its configuration, so a server whose working route was added by
+# hand is cut off until someone puts it back from a console. The network
+# services pick up a new library at the next reboot instead; needrestart
+# lists them as deferred. The rules hold for every apt run, unattended
+# upgrades too.
+needrestart_network_rules() {
+    cat <<'RULES'
+# Written by RAYXO's setup.sh, which rewrites it on every run: needrestart
+# never restarts the network services after a library update, as that can
+# take the server's network down. They pick up the new library at the next
+# reboot.
+$nrconf{override_rc}{qr(^systemd-networkd\.service$)} = 0;
+$nrconf{override_rc}{qr(^systemd-resolved\.service$)} = 0;
+$nrconf{override_rc}{qr(^networking\.service$)} = 0;
+$nrconf{override_rc}{qr(^ifup\@.+\.service$)} = 0;
+$nrconf{override_rc}{qr(^NetworkManager\.service$)} = 0;
+$nrconf{override_rc}{qr(^dhcpcd\.service$)} = 0;
+RULES
+}
+
+# Set up the installer's apt runs: no questions, and needrestart restarts the
+# services that use an updated library right away, except the network
+# services (needrestart_network_rules). The rules are in place before the
+# first package is installed, as that may already update a library.
+prepare_apt() {
+    export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+
+    mkdir -p "${NEEDRESTART_CONF%/*}"
+    needrestart_network_rules >"$NEEDRESTART_CONF.tmp"
+    mv -f "$NEEDRESTART_CONF.tmp" "$NEEDRESTART_CONF"
+}
+
 install_packages() {
     step "Memasang paket sistem (beberapa menit; detail di $INSTALL_LOG)"
 
-    export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+    prepare_apt
     local apt=(apt-get -y -q -o DPkg::Lock::Timeout=300)
 
     apt_update "${apt[@]}"
@@ -1379,7 +1418,7 @@ resolve_php_versions() {
 install_site_php() {
     step "Memasang PHP untuk website (${site_php_versions[*]})"
 
-    export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+    prepare_apt
     local apt=(apt-get -y -q -o DPkg::Lock::Timeout=300)
     local missing=() v package name
 
