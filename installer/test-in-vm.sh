@@ -400,5 +400,36 @@ fi
 echo "    nft installed; inet rayxo absent (firewall off)"
 ' || die "the firewall default is not as expected"
 
+# A library update must never restart the network: once, needrestart
+# restarted systemd-networkd after an openssl update, and it dropped a route
+# that was not in its configuration and cut the server off. Give libssl and
+# libcrypto new inodes as an update does, and let needrestart restart what
+# still runs the old ones: nginx must restart, systemd-networkd must not.
+# Last, as it restarts most services.
+step "a library update restarts services but not the network"
+as_root bash -c '
+set -e
+test -f /etc/needrestart/conf.d/rayxo.conf || { echo "/etc/needrestart/conf.d/rayxo.conf is missing"; exit 1; }
+if ! command -v needrestart >/dev/null; then
+    echo "    needrestart is not installed; skipped"
+    exit 0
+fi
+network_pid=$(systemctl show -p MainPID --value systemd-networkd)
+nginx_pid=$(systemctl show -p MainPID --value nginx)
+for lib in /usr/lib/*-linux-gnu/libssl.so.3 /usr/lib/*-linux-gnu/libcrypto.so.3; do
+    cp -p "$lib" "$lib.rayxo-test"
+    mv -f "$lib.rayxo-test" "$lib"
+done
+out=$(needrestart -r a 2>&1) || { echo "$out"; exit 1; }
+printf "%s\n" "$out" | sed -n "/Service restarts being deferred/,/^\$/p" | grep -q "systemd-networkd.service" \
+    || { echo "needrestart did not defer systemd-networkd:"; echo "$out"; exit 1; }
+[ "$(systemctl show -p MainPID --value systemd-networkd)" = "$network_pid" ] || { echo "systemd-networkd was restarted"; exit 1; }
+[ "$(systemctl show -p MainPID --value nginx)" != "$nginx_pid" ] || { echo "nginx was not restarted, so needrestart did nothing:"; echo "$out"; exit 1; }
+for service in nginx php8.4-fpm mariadb; do
+    systemctl is-active --quiet "$service" || { echo "$service did not come back after the restart"; exit 1; }
+done
+echo "    nginx restarted; systemd-networkd deferred"
+' || die "a library update would restart the network"
+
 passed=1
 step "Passed: a clean install works end to end"
