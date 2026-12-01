@@ -1,11 +1,14 @@
 import { Form, Head, usePage, usePoll } from '@inertiajs/react';
 import {
     ArrowUpCircle,
+    CalendarClock,
     Construction,
+    CopyPlus,
     ExternalLink,
     KeyRound,
     Plus,
     RefreshCw,
+    Rocket,
     ScanSearch,
     Trash2,
 } from 'lucide-react';
@@ -39,18 +42,24 @@ import {
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDateTime } from '@/lib/format';
-import { t, tc } from '@/lib/i18n';
+import { t, tc, tk } from '@/lib/i18n';
+import type { TranslationKey } from '@/lib/i18n';
 import {
+    autoUpdate,
     destroy,
     maintenance,
     password,
+    push,
     refresh,
     scan,
+    staging,
     store,
     update,
 } from '@/routes/wordpress';
 
 type Status = 'installing' | 'active' | 'failed' | 'deleting';
+
+type AutoUpdate = 'off' | 'minor' | 'all';
 
 type Extension = {
     name: string;
@@ -77,6 +86,10 @@ type Site = {
     database: string | null;
     error: string | null;
     checked_at: string | null;
+    auto_update: AutoUpdate;
+    is_staging: boolean;
+    staging_id: number | null;
+    live_url: string | null;
 };
 
 type Website = {
@@ -99,7 +112,16 @@ type Action =
     | { type: 'update'; site: Site }
     | { type: 'password'; site: Site }
     | { type: 'maintenance'; site: Site }
+    | { type: 'staging'; site: Site }
+    | { type: 'push'; site: Site }
+    | { type: 'autoUpdate'; site: Site }
     | { type: 'delete'; site: Site };
+
+const autoUpdateLabels: Record<AutoUpdate, TranslationKey> = {
+    off: tk('Off'),
+    minor: tk('Minor WordPress releases'),
+    all: tk('WordPress, plugins and themes'),
+};
 
 const withUpdate = (items: Extension[]) =>
     items.filter((item) => item.update !== '');
@@ -248,6 +270,27 @@ export default function WordpressIndex({
                             onSuccess={closeDialog}
                         />
                     )}
+                    {action?.type === 'staging' && (
+                        <StagingForm
+                            key={`staging-${action.site.id}`}
+                            site={action.site}
+                            onSuccess={closeDialog}
+                        />
+                    )}
+                    {action?.type === 'push' && (
+                        <PushForm
+                            key={`push-${action.site.id}`}
+                            site={action.site}
+                            onSuccess={closeDialog}
+                        />
+                    )}
+                    {action?.type === 'autoUpdate' && (
+                        <AutoUpdateForm
+                            key={`auto-update-${action.site.id}`}
+                            site={action.site}
+                            onSuccess={closeDialog}
+                        />
+                    )}
                     {action?.type === 'delete' && (
                         <DeleteForm
                             key={`delete-${action.site.id}`}
@@ -293,6 +336,20 @@ function SiteRow({
                           })
                         : folder}
                 </div>
+                {site.is_staging && site.live_url && (
+                    <div className="mt-1 text-xs font-medium text-primary">
+                        {t('Staging copy of :site', {
+                            site: site.live_url.replace(/^https?:\/\//, ''),
+                        })}
+                    </div>
+                )}
+                {site.auto_update !== 'off' && (
+                    <div className="mt-1 text-xs text-muted-foreground">
+                        {t('Updates itself at night: :what', {
+                            what: t(autoUpdateLabels[site.auto_update]),
+                        })}
+                    </div>
+                )}
                 {site.error && (
                     <p className="mt-1 max-w-md text-xs text-destructive">
                         {site.error}
@@ -383,6 +440,46 @@ function SiteRow({
                             >
                                 <Construction />
                             </IconButton>
+                            <IconButton
+                                label={t('Automatic updates of :site', {
+                                    site: site.url,
+                                })}
+                                title={t('Automatic updates')}
+                                onClick={() =>
+                                    onAction({ type: 'autoUpdate', site })
+                                }
+                            >
+                                <CalendarClock />
+                            </IconButton>
+                            {site.is_staging ? (
+                                <IconButton
+                                    label={t('Push :site to the live site', {
+                                        site: site.url,
+                                    })}
+                                    title={t('Push to live')}
+                                    onClick={() =>
+                                        onAction({ type: 'push', site })
+                                    }
+                                >
+                                    <Rocket />
+                                </IconButton>
+                            ) : (
+                                site.staging_id === null &&
+                                site.database !== null && (
+                                    <IconButton
+                                        label={t(
+                                            'Make a staging copy of :site',
+                                            { site: site.url },
+                                        )}
+                                        title={t('Make a staging copy')}
+                                        onClick={() =>
+                                            onAction({ type: 'staging', site })
+                                        }
+                                    >
+                                        <CopyPlus />
+                                    </IconButton>
+                                )
+                            )}
                         </>
                     )}
                     {!site.busy &&
@@ -1031,6 +1128,229 @@ function MaintenanceForm({
     );
 }
 
+function StagingForm({
+    site,
+    onSuccess,
+}: {
+    site: Site;
+    onSuccess: () => void;
+}) {
+    const [protect, setProtect] = useState(true);
+    const [loginPassword, setLoginPassword] = useState('');
+
+    return (
+        <Form
+            {...staging.form(site.id)}
+            options={{ preserveScroll: true }}
+            onSuccess={onSuccess}
+            className="grid gap-4"
+        >
+            {({ processing, errors }) => (
+                <>
+                    <DialogHeader>
+                        <DialogTitle>
+                            {t('Make a staging copy of :site?', {
+                                site: site.url,
+                            })}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {t(
+                                'Its files and database are copied to a subdomain of their own, staging.<domain>, to try changes on before they go live. The copy takes a subdomain and a database of your package, and as much disk space as the site; search engines are asked to stay away from it.',
+                            )}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <input
+                        type="hidden"
+                        name="protect"
+                        value={protect ? '1' : '0'}
+                    />
+                    <CheckRow
+                        id="staging-protect"
+                        checked={protect}
+                        onChange={setProtect}
+                        label={t('Ask for a username and password to open it')}
+                    />
+                    {protect && (
+                        <>
+                            <div className="grid gap-2">
+                                <Label htmlFor="staging-username">
+                                    {t('Username')}
+                                </Label>
+                                <Input
+                                    id="staging-username"
+                                    name="username"
+                                    required
+                                    autoComplete="off"
+                                    className="h-11 rounded-xl"
+                                    aria-invalid={
+                                        errors.username ? true : undefined
+                                    }
+                                />
+                                <InputError message={errors.username} />
+                            </div>
+                            <div className="grid gap-2">
+                                <Label htmlFor="staging-password">
+                                    {t('Password')}
+                                </Label>
+                                <GeneratedPasswordInput
+                                    id="staging-password"
+                                    value={loginPassword}
+                                    onChange={setLoginPassword}
+                                    required
+                                    placeholder={t('At least 12 characters')}
+                                    invalid={Boolean(errors.password)}
+                                />
+                                <InputError message={errors.password} />
+                            </div>
+                        </>
+                    )}
+                    <InputError message={errors.site} />
+                    <DialogFooter className="gap-2">
+                        <DialogClose asChild>
+                            <Button type="button" variant="secondary">
+                                {t('Cancel')}
+                            </Button>
+                        </DialogClose>
+                        <Button type="submit" disabled={processing}>
+                            {processing && <Spinner />}
+                            {t('Make the staging copy')}
+                        </Button>
+                    </DialogFooter>
+                </>
+            )}
+        </Form>
+    );
+}
+
+function PushForm({ site, onSuccess }: { site: Site; onSuccess: () => void }) {
+    const live = site.live_url ?? '';
+
+    return (
+        <Form
+            {...push.form(site.id)}
+            options={{ preserveScroll: true }}
+            onSuccess={onSuccess}
+            className="grid gap-4"
+        >
+            {({ processing, errors }) => (
+                <>
+                    <DialogHeader>
+                        <DialogTitle>
+                            {t('Push the staging copy to :site?', {
+                                site: live,
+                            })}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {t(
+                                "The live site's files and database are replaced with the copy's; its own wp-config.php stays. Whatever changed on the live site since the copy was made (orders, comments, new users) is lost.",
+                            )}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <p className="rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground">
+                        {t(
+                            'First the live site as it is now is saved in backups/, with its database; the Backups page restores it should something go wrong.',
+                        )}
+                    </p>
+                    <InputError message={errors.site} />
+                    <DialogFooter className="gap-2">
+                        <DialogClose asChild>
+                            <Button type="button" variant="secondary">
+                                {t('Cancel')}
+                            </Button>
+                        </DialogClose>
+                        <Button
+                            type="submit"
+                            variant="destructive"
+                            disabled={processing}
+                        >
+                            {processing && <Spinner />}
+                            {t('Push to live')}
+                        </Button>
+                    </DialogFooter>
+                </>
+            )}
+        </Form>
+    );
+}
+
+function AutoUpdateForm({
+    site,
+    onSuccess,
+}: {
+    site: Site;
+    onSuccess: () => void;
+}) {
+    const [mode, setMode] = useState<AutoUpdate>(site.auto_update);
+
+    return (
+        <Form
+            {...autoUpdate.form(site.id)}
+            options={{ preserveScroll: true }}
+            onSuccess={onSuccess}
+            className="grid gap-4"
+        >
+            {({ processing, errors }) => (
+                <>
+                    <DialogHeader>
+                        <DialogTitle>{t('Automatic updates')}</DialogTitle>
+                        <DialogDescription>
+                            {t(
+                                'What :site updates by itself every night. Should an update fail, your notification channels hear about it.',
+                                { site: site.url },
+                            )}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-2">
+                        <Label htmlFor="wordpress-auto-update">
+                            {t('Update by itself')}
+                        </Label>
+                        <Select
+                            value={mode}
+                            onValueChange={(value) =>
+                                setMode(value as AutoUpdate)
+                            }
+                        >
+                            <SelectTrigger
+                                id="wordpress-auto-update"
+                                className="w-full rounded-xl bg-card px-3.5 data-[size=default]:h-11"
+                            >
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent className="rounded-xl">
+                                {(['off', 'minor', 'all'] as const).map(
+                                    (value) => (
+                                        <SelectItem key={value} value={value}>
+                                            {t(autoUpdateLabels[value])}
+                                        </SelectItem>
+                                    ),
+                                )}
+                            </SelectContent>
+                        </Select>
+                        <input type="hidden" name="auto_update" value={mode} />
+                        <p className="text-xs text-muted-foreground">
+                            {t(
+                                'Minor releases fix security and bugs; a new major release, plugins and themes can change how the site works.',
+                            )}
+                        </p>
+                        <InputError message={errors.auto_update} />
+                    </div>
+                    <DialogFooter className="gap-2">
+                        <DialogClose asChild>
+                            <Button type="button" variant="secondary">
+                                {t('Cancel')}
+                            </Button>
+                        </DialogClose>
+                        <Button type="submit" disabled={processing}>
+                            {processing && <Spinner />}
+                            {t('Save')}
+                        </Button>
+                    </DialogFooter>
+                </>
+            )}
+        </Form>
+    );
+}
+
 function DeleteForm({
     site,
     onSuccess,
@@ -1054,9 +1374,13 @@ function DeleteForm({
                             {t('Delete :site?', { site: site.url })}
                         </DialogTitle>
                         <DialogDescription>
-                            {t(
-                                "WordPress's files are deleted, with the uploads and plugins in wp-content; they cannot be restored. Other files in the folder stay.",
-                            )}
+                            {site.is_staging
+                                ? t(
+                                      'The staging copy goes with its files, its database and its subdomain; the live site stays as it is.',
+                                  )
+                                : t(
+                                      "WordPress's files are deleted, with the uploads and plugins in wp-content; they cannot be restored. Other files in the folder stay.",
+                                  )}
                         </DialogDescription>
                     </DialogHeader>
                     <input
@@ -1064,7 +1388,7 @@ function DeleteForm({
                         name="delete_database"
                         value={withDatabase ? '1' : '0'}
                     />
-                    {site.database && (
+                    {site.database && !site.is_staging && (
                         <CheckRow
                             id="delete-database"
                             checked={withDatabase}

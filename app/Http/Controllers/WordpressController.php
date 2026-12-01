@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Enums\TaskStatus;
+use App\Enums\WordpressAutoUpdate;
 use App\Enums\WwwMode;
+use App\Http\Requests\CreateWordpressStagingRequest;
 use App\Http\Requests\InstallWordpressRequest;
 use App\Http\Requests\ResetWordpressPasswordRequest;
 use App\Http\Requests\UpdateWordpressRequest;
@@ -15,6 +17,7 @@ use App\Support\AccountLimits;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -31,7 +34,7 @@ class WordpressController extends Controller
         $account = $request->user();
 
         $sites = $account->wordpressSites()
-            ->with(['domain', 'database', 'task'])
+            ->with(['domain', 'database', 'task', 'staging', 'stagingOf.domain'])
             ->orderBy('id')
             ->get();
 
@@ -143,6 +146,49 @@ class WordpressController extends Controller
     }
 
     /**
+     * Make a staging copy of the site, on a subdomain of its own.
+     */
+    public function staging(CreateWordpressStagingRequest $request, WordpressSite $wordpressSite): RedirectResponse
+    {
+        $staging = $this->wordpress->createStaging($wordpressSite, $request->login(), $request->user());
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('The staging copy is being made at :url.', ['url' => $staging->url()])]);
+
+        return back();
+    }
+
+    /**
+     * Make the live site what its staging copy is, after a snapshot of the
+     * live site.
+     */
+    public function push(Request $request, WordpressSite $wordpressSite): RedirectResponse
+    {
+        Gate::authorize('update', $wordpressSite);
+
+        $snapshot = $this->wordpress->pushStaging($wordpressSite, $request->user());
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('The staging copy is going live. The site as it is now is saved first, as backups/:name.', ['name' => $snapshot])]);
+
+        return back();
+    }
+
+    /**
+     * Choose what the site updates by itself at night.
+     */
+    public function autoUpdate(Request $request, WordpressSite $wordpressSite): RedirectResponse
+    {
+        Gate::authorize('update', $wordpressSite);
+
+        $mode = $request->validate(['auto_update' => ['required', Rule::enum(WordpressAutoUpdate::class)]])['auto_update'];
+
+        $this->wordpress->setAutoUpdate($wordpressSite, WordpressAutoUpdate::from($mode), $request->user());
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Automatic updates saved.')]);
+
+        return back();
+    }
+
+    /**
      * Remove the site's WordPress files, and its database when asked.
      */
     public function destroy(Request $request, WordpressSite $wordpressSite): RedirectResponse
@@ -184,6 +230,10 @@ class WordpressController extends Controller
             'database' => $site->database?->name,
             'error' => $site->error,
             'checked_at' => $site->checked_at?->toIso8601String(),
+            'auto_update' => $site->auto_update->value,
+            'is_staging' => $site->isStaging(),
+            'staging_id' => $site->staging?->id,
+            'live_url' => $site->stagingOf === null ? null : ($site->stagingOf->site_url ?: $site->stagingOf->url()),
         ];
     }
 }

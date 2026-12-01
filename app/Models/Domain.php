@@ -269,6 +269,17 @@ class Domain extends Model
     }
 
     /**
+     * The app (Laravel and the like) RAYXO made in this domain's folder, if
+     * any; the domain is served from its public folder.
+     *
+     * @return HasOne<AppInstallation, $this>
+     */
+    public function appInstallation(): HasOne
+    {
+        return $this->hasOne(AppInstallation::class);
+    }
+
+    /**
      * The WordPress sites in the website's folder.
      *
      * @return HasMany<WordpressSite, $this>

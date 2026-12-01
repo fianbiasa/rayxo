@@ -73,16 +73,17 @@ class DomainService
      * domains/<label>.<domain>/public_html.
      *
      * @param  string  $label  One lowercase DNS label, not "www".
+     * @param  string|null  $phpVersion  An installed version to run on; null for the default.
      *
      * @throws ValidationException
      */
-    public function createSubdomain(Domain $parent, string $label, User $actor): Domain
+    public function createSubdomain(Domain $parent, string $label, User $actor, ?string $phpVersion = null): Domain
     {
         $this->ensureCanHaveChildren($parent);
 
         return $this->addWebsite($parent->account, $label.'.'.$parent->name, $actor, 'name', [
             'type' => DomainType::Subdomain,
-            'php_version' => (string) config('hosting.default_php_version'),
+            'php_version' => $phpVersion ?? (string) config('hosting.default_php_version'),
         ], $parent);
     }
 
@@ -338,31 +339,9 @@ class DomainService
             ]);
         }
 
-        $parent = $domain->type === DomainType::Subdomain ? $domain->parent : null;
-
         // A subdomain whose domain has a wildcard certificate uses it right
         // away: nothing needs to be issued.
-        if ($parent !== null && $parent->hasWildcardCertificate()) {
-            DB::transaction(function () use ($domain, $parent, $account, $actor): void {
-                $domain->forceFill([
-                    'ssl_status' => SslStatus::Active,
-                    'ssl_source' => SslSource::Parent,
-                    'ssl_names' => [$domain->name],
-                    'ssl_expires_at' => $parent->ssl_expires_at,
-                    'ssl_issuer' => "Let's Encrypt",
-                    'ssl_trusted' => true,
-                    'ssl_error' => null,
-                ])->save();
-
-                $this->dispatchApply($domain, $account, $actor);
-
-                $this->audit->record('domain.ssl_requested', $domain, [
-                    'domain' => $domain->name,
-                    'username' => $account->username,
-                    'certificate' => '*.'.$parent->name,
-                ], $actor);
-            });
-
+        if ($this->useWildcardCertificate($domain, $actor)) {
             return;
         }
 
@@ -384,6 +363,43 @@ class DomainService
                 'wildcard' => $wildcard ?: null,
             ]), $actor);
         });
+    }
+
+    /**
+     * Serve a subdomain over HTTPS with its domain's wildcard certificate
+     * (*.<domain>), when the domain has one and the account's package
+     * includes SSL: nothing needs to be issued. Returns whether it does.
+     */
+    public function useWildcardCertificate(Domain $domain, User $actor): bool
+    {
+        $parent = $domain->type === DomainType::Subdomain ? $domain->parent : null;
+        $account = $domain->account;
+
+        if ($parent === null || ! $parent->hasWildcardCertificate() || ! AccountLimits::for($account)->allowsSsl()) {
+            return false;
+        }
+
+        DB::transaction(function () use ($domain, $parent, $account, $actor): void {
+            $domain->forceFill([
+                'ssl_status' => SslStatus::Active,
+                'ssl_source' => SslSource::Parent,
+                'ssl_names' => [$domain->name],
+                'ssl_expires_at' => $parent->ssl_expires_at,
+                'ssl_issuer' => "Let's Encrypt",
+                'ssl_trusted' => true,
+                'ssl_error' => null,
+            ])->save();
+
+            $this->dispatchApply($domain, $account, $actor);
+
+            $this->audit->record('domain.ssl_requested', $domain, [
+                'domain' => $domain->name,
+                'username' => $account->username,
+                'certificate' => '*.'.$parent->name,
+            ], $actor);
+        });
+
+        return true;
     }
 
     /**

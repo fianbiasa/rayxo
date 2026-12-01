@@ -247,6 +247,16 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     }
 
     /**
+     * The apps (Laravel and the like) RAYXO made for this hosting account.
+     *
+     * @return HasMany<AppInstallation, $this>
+     */
+    public function appInstallations(): HasMany
+    {
+        return $this->hasMany(AppInstallation::class);
+    }
+
+    /**
      * The DNS zones of this hosting account.
      *
      * @return HasMany<DnsZone, $this>
