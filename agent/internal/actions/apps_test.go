@@ -113,7 +113,7 @@ func TestAppMethodsRejectBadParams(t *testing.T) {
 		"too old a PHP":         func(p map[string]any) { p["php_version"] = "8.2" },
 		"half a database":       func(p map[string]any) { p["database_password"] = "" },
 		"another account's db":  func(p map[string]any) { p["database"] = "other_app1" },
-		"a quote in a password": func(p map[string]any) { p["database_password"] = "abcdefghijklmnop'" },
+		"a quote in a password": func(p map[string]any) { p["database_password"] = strings.Repeat("x", 16) + "'" },
 		"not a web address":     func(p map[string]any) { p["url"] = "file:///etc/passwd" },
 		"unknown param":         func(p map[string]any) { p["shell"] = "/bin/sh" },
 	}

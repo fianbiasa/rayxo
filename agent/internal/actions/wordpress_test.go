@@ -168,7 +168,7 @@ func TestWordpressCopiesRejectBadParams(t *testing.T) {
 		{"shared database", "wordpress.clone", func(p map[string]any) { p["database"] = "budi_wp1"; p["database_user"] = "budi_wp1" }},
 		{"another account's source database", "wordpress.clone", func(p map[string]any) { p["source_database"] = "other_wp1" }},
 		{"excluded path climbing out", "wordpress.clone", func(p map[string]any) { p["exclude"] = []string{"../x"} }},
-		{"password with a quote", "wordpress.clone", func(p map[string]any) { p["database_password"] = "abcdefghijklmnop'" }},
+		{"password with a quote", "wordpress.clone", func(p map[string]any) { p["database_password"] = strings.Repeat("x", 16) + "'" }},
 		{"snapshot outside backups", "wordpress.push", func(p map[string]any) {
 			p["snapshot"] = map[string]any{"name": "../x.tar.gz", "manifest": map[string]any{}, "settings": map[string]any{}}
 		}},
