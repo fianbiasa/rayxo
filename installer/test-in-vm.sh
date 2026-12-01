@@ -306,7 +306,7 @@ systemctl is-active --quiet fail2ban || { echo "fail2ban is not active"; exit 1;
 systemctl is-active --quiet postgresql || { echo "postgresql is not active"; exit 1; }
 sudo -u postgres psql -tAc "SHOW password_encryption" | grep -qx scram-sha-256 || { echo "postgresql is not using scram-sha-256"; exit 1; }
 jails=$(fail2ban-client status | sed -n "s/.*Jail list:[[:space:]]*//p")
-for jail in sshd dovecot postfix-sasl pure-ftpd rayxo-panel; do
+for jail in sshd dovecot postfix-sasl pure-ftpd rayxo-panel wordpress-hard; do
     printf "%s" "$jails" | tr ", " "\n\n" | grep -qx "$jail" || { echo "jail $jail is not active (have: $jails)"; exit 1; }
 done
 # The panel jail reads a log file that must exist, and its filter must match
@@ -315,6 +315,19 @@ test -f /var/lib/rayxo/storage/logs/auth.log || { echo "panel auth.log is missin
 sample="[2026-01-02 03:04:05] Failed panel login for \"admin\" from 203.0.113.7"
 fail2ban-regex "$sample" /etc/fail2ban/filter.d/rayxo-panel.conf | grep -qE "[1-9][0-9]* matched" \
     || { echo "the rayxo-panel filter did not match the panel log line"; exit 1; }
+# The WordPress jail reads the sign-ins every website logs (Nginx picks them
+# out with $rayxo_wordpress_login); its filter counts a failed sign-in (200),
+# never a good one (302).
+test -f /var/log/rayxo/wordpress-login.log || { echo "wordpress-login.log is missing"; exit 1; }
+nginx -T 2>/dev/null | grep -q "rayxo_wordpress_login" || { echo "nginx has no \$rayxo_wordpress_login map"; exit 1; }
+wp_log=$(mktemp)
+printf "%s\n" \
+    "203.0.113.7 - - [01/Dec/2026:03:04:05 +0700] \"POST /wp-login.php HTTP/1.1\" 200 4521 \"-\" \"Mozilla/5.0\"" \
+    "203.0.113.7 - - [01/Dec/2026:03:04:06 +0700] \"POST /xmlrpc.php HTTP/1.1\" 200 412 \"-\" \"curl/8.5\"" \
+    "203.0.113.8 - - [01/Dec/2026:03:04:07 +0700] \"POST /wp-login.php HTTP/1.1\" 302 0 \"-\" \"Mozilla/5.0\"" >"$wp_log"
+fail2ban-regex "$wp_log" /etc/fail2ban/filter.d/rayxo-wordpress.conf | grep -qE "Lines: 3 lines, 0 ignored, 2 matched" \
+    || { echo "the rayxo-wordpress filter did not match exactly the failed sign-ins"; fail2ban-regex "$wp_log" /etc/fail2ban/filter.d/rayxo-wordpress.conf; exit 1; }
+rm -f "$wp_log"
 # These two jails watch services whose systemd unit and journal fields differ
 # from the stock jails names, so their journalmatch must be overridden or they
 # silently see nothing. pure-ftpd runs as pure-ftpd-mysql; postfix smtpd runs
