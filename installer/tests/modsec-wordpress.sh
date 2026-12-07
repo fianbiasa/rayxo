@@ -5,10 +5,13 @@
 # id used twice stops Apache from reading its configuration), and let the
 # block editor's content through on WordPress's REST API (custom post types,
 # reusable blocks, templates, menus, widgets; with and without pretty
-# permalinks) while comments and every other path stay checked. The regexes
-# are checked with Perl, whose regexes ModSecurity's PCRE follows; that part
-# skips when Perl is not installed. The end-to-end check, with ModSecurity
-# itself, is the WAF test that installer/test-in-vm.sh runs on a clean server.
+# permalinks) while comments and every other path stay checked. The content
+# must carry the names Apache's ModSecurity 2 gives JSON keys (content, not
+# ModSecurity 3's json.content), and a comment must not slip through by the
+# case of its route, its URL encoding or a second rest_route. The regexes are
+# checked with Perl, whose regexes ModSecurity's PCRE follows; that part skips
+# when Perl is not installed. The end-to-end check, with ModSecurity itself,
+# is the WAF test that installer/test-in-vm.sh runs on a clean server.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,6 +43,26 @@ while read -r id; do
     fi
 done <<<"$ids"
 
+# rule ID prints the rule with that id and the rules chained to it.
+rule() {
+    awk -v RS= -v id="id:$1," 'index($0, id)' <<<"$rules"
+}
+
+for id in 1910002 1910003; do
+    [[ -n "$(rule "$id")" ]] || fail "there is no rule $id"
+
+    # A name ModSecurity 2 never gives (json.content) would let nothing through.
+    for target in ARGS:content ARGS:instance.raw.content; do
+        grep -qF -e "OWASP_CRS;$target," -e "OWASP_CRS;$target\"" <<<"$(rule "$id")" ||
+            fail "rule $id does not let $target through, ModSecurity 2's name for the editor's content"
+    done
+done
+
+grep -qF 't:urlDecodeUni' <<<"$(rule 1910002)" ||
+    fail "rule 1910002 does not URL-decode the path: /wp-json/wp/v2/%63omments would skip the comment check"
+grep -qF '&ARGS:rest_route "@eq 1"' <<<"$(rule 1910003)" ||
+    fail "rule 1910003 lets two rest_route values through: ?rest_route=/wp/v2/posts/1&rest_route=/wp/v2/comments would skip the comment check"
+
 perl="$(command -v perl)" || {
     echo "SKIP: perl tidak terpasang"
     exit 0
@@ -50,14 +73,16 @@ route_regex="$(sed -n 's/^ *SecRule ARGS_GET:rest_route "@rx \(.*\)" \\$/\1/p' <
 [[ -n "$path_regex" ]] || fail "no rule for the REST API's paths"
 [[ -n "$route_regex" ]] || fail "no rule for the REST API without pretty permalinks"
 
-# check REGEX WANT SUBJECT...: every subject matches REGEX (WANT 1) or does
-# not (WANT 0).
+# check REGEX WANT SUBJECT...: every subject, URL-decoded as ModSecurity
+# decodes it first, matches REGEX (WANT 1) or does not (WANT 0).
 check() {
     local regex="$1" want="$2" subject got
     shift 2
 
     for subject in "$@"; do
-        got="$(REGEX="$regex" "$perl" -e 'print(($ARGV[0] =~ /$ENV{REGEX}/) ? 1 : 0)' "$subject")" ||
+        got="$(REGEX="$regex" "$perl" -e '
+            (my $subject = $ARGV[0]) =~ s/%([0-9A-Fa-f]{2})/chr(hex($1))/ge;
+            print(($subject =~ /$ENV{REGEX}/) ? 1 : 0)' "$subject")" ||
             fail "perl could not use the regex $regex"
         [[ "$got" == "$want" ]] || fail "$subject: want match=$want for $regex, got $got"
     done
@@ -74,16 +99,19 @@ check "$path_regex" 1 \
     /wp-json/wp/v2/widgets/block-2 \
     /blog/wp-json/wp/v2/posts/1
 
-# Comments, other plugins' APIs and everything else: still checked.
+# Comments, however their route is written, other plugins' APIs and
+# everything else: still checked.
 check "$path_regex" 0 \
     /wp-json/wp/v2/comments \
     /wp-json/wp/v2/comments/4 \
+    /wp-json/wp/v2/Comments \
+    /wp-json/wp/v2/%63omments/4 \
     /wp-json/wc/v3/products/1 \
     /wp-json/wp/v2/ \
     /api/v2/posts/1 \
     /index.php
 
 check "$route_regex" 1 /wp/v2/posts/12 /wp/v2/travel-package/7 /wp/v2/widgets/block-2
-check "$route_regex" 0 /wp/v2/comments /wp/v2/comments/4 /wc/v3/products/1 /plugin/wp/v2/posts/1
+check "$route_regex" 0 /wp/v2/comments /wp/v2/comments/4 /wp/v2/COMMENTS /wc/v3/products/1 /plugin/wp/v2/posts/1
 
 echo "PASS: modsec_wordpress_rules lets the block editor save and keeps comments checked"

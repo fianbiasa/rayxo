@@ -9,6 +9,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 )
@@ -22,8 +25,8 @@ const blockContent = "<!-- wp:paragraph -->\n<p>Saved from the block editor</p>\
 // WordPress exclusions and RAYXO's rules for the rest of the editor's content
 // (setup.sh's modsec_wordpress_rules) are in effect. The website has no
 // WordPress, so a save the firewall lets through gets the website's own 404,
-// one it refuses the firewall's 403. A comment with the same content and an
-// attack must still be refused.
+// one it refuses the firewall's 403. A comment with the same content, however
+// its route is written, and an attack must still be refused.
 func TestTheWAFLetsTheWordPressEditorSave(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("runs as root on a RAYXO server")
@@ -68,12 +71,25 @@ func TestTheWAFLetsTheWordPressEditorSave(t *testing.T) {
 		t.Logf("saving %s: POST %s -> %d", save.what, save.path, status)
 
 		if status == http.StatusForbidden || status >= http.StatusInternalServerError {
-			t.Errorf("saving %s (POST %s) got %d; want the website's own answer (404), not the WAF's 403", save.what, save.path, status)
+			t.Errorf("saving %s (POST %s) got %d; want the website's own answer (404), not the WAF's 403; the WAF matched %s",
+				save.what, save.path, status, wafMatches(site.domain))
 		}
 	}
 
-	if status := postJSON(t, site.domain, "/wp-json/wp/v2/comments", content); status != http.StatusForbidden {
-		t.Errorf("a comment with the same content got %d; want 403: anyone may post a comment, so the WAF still checks it", status)
+	// WordPress matches a route whatever its case, decodes the path and keeps
+	// the last of two rest_route values: none of these may skip the check.
+	comments := []struct{ what, path string }{
+		{"a comment", "/wp-json/wp/v2/comments"},
+		{"a comment with its route in capitals", "/wp-json/wp/v2/Comments"},
+		{"a comment with its route URL-encoded", "/wp-json/wp/v2/%63omments"},
+		{"a comment without pretty permalinks, in capitals", "/index.php?rest_route=/wp/v2/COMMENTS"},
+		{"a comment behind a second rest_route", "/index.php?rest_route=/wp/v2/posts/1&rest_route=/wp/v2/comments"},
+	}
+
+	for _, comment := range comments {
+		if status := postJSON(t, site.domain, comment.path, content); status != http.StatusForbidden {
+			t.Errorf("%s (POST %s) got %d; want 403: anyone may post a comment, so the WAF still checks it", comment.what, comment.path, status)
+		}
 	}
 
 	if status, _ := get(t, site.domain, attack); status != http.StatusForbidden {
@@ -156,4 +172,42 @@ func postJSON(t *testing.T, domain, path string, body []byte) int {
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<20))
 
 	return response.StatusCode
+}
+
+var (
+	modsecRuleID   = regexp.MustCompile(`\[id "([0-9]+)"\]`)
+	modsecRuleData = regexp.MustCompile(`\[data "(.*?)"\]`)
+)
+
+// wafMatches is what the WAF last matched on domain, from ModSecurity's
+// warnings in the website's Apache error log: the rules and what each found
+// where, such as "rule 941180 (Matched Data: <!-- found within ARGS:content:
+// ...)", so a refused save names the argument that is still checked.
+func wafMatches(domain string) string {
+	content, err := os.ReadFile(filepath.Join("/var/log/rayxo/domains", domain+".apache-error.log"))
+	if err != nil {
+		return err.Error()
+	}
+
+	var matches []string
+
+	for _, line := range strings.Split(string(content), "\n") {
+		id := modsecRuleID.FindStringSubmatch(line)
+		if id == nil || !strings.Contains(line, "ModSecurity: Warning") {
+			continue
+		}
+
+		match := "rule " + id[1]
+		if data := modsecRuleData.FindStringSubmatch(line); data != nil {
+			match += " (" + data[1] + ")"
+		}
+
+		matches = append(matches, match)
+	}
+
+	if len(matches) == 0 {
+		return "nothing"
+	}
+
+	return strings.Join(matches[max(0, len(matches)-3):], "; ")
 }

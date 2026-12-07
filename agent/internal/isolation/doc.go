@@ -6,8 +6,9 @@
 // It creates two throwaway accounts through the agent, plants a secret in
 // the second, attacks it from the first and deletes both accounts again.
 // A second test turns the web application firewall on for a while and proves
-// that WordPress's block editor can save through it while an attack is still
-// refused. Build it with "make isolation" and run it as root on the server:
+// that WordPress's block editor can save through it while a comment and an
+// attack are still refused. Build it with "make isolation" and run it as root
+// on the server:
 //
 //	./isolation.test -test.v
 package isolation

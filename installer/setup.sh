@@ -3857,8 +3857,15 @@ configure_clamav() {
 # WordPress's own requests (signing in, wp-admin, the REST API). They cover
 # the editor's posts and pages, not the rest it saves the same way: custom
 # post types, reusable blocks, templates, navigation menus and block widgets.
-# The other two rules let that through as well. Comments stay checked:
-# anyone may post one.
+# The other two rules let that through as well. They name the editor's JSON
+# keys as Apache's ModSecurity 2 does, by their path (content,
+# instance.raw.content): the CRS's json.content is ModSecurity 3's name and
+# never matches here.
+#
+# Comments stay checked, since anyone may post one, however the request names
+# them: WordPress matches a route whatever its case, the path is URL-decoded
+# before it is compared, and a request with two rest_route values gets no
+# exclusion, since PHP keeps the last one.
 #
 # The ids start at 1910001, away from the CRS's 900000-999999, the 200000s
 # of modsecurity.conf and the 1-99999 admins use for rules of their own: an
@@ -3875,20 +3882,23 @@ SecAction "id:1910001,phase:1,pass,nolog,t:none,setvar:tx.crs_exclusions_wordpre
 
 # The block editor's other content in the REST API: custom post types,
 # reusable blocks, templates, navigation menus and block widgets. Comments
-# stay checked.
-SecRule REQUEST_FILENAME "@rx /wp-json/wp/v[0-9]+/(?!comments(?:/|$))[^/]+" \
-    "id:1910002,phase:1,pass,nolog,t:none,\
-    ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.content,\
-    ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.instance.raw.content"
+# stay checked, whatever their case or URL encoding.
+SecRule REQUEST_FILENAME "@rx /wp-json/wp/v[0-9]+/(?!(?i:comments)(?:/|$))[^/]+" \
+    "id:1910002,phase:1,pass,nolog,t:none,t:urlDecodeUni,\
+    ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:content,\
+    ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:instance.raw.content"
 
 # The same without pretty permalinks, where the editor calls
-# index.php?rest_route=/wp/v2/...
+# index.php?rest_route=/wp/v2/..., and only with one rest_route: of two, PHP
+# keeps the last, which need not be the one checked here.
 SecRule REQUEST_FILENAME "@endsWith /index.php" \
     "id:1910003,phase:1,pass,nolog,t:none,chain"
-    SecRule ARGS_GET:rest_route "@rx ^/wp/v[0-9]+/(?!comments(?:/|$))[^/]+" \
-        "t:none,\
-        ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.content,\
-        ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.instance.raw.content"
+    SecRule &ARGS:rest_route "@eq 1" \
+        "t:none,chain"
+        SecRule ARGS_GET:rest_route "@rx ^/wp/v[0-9]+/(?!(?i:comments)(?:/|$))[^/]+" \
+            "t:none,\
+            ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:content,\
+            ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:instance.raw.content"
 CONF
 }
 
