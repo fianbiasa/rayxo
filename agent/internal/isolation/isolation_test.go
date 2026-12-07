@@ -896,7 +896,24 @@ func fetch(t *testing.T, url string) (int, http.Header, string) {
 
 // tryFetch is fetch that returns its error.
 func tryFetch(url string) (int, http.Header, string, error) {
-	httpClient := &http.Client{
+	response, err := webClient().Get(url)
+	if err != nil {
+		return 0, nil, "", err
+	}
+	defer response.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	if err != nil {
+		return 0, nil, "", err
+	}
+
+	return response.StatusCode, response.Header, strings.TrimSpace(string(body)), nil
+}
+
+// webClient asks the web server on webHost for every website, by name, and
+// does not follow redirects.
+func webClient() *http.Client {
+	return &http.Client{
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
@@ -916,19 +933,6 @@ func tryFetch(url string) (int, http.Header, string, error) {
 			return http.ErrUseLastResponse
 		},
 	}
-
-	response, err := httpClient.Get(url)
-	if err != nil {
-		return 0, nil, "", err
-	}
-	defer response.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
-	if err != nil {
-		return 0, nil, "", err
-	}
-
-	return response.StatusCode, response.Header, strings.TrimSpace(string(body)), nil
 }
 
 // writeAs writes a file the way the account's own upload would.
