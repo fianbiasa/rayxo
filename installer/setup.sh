@@ -49,6 +49,14 @@ readonly PANEL_PORT_TRIAL_SITE="/etc/nginx/sites-enabled/rayxo-panel-trial.conf"
 readonly PANEL_PORT_TRIAL_STATE="$DATA_DIR/panel-port-trial.json"
 readonly AGENT_SOCKET="/run/rayxo/agent.sock"
 readonly INSTALL_LOG="/var/log/rayxo-install.log"
+# apt-get as setup.sh runs it: it never asks, waits up to 5 minutes for
+# another apt to finish, and keeps a configuration file the admin changed when
+# its package is upgraded (--force-confold), taking the package's new one only
+# for a file nobody changed (--force-confdef). Without them dpkg asks about a
+# changed file, and with no one there to answer, the upgrade fails ("end of
+# file on stdin at conffile prompt"): an admin who tuned the OWASP CRS in
+# /etc/modsecurity/crs/crs-setup.conf would stop the next update there.
+readonly -a APT_GET=(apt-get -y -q -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
 readonly ACME_DIR="/var/www/rayxo-acme"
 # phpMyAdmin runs as its own user, which can read neither the panel's
 # configuration nor customer files. These paths are also in
@@ -1274,7 +1282,7 @@ install_packages() {
     step "Memasang paket sistem (beberapa menit; detail di $INSTALL_LOG)"
 
     prepare_apt
-    local apt=(apt-get -y -q -o DPkg::Lock::Timeout=300)
+    local apt=("${APT_GET[@]}")
 
     apt_update "${apt[@]}"
     quietly "${apt[@]}" install ca-certificates curl gnupg openssl tar
@@ -1419,7 +1427,7 @@ install_site_php() {
     step "Memasang PHP untuk website (${site_php_versions[*]})"
 
     prepare_apt
-    local apt=(apt-get -y -q -o DPkg::Lock::Timeout=300)
+    local apt=("${APT_GET[@]}")
     local missing=() v package name
 
     for v in "${site_php_versions[@]}"; do
@@ -2717,7 +2725,7 @@ configure_dns() {
     # The bind backend came along with an early build of this step; its
     # settings (bind.conf) stop PowerDNS from starting without it.
     if dpkg-query -W -f='${Status}' pdns-backend-bind 2>/dev/null | grep -q "install ok installed"; then
-        quietly apt-get -y -q -o DPkg::Lock::Timeout=300 purge pdns-backend-bind
+        quietly "${APT_GET[@]}" purge pdns-backend-bind
     fi
 
     mariadb <<SQL
@@ -3836,12 +3844,62 @@ configure_clamav() {
     info "ClamAV terpasang; nyalakan dari Pengaturan Server saat dibutuhkan"
 }
 
+# modsec_wordpress_rules prints the ModSecurity rules RAYXO puts in front of
+# the OWASP Core Rule Set, as /etc/modsecurity/rayxo-wordpress.conf:
+# security2.conf reads /etc/modsecurity/*.conf before it loads the CRS, so
+# they run first.
+#
+# WordPress's block editor saves through its REST API, and what it saves holds
+# the editor's <!-- wp:... --> comments, which rule 941180 takes for an XSS
+# attempt: with the WAF on, every save got the WAF's 403 page and WordPress
+# said "The response is not a valid JSON response". The CRS has exclusions for
+# WordPress, off until tx.crs_exclusions_wordpress is set, that loosen only
+# WordPress's own requests (signing in, wp-admin, the REST API). They cover
+# the editor's posts and pages, not the rest it saves the same way: custom
+# post types, reusable blocks, templates, navigation menus and block widgets.
+# The other two rules let that through as well. Comments stay checked:
+# anyone may post one.
+#
+# The ids start at 1910001, away from the CRS's 900000-999999, the 200000s
+# of modsecurity.conf and the 1-99999 admins use for rules of their own: an
+# id used twice stops Apache from reading its configuration. A server whose
+# admin already set the exclusions in crs-setup.conf (rule 900130) is fine.
+modsec_wordpress_rules() {
+    cat <<'CONF'
+# Managed by rayxo setup.sh; changes are overwritten. RAYXO's ModSecurity
+# rules, read before the OWASP Core Rule Set. Rules of your own go in
+# /etc/modsecurity/crs/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf.
+
+# The CRS's own WordPress exclusions, so the block editor can save.
+SecAction "id:1910001,phase:1,pass,nolog,t:none,setvar:tx.crs_exclusions_wordpress=1"
+
+# The block editor's other content in the REST API: custom post types,
+# reusable blocks, templates, navigation menus and block widgets. Comments
+# stay checked.
+SecRule REQUEST_FILENAME "@rx /wp-json/wp/v[0-9]+/(?!comments(?:/|$))[^/]+" \
+    "id:1910002,phase:1,pass,nolog,t:none,\
+    ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.content,\
+    ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.instance.raw.content"
+
+# The same without pretty permalinks, where the editor calls
+# index.php?rest_route=/wp/v2/...
+SecRule REQUEST_FILENAME "@endsWith /index.php" \
+    "id:1910003,phase:1,pass,nolog,t:none,chain"
+    SecRule ARGS_GET:rest_route "@rx ^/wp/v[0-9]+/(?!comments(?:/|$))[^/]+" \
+        "t:none,\
+        ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.content,\
+        ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.instance.raw.content"
+CONF
+}
+
 # configure_modsec sets ModSecurity up with the engine off by default, like
 # ClamAV. The module and the OWASP CRS are loaded (configure_web), but the
 # RAYXO engine file forces SecRuleEngine Off until the admin turns the WAF on
 # from the panel (the agent's waf.apply rewrites this file). The base config
 # comes from the package's recommended file, copied once, which also sets the
 # serial audit log and relevant-only auditing the per-domain logs rely on.
+# RAYXO's rules in front of the CRS (modsec_wordpress_rules) are written on
+# every run, so an update brings their current form.
 #
 # Like configure_clamav, it must NOT reset the engine on an upgrade: the engine
 # file is only written when it is missing, so an admin-chosen mode survives.
@@ -3851,6 +3909,11 @@ configure_modsec() {
     if [[ ! -e /etc/modsecurity/modsecurity.conf && -e /etc/modsecurity/modsecurity.conf-recommended ]]; then
         cp /etc/modsecurity/modsecurity.conf-recommended /etc/modsecurity/modsecurity.conf
     fi
+
+    # Written beside and renamed, so Apache never reads half a file; the
+    # .tmp name is not one security2.conf includes.
+    modsec_wordpress_rules >/etc/modsecurity/rayxo-wordpress.conf.tmp
+    mv -f /etc/modsecurity/rayxo-wordpress.conf.tmp /etc/modsecurity/rayxo-wordpress.conf
 
     install -d -m 0755 /etc/rayxo/modsec
 
