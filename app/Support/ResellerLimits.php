@@ -87,6 +87,11 @@ final class ResellerLimits implements Arrayable
         return $this->reseller->resellerPackage === null || $this->reseller->resellerPackage->cgi;
     }
 
+    public function allowsProcOpen(): bool
+    {
+        return $this->reseller->resellerPackage === null || $this->reseller->resellerPackage->proc_open;
+    }
+
     public function allowsSsh(): bool
     {
         return $this->reseller->resellerPackage === null || $this->reseller->resellerPackage->ssh;
@@ -259,6 +264,10 @@ final class ResellerLimits implements Arrayable
             $errors['cgi'] = __('Your reseller package does not include CGI.');
         }
 
+        if (($data['proc_open'] ?? false) && ! $this->allowsProcOpen()) {
+            $errors['proc_open'] = __('Your reseller package does not include proc_open.');
+        }
+
         if (($data['ssh'] ?? false) && ! $this->allowsSsh()) {
             $errors['ssh'] = __('Your reseller package does not include SSH.');
         }
@@ -340,7 +349,7 @@ final class ResellerLimits implements Arrayable
     /**
      * The limits, usage and allocation for the pages.
      *
-     * @return array{package: string|null, oversell: bool, ssl: bool, cgi: bool, ssh: bool, quotas: array<string, array{limit: int|null, used: int|null, allocated: int|null}>}
+     * @return array{package: string|null, oversell: bool, ssl: bool, cgi: bool, proc_open: bool, ssh: bool, quotas: array<string, array{limit: int|null, used: int|null, allocated: int|null}>}
      */
     public function toArray(): array
     {
@@ -359,6 +368,7 @@ final class ResellerLimits implements Arrayable
             'oversell' => $this->oversells(),
             'ssl' => $this->allowsSsl(),
             'cgi' => $this->allowsCgi(),
+            'proc_open' => $this->allowsProcOpen(),
             'ssh' => $this->allowsSsh(),
             'quotas' => $quotas,
         ];

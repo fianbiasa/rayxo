@@ -50,6 +50,7 @@ function keyLimits(pkg: ResellerPackage): string {
             }),
         pkg.ssl ? 'SSL' : t('No SSL'),
         pkg.cgi && 'CGI',
+        pkg.proc_open && 'proc_open',
         pkg.ssh && 'SSH',
         pkg.oversell && t('Overselling'),
     ]

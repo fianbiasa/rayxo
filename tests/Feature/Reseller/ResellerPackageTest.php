@@ -54,12 +54,13 @@ class ResellerPackageTest extends TestCase
         $reseller = $this->reseller(['disk_mb' => 1500, 'ssl' => false]);
 
         $this->actingAs($reseller)
-            ->post(route('reseller.packages.store'), $this->packageData(['disk_mb' => 2000, 'domains' => null, 'ssl' => true, 'cgi' => true]))
+            ->post(route('reseller.packages.store'), $this->packageData(['disk_mb' => 2000, 'domains' => null, 'ssl' => true, 'cgi' => true, 'proc_open' => true]))
             ->assertSessionHasErrors([
                 'disk_mb' => 'At most 1500, the limit of your reseller package.',
                 'domains' => 'At most 30, the limit of your reseller package.',
                 'ssl' => 'Your reseller package does not include SSL.',
                 'cgi' => 'Your reseller package does not include CGI.',
+                'proc_open' => 'Your reseller package does not include proc_open.',
             ]);
 
         $this->assertDatabaseCount('packages', 0);

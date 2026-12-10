@@ -110,6 +110,7 @@ export type PackageFormValues = {
     resources?: Partial<Record<ResourceKey, number | null>>;
     ssl: boolean;
     cgi?: boolean;
+    proc_open?: boolean;
     ssh?: boolean;
     oversell?: boolean;
 };
@@ -140,12 +141,15 @@ export function PackageForm({
         pkg?.ssl ?? (resellerLimits === null || resellerLimits.ssl === 1),
     );
     const [cgi, setCgi] = useState(pkg?.cgi ?? false);
+    const [procOpen, setProcOpen] = useState(pkg?.proc_open ?? false);
     const [ssh, setSsh] = useState(pkg?.ssh ?? false);
     const [oversell, setOversell] = useState(pkg?.oversell ?? false);
     const keys: ResellerQuotaKey[] =
         kind === 'reseller' ? ['accounts', ...quotaKeys] : quotaKeys;
     const sslAllowed = resellerLimits === null || resellerLimits.ssl === 1;
     const cgiAllowed = resellerLimits === null || resellerLimits.cgi === 1;
+    const procOpenAllowed =
+        resellerLimits === null || resellerLimits.proc_open === 1;
     const sshAllowed = resellerLimits === null || resellerLimits.ssh === 1;
 
     return (
@@ -414,6 +418,43 @@ export function PackageForm({
                                 </div>
                                 <InputError
                                     message={errors.cgi}
+                                    className="mt-2"
+                                />
+                            </div>
+
+                            <div>
+                                <input
+                                    type="hidden"
+                                    name="proc_open"
+                                    value={procOpen ? 1 : 0}
+                                />
+                                <div className="flex items-start gap-3">
+                                    <Checkbox
+                                        id="proc_open"
+                                        checked={procOpen}
+                                        disabled={!procOpenAllowed && !procOpen}
+                                        onCheckedChange={(checked) =>
+                                            setProcOpen(checked === true)
+                                        }
+                                        className="mt-0.5"
+                                    />
+                                    <div className="grid gap-1">
+                                        <Label htmlFor="proc_open">
+                                            {t('proc_open in PHP')}
+                                        </Label>
+                                        <p className="text-xs text-muted-foreground">
+                                            {!procOpenAllowed
+                                                ? t(
+                                                      'Your reseller package does not include proc_open.',
+                                                  )
+                                                : t(
+                                                      "A website's PHP can start programs with proc_open once the website turns it on, as Laravel, Symfony and Composer need. Such a program runs as that account, the same as shell access. Turning it off stops proc_open on all of this account's websites.",
+                                                  )}
+                                        </p>
+                                    </div>
+                                </div>
+                                <InputError
+                                    message={errors.proc_open}
                                     className="mt-2"
                                 />
                             </div>

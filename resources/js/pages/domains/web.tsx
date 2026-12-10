@@ -57,6 +57,7 @@ import {
 import { update as updateHotlink } from '@/routes/domains/hotlink';
 import { update as updateMimeTypes } from '@/routes/domains/mime-types';
 import { update as updatePhpExtensions } from '@/routes/domains/php-extensions';
+import { update as updateProcOpen } from '@/routes/domains/proc-open';
 import {
     destroy as destroyDirectory,
     store as storeDirectory,
@@ -111,6 +112,7 @@ type Props = {
     mime_types: MimeType[];
     php_extensions: string[];
     cgi: { enabled: boolean; allowed: boolean };
+    proc_open: { enabled: boolean; allowed: boolean };
     modsecurity: {
         mode: 'inherit' | 'off' | 'detection' | 'on';
         global: 'off' | 'detection' | 'on';
@@ -187,6 +189,7 @@ export default function DomainWebSettings({
     mime_types,
     php_extensions,
     cgi,
+    proc_open,
     modsecurity,
     node_app,
     limits,
@@ -319,6 +322,7 @@ export default function DomainWebSettings({
                     limits={limits}
                 />
                 <CgiPanel domain={domain} cgi={cgi} />
+                <ProcOpenPanel domain={domain} procOpen={proc_open} />
                 <ModSecurityPanel
                     key={modsecurity.mode}
                     domain={domain}
@@ -1535,6 +1539,72 @@ function CgiPanel({
                             </p>
                         )}
                         <InputError message={errors.cgi_enabled} />
+                    </>
+                )}
+            </Form>
+        </Panel>
+    );
+}
+
+function ProcOpenPanel({
+    domain,
+    procOpen,
+}: {
+    domain: Props['domain'];
+    procOpen: Props['proc_open'];
+}) {
+    return (
+        <Panel
+            title="proc_open"
+            description={t(
+                'Let PHP start other programs with proc_open, as your account. Laravel, Symfony and Composer use it, for example to run queues and updates. exec, shell_exec, system, passthru and popen stay off.',
+            )}
+        >
+            <Form
+                {...updateProcOpen.form(domain.id)}
+                options={{ preserveScroll: true }}
+                transform={() => ({ proc_open_enabled: !procOpen.enabled })}
+                className="flex flex-wrap items-center gap-4"
+            >
+                {({ processing, errors }) => (
+                    <>
+                        <StatusBadge
+                            status={
+                                procOpen.enabled && procOpen.allowed
+                                    ? 'active'
+                                    : 'neutral'
+                            }
+                            label={
+                                procOpen.enabled && procOpen.allowed
+                                    ? t('On')
+                                    : procOpen.enabled
+                                      ? t(
+                                            'Stopped: the package does not include proc_open',
+                                        )
+                                      : t('Off')
+                            }
+                        />
+                        {(procOpen.allowed || procOpen.enabled) && (
+                            <Button
+                                variant={
+                                    procOpen.enabled ? 'outline' : 'default'
+                                }
+                                disabled={processing}
+                            >
+                                {processing && <Spinner />}
+                                {procOpen.enabled
+                                    ? t('Turn off proc_open')
+                                    : t('Turn on proc_open')}
+                            </Button>
+                        )}
+                        {!procOpen.allowed && (
+                            <p className="text-sm text-muted-foreground">
+                                {t(
+                                    'proc_open is not included in your package.',
+                                )}
+                            </p>
+                        )}
+                        <InputError message={errors.proc_open_enabled} />
                     </>
                 )}
             </Form>

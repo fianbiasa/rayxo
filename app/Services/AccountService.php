@@ -146,7 +146,7 @@ class AccountService
             $reseller->forceFill(['reseller_package_id' => $package?->id])->save();
             $reseller->setRelation('resellerPackage', $package);
 
-            $this->domains->reapplyCgiWebsites(User::query()->where('owner_id', $reseller->id), $actor);
+            $this->domains->reapplyGatedWebsites(User::query()->where('owner_id', $reseller->id), $actor);
             $this->ssh->reapply(User::query()->where('owner_id', $reseller->id), $actor);
 
             if (collect(Package::RESOURCE_LIMITS)->contains(fn (string $key): bool => $previous?->resourceCap($key) !== $package?->resourceCap($key))) {
@@ -217,7 +217,7 @@ class AccountService
                 $this->quotas->apply($account, $actor);
             }
 
-            $this->domains->reapplyCgiWebsites(User::query()->whereKey($account->id), $actor);
+            $this->domains->reapplyGatedWebsites(User::query()->whereKey($account->id), $actor);
             $this->ssh->reapply(User::query()->whereKey($account->id), $actor);
 
             // Its addresses belong to the previous owner.
@@ -395,7 +395,7 @@ class AccountService
             $account->setRelation('package', $package);
 
             $this->quotas->apply($account, $actor);
-            $this->domains->reapplyCgiWebsites(User::query()->whereKey($account->id), $actor);
+            $this->domains->reapplyGatedWebsites(User::query()->whereKey($account->id), $actor);
             $this->ssh->reapply(User::query()->whereKey($account->id), $actor);
 
             $this->audit->record('account.package_changed', $account, [

@@ -122,6 +122,7 @@ class WebSettingsTest extends TestCase
             'content types' => ['put', 'domains.mime-types.update', ['mime_types' => []]],
             'php extensions' => ['put', 'domains.php-extensions.update', ['php_extensions' => []]],
             'cgi' => ['put', 'domains.cgi.update', ['cgi_enabled' => false]],
+            'proc_open' => ['put', 'domains.proc-open.update', ['proc_open_enabled' => false]],
             'limits' => ['put', 'domains.limits.update', ['bandwidth_limit_mb' => 5]],
             'csr' => ['post', 'domains.certificate-request.store', ['key_type' => 'rsa2048']],
             'self-signed' => ['post', 'domains.self-signed-certificate.store', ['key_type' => 'rsa2048', 'days' => 30]],

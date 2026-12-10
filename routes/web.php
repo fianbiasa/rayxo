@@ -157,6 +157,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('domains/{domain}/mime-types', [DomainWebSettingsController::class, 'updateMimeTypes'])->name('domains.mime-types.update');
         Route::put('domains/{domain}/php-extensions', [DomainWebSettingsController::class, 'updatePhpExtensions'])->name('domains.php-extensions.update');
         Route::put('domains/{domain}/cgi', [DomainWebSettingsController::class, 'updateCgi'])->name('domains.cgi.update');
+        Route::put('domains/{domain}/proc-open', [DomainWebSettingsController::class, 'updateProcOpen'])->name('domains.proc-open.update');
         Route::put('domains/{domain}/modsecurity', [DomainWebSettingsController::class, 'updateModSecurity'])->name('domains.modsecurity.update');
         Route::put('domains/{domain}/limits', [DomainWebSettingsController::class, 'updateLimits'])->name('domains.limits.update');
         Route::post('domains/{domain}/node-app', [NodeAppController::class, 'store'])->name('domains.node-app.store');

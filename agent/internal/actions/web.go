@@ -77,6 +77,8 @@ type applyDomainParams struct {
 	PHPExtensions []string `json:"php_extensions"`
 	// CGI runs the scripts in cgi-bin as the account.
 	CGI bool `json:"cgi"`
+	// ProcOpen lets the website's PHP start programs with proc_open.
+	ProcOpen bool `json:"proc_open"`
 	// Suspended shows the unavailable page instead of the website, which
 	// reached a limit of its own.
 	Suspended bool `json:"suspended"`
@@ -210,6 +212,7 @@ func (p applyDomainParams) site(user sysuser.User) webserver.Site {
 		MIMETypes:            mimeTypes,
 		PHPExtensions:        p.PHPExtensions,
 		CGI:                  p.CGI,
+		ProcOpen:             p.ProcOpen,
 		Suspended:            p.Suspended,
 		IPv4Address:          p.IPv4,
 		IPv6Address:          p.IPv6,

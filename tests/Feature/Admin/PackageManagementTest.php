@@ -41,6 +41,7 @@ class PackageManagementTest extends TestCase
                     ->where('resources', ['cpu_percent' => null, 'memory_mb' => 512, 'max_processes' => null, 'io_weight' => null])
                     ->where('ssl', true)
                     ->where('cgi', false)
+                    ->where('proc_open', false)
                     ->where('ssh', false)
                     ->where('accounts_count', 2))
                 ->where('packages.1.id', $pro->id)

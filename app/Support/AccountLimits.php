@@ -140,6 +140,22 @@ final class AccountLimits implements Arrayable
     }
 
     /**
+     * Whether the account's websites may let PHP start programs with
+     * proc_open: its package must include proc_open, and so must its
+     * reseller's package, if a reseller owns it.
+     */
+    public function allowsProcOpen(): bool
+    {
+        $owner = $this->account->owner;
+
+        if ($owner !== null && $owner->isReseller() && ! ResellerLimits::for($owner)->allowsProcOpen()) {
+            return false;
+        }
+
+        return $this->account->package === null || $this->account->package->proc_open;
+    }
+
+    /**
      * Whether the account may turn on SSH: its package must include SSH,
      * and so must its reseller's package, if a reseller owns it.
      */
@@ -158,7 +174,7 @@ final class AccountLimits implements Arrayable
      * The limits and usage for the pages: when disk usage was last measured,
      * and whether the server enforces disk quotas (null until it reported).
      *
-     * @return array{package: string|null, ssl: bool, cgi: bool, ssh: bool, quotas: array<string, array{limit: int|null, used: int|null}>, measured_at: string|null, quota_enabled: bool|null}
+     * @return array{package: string|null, ssl: bool, cgi: bool, proc_open: bool, ssh: bool, quotas: array<string, array{limit: int|null, used: int|null}>, measured_at: string|null, quota_enabled: bool|null}
      */
     public function toArray(): array
     {
@@ -172,6 +188,7 @@ final class AccountLimits implements Arrayable
             'package' => $this->account->package?->name,
             'ssl' => $this->allowsSsl(),
             'cgi' => $this->allowsCgi(),
+            'proc_open' => $this->allowsProcOpen(),
             'ssh' => $this->allowsSsh(),
             'quotas' => $quotas,
             'measured_at' => $this->account->diskUsage?->measured_at->toIso8601String(),

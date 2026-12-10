@@ -34,6 +34,7 @@ export type HostingPackage = {
     resources: ResourceLimits;
     ssl: boolean;
     cgi: boolean;
+    proc_open: boolean;
     ssh: boolean;
     accounts_count: number;
 };
@@ -56,6 +57,7 @@ export type AccountLimits = {
     package: string | null;
     ssl: boolean;
     cgi: boolean;
+    proc_open: boolean;
     ssh: boolean;
     quotas: Record<QuotaKey, { limit: number | null; used: number | null }>;
     measured_at: string | null;
@@ -75,6 +77,7 @@ export type ResellerPackage = {
     resources: ResourceLimits;
     ssl: boolean;
     cgi: boolean;
+    proc_open: boolean;
     ssh: boolean;
     oversell: boolean;
     resellers_count: number;
@@ -82,12 +85,14 @@ export type ResellerPackage = {
 
 /**
  * For a reseller: the limits of its reseller package, which its own
- * packages may not go over; `ssl`, `cgi` and `ssh` are 1 when it may give them.
+ * packages may not go over; `ssl`, `cgi`, `proc_open` and `ssh` are 1 when it may give
+ * them.
  */
 export type ResellerPackageLimits = Record<QuotaKey, number | null> &
     Record<ResourceKey, number | null> & {
         ssl: number;
         cgi: number;
+        proc_open: number;
         ssh: number;
     };
 
@@ -101,6 +106,7 @@ export type ResellerLimits = {
     oversell: boolean;
     ssl: boolean;
     cgi: boolean;
+    proc_open: boolean;
     ssh: boolean;
     quotas: Record<
         ResellerQuotaKey,

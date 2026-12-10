@@ -87,8 +87,8 @@ class PackageService
                 $this->quotas->applyToPackage($package, $actor);
             }
 
-            if (in_array('cgi', $changed, true)) {
-                $this->domains->reapplyCgiWebsites(User::query()->where('package_id', $package->id), $actor);
+            if (array_intersect(['cgi', 'proc_open'], $changed) !== []) {
+                $this->domains->reapplyGatedWebsites(User::query()->where('package_id', $package->id), $actor);
             }
 
             if (in_array('ssh', $changed, true)) {

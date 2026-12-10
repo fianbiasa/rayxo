@@ -1046,19 +1046,20 @@ class DomainService
     }
 
     /**
-     * Queue again the websites that turned CGI on, of the accounts the query
-     * selects, after whether they may run CGI could have changed (their
-     * package, owner or reseller package): the agent's configuration
-     * follows {@see AccountLimits::allowsCgi()}, so CGI stops, or starts
-     * again, everywhere at once. Callers hold a transaction.
+     * Queue again the websites that turned CGI or proc_open on, of the
+     * accounts the query selects, after whether they may use them could
+     * have changed (their package, owner or reseller package): the agent's
+     * configuration follows {@see AccountLimits::allowsCgi()} and
+     * {@see AccountLimits::allowsProcOpen()}, so they stop, or start again,
+     * everywhere at once. Callers hold a transaction.
      *
      * @param  Builder<User>  $accounts
      */
-    public function reapplyCgiWebsites(Builder $accounts, ?User $actor): void
+    public function reapplyGatedWebsites(Builder $accounts, ?User $actor): void
     {
         Domain::query()
             ->whereIn('user_id', $accounts->select('id'))
-            ->where('cgi_enabled', true)
+            ->where(fn (Builder $query) => $query->where('cgi_enabled', true)->orWhere('proc_open_enabled', true))
             ->whereIn('status', [DomainStatus::Active, DomainStatus::Pending, DomainStatus::Failed])
             ->orderBy('id')
             ->each(fn (Domain $domain) => $this->reapplyWebsite($domain, $actor));

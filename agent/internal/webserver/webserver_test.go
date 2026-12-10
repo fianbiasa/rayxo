@@ -697,6 +697,29 @@ func TestRenderedPoolAndUnit(t *testing.T) {
 	)
 }
 
+func TestProcOpenIsAllowedOnlyOnTheWebsiteThatTurnsItOn(t *testing.T) {
+	env := newEnv(t)
+
+	site := budiSite
+	site.ProcOpen = true
+	env.mustApply(site)
+
+	shop := budiSite
+	shop.Domain = "shop.example.com"
+	env.mustApply(shop)
+
+	everything := "php_admin_value[disable_functions] = exec,passthru,shell_exec,system,proc_open,popen,pcntl_exec\n"
+
+	assertContains(t, "pool", env.read(env.poolSection("budi", "8.4", "example.com")),
+		"php_admin_value[disable_functions] = exec,passthru,shell_exec,system,popen,pcntl_exec\n")
+	assertContains(t, "other pool", env.read(env.poolSection("budi", "8.4", "shop.example.com")), everything)
+
+	// Turned off again, the website's PHP may not start programs at all.
+	env.mustApply(budiSite)
+
+	assertContains(t, "pool", env.read(env.poolSection("budi", "8.4", "example.com")), everything)
+}
+
 func TestApplyDomainIsIdempotent(t *testing.T) {
 	env := newEnv(t)
 	env.mustApply(budiSite)

@@ -66,8 +66,8 @@ class ResellerPackageService
 
             $accounts = User::query()->whereIn('owner_id', User::query()->select('id')->where('reseller_package_id', $package->id));
 
-            if (in_array('cgi', $changed, true)) {
-                $this->domains->reapplyCgiWebsites($accounts, $actor);
+            if (array_intersect(['cgi', 'proc_open'], $changed) !== []) {
+                $this->domains->reapplyGatedWebsites($accounts, $actor);
             }
 
             if (in_array('ssh', $changed, true)) {

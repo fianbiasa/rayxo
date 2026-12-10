@@ -144,6 +144,12 @@ final class WebSettings
             $params['cgi'] = true;
         }
 
+        // So can PHP with proc_open; it, too, only works while the package
+        // allows it.
+        if ($website->proc_open_enabled && AccountLimits::for($website->account)->allowsProcOpen()) {
+            $params['proc_open'] = true;
+        }
+
         // A website follows the server-wide ModSecurity mode unless it set its
         // own; only an override is sent, so "inherit" leaves the vhost default.
         if ($website->modsecurity_mode !== ModSecurityMode::Inherit) {

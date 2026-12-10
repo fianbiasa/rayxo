@@ -47,6 +47,7 @@ trait PackageValidationRules
             'inodes' => $quotaRules,
             'ssl' => ['required', 'boolean'],
             'cgi' => ['sometimes', 'boolean'],
+            'proc_open' => ['sometimes', 'boolean'],
             'ssh' => ['sometimes', 'boolean'],
             'cpu_percent' => ['sometimes', 'nullable', 'integer', 'min:10', 'max:100000'],
             'memory_mb' => ['sometimes', 'nullable', 'integer', 'min:64', 'max:1048576'],

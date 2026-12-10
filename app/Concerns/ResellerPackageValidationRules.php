@@ -33,6 +33,7 @@ trait ResellerPackageValidationRules
             'inodes' => $atLeastOne,
             'ssl' => ['required', 'boolean'],
             'cgi' => ['sometimes', 'boolean'],
+            'proc_open' => ['sometimes', 'boolean'],
             'ssh' => ['sometimes', 'boolean'],
             'oversell' => ['required', 'boolean'],
             'cpu_percent' => ['sometimes', 'nullable', 'integer', 'min:10', 'max:100000'],

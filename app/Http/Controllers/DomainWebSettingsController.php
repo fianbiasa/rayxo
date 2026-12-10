@@ -15,6 +15,7 @@ use App\Http\Requests\UpdateHotlinkRequest;
 use App\Http\Requests\UpdateMimeTypesRequest;
 use App\Http\Requests\UpdateModSecurityRequest;
 use App\Http\Requests\UpdatePhpExtensionsRequest;
+use App\Http\Requests\UpdateProcOpenRequest;
 use App\Http\Requests\UpdateProtectedLoginRequest;
 use App\Models\Domain;
 use App\Models\ProtectedDirectory;
@@ -95,6 +96,10 @@ class DomainWebSettingsController extends Controller
             'cgi' => [
                 'enabled' => $domain->cgi_enabled,
                 'allowed' => AccountLimits::for($domain->account)->allowsCgi(),
+            ],
+            'proc_open' => [
+                'enabled' => $domain->proc_open_enabled,
+                'allowed' => AccountLimits::for($domain->account)->allowsProcOpen(),
             ],
             'modsecurity' => [
                 'mode' => $domain->modsecurity_mode->value,
@@ -267,6 +272,20 @@ class DomainWebSettingsController extends Controller
         return $this->applied($enabled
             ? __('CGI is being turned on for :domain.', ['domain' => $domain->display_name])
             : __('CGI is being turned off for :domain.', ['domain' => $domain->display_name]));
+    }
+
+    /**
+     * Let the website's PHP start programs with proc_open, or stop.
+     */
+    public function updateProcOpen(UpdateProcOpenRequest $request, Domain $domain): RedirectResponse
+    {
+        $enabled = $request->boolean('proc_open_enabled');
+
+        $this->settings->setProcOpen($domain, $enabled, $request->user());
+
+        return $this->applied($enabled
+            ? __('proc_open is being turned on for :domain.', ['domain' => $domain->display_name])
+            : __('proc_open is being turned off for :domain.', ['domain' => $domain->display_name]));
     }
 
     /**
