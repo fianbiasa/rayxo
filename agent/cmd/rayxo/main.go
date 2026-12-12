@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"rayxo/agent/internal/clamav"
 	"rayxo/agent/internal/client"
 	"rayxo/agent/internal/dns"
 	"rayxo/agent/internal/rpc"
@@ -28,6 +29,7 @@ const usage = `Usage:
   rayxo reset-password <username>    (new password for a panel account, e.g. admin)
   rayxo version
   rayxo acme-dns-hook auth|cleanup   (certbot's hook for wildcard certificates)
+  rayxo clamav-scan <clamdscan arguments>   (the scheduled ClamAV scan, run by its systemd unit)
 
 Flags:
 `
@@ -109,6 +111,10 @@ func run() int {
 		}
 
 		return acmeDNSHook(args[1])
+	case clamav.ScanCommand:
+		// Runs clamdscan with the remaining arguments, so that sockets in a
+		// home folder do not fail the scan (see clamav.ScanMain).
+		return clamav.ScanMain(args[1:])
 	case "ping":
 		method = "agent.ping"
 	case "call":
