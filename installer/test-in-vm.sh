@@ -10,8 +10,9 @@
 #    information from the agent;
 # 3. the agent's isolation test proves that accounts cannot read each
 #    other's files, that only a website that turns proc_open on may start
-#    programs with it, and that the WAF lets WordPress's block editor save
-#    while it still refuses an attack.
+#    programs with it, that the WAF lets WordPress's block editor save
+#    while it still refuses an attack, and that the scheduled ClamAV scan
+#    skips sockets but still finds a virus.
 #
 # To test by hand, use a fresh test VPS with --ssh (below). Without --ssh the
 # server is a new virtual machine made with Lima (https://lima-vm.io), as the
@@ -263,9 +264,9 @@ password="Vm!7$(openssl rand -hex 12)"
 printf '%s' "$password" | as_root bash "$remote_dir/check.sh" "$server_hostname" "$PANEL_PORT" "$verify_tls" ||
     die "the admin could not sign in, or the dashboard has no information from the agent"
 
-step "Isolation test: accounts cannot read each other's files; proc_open only where turned on; the WAF lets WordPress save"
+step "Isolation test: accounts cannot read each other's files; proc_open only where turned on; the WAF lets WordPress save; the ClamAV scan skips sockets"
 as_root "$remote_dir/isolation.test" -test.v 2>&1 | tail -n 40
-[[ "${PIPESTATUS[0]}" -eq 0 ]] || die "the isolation, proc_open or WAF test failed"
+[[ "${PIPESTATUS[0]}" -eq 0 ]] || die "the isolation, proc_open, WAF or ClamAV test failed"
 
 # A migrated app on SQLite (Laravel's default database) needs the pdo_sqlite
 # driver; without php<ver>-sqlite3 it fails with "could not find driver".

@@ -68,6 +68,30 @@ func TestScheduledScanRunsOnceMoreAfterAFailedRun(t *testing.T) {
 	}
 }
 
+func TestScheduledScanSkipsSocketsAndIsNotStarvedOfTheDisk(t *testing.T) {
+	m, _ := newManager(t)
+
+	if err := m.Apply(context.Background(), Settings{Enabled: true, Scheduled: true}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+
+	unit := readUnitFile(t, m, scanService)
+
+	// clamdscan runs through rayxo clamav-scan, whose verdict ignores
+	// sockets and FIFOs, at the lowest best-effort disk priority: an idle
+	// one could stall the walk until clamd drops the session.
+	want := "ExecStart=/usr/local/rayxo/bin/rayxo clamav-scan --fdpass --multiscan --move=" + prodStagingDir + " --log=" + prodScanLog + " /home\n"
+	for _, line := range []string{want, "IOSchedulingClass=best-effort\n", "IOSchedulingPriority=7\n"} {
+		if !strings.Contains(unit, line) {
+			t.Errorf("the scan unit lacks %q", line)
+		}
+	}
+
+	if strings.Contains(unit, "IOSchedulingClass=idle") {
+		t.Error("the scan unit still runs at the idle disk priority")
+	}
+}
+
 func TestRefreshUnitsRewritesInstalledUnitsAnUpdateChanged(t *testing.T) {
 	m, rec := newManager(t)
 	// An older release's scan, which moved files straight into the quarantine.
@@ -353,5 +377,25 @@ func TestScanCleanAndError(t *testing.T) {
 	rec.scanErr = &runner.Error{Program: clamdscanProgram, ExitCode: 2}
 	if _, err := m.Scan(ctx, "/home/budi"); err == nil {
 		t.Error("expected an error on clamdscan exit 2")
+	}
+}
+
+func TestScanCompletesWhenItOnlySkippedSockets(t *testing.T) {
+	m, rec := newManager(t)
+	rec.scanOut = []byte(socketWarning + fifoWarning + summary(2))
+	rec.scanErr = &runner.Error{Program: clamdscanProgram, ExitCode: 2}
+
+	res, err := m.Scan(context.Background(), "/home/budi")
+	if err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+
+	if !res.Clean || len(res.Infected) != 0 {
+		t.Errorf("expected a clean scan: %+v", res)
+	}
+
+	// clamdscan prints the error count only in its summary.
+	if call := rec.calls[len(rec.calls)-1]; strings.Contains(strings.Join(call, " "), "--no-summary") {
+		t.Errorf("clamdscan ran without its summary: %v", call)
 	}
 }

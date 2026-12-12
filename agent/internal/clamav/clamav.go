@@ -78,11 +78,18 @@ clamav {
 // scanServiceUnit scans every account home on a timer, moving infected files
 // to the quarantine staging area and logging each move, so the agent can
 // reconcile them into the quarantine index with their original path and virus.
-// Exit status 1 (viruses found) is still a successful run. A run that stops
-// with an error (status 2, such as a lost connection to clamd) runs once more
-// 15 minutes later: the start limit lets the timer's start and one retry
+// Exit status 1 (viruses found) is still a successful run. clamdscan runs
+// through "rayxo clamav-scan", so sockets and FIFOs in a home folder, which it
+// cannot scan, do not fail the run (see ScanMain). A run that stops with an
+// error (status 2, such as a lost connection to clamd) runs once more 15
+// minutes later: the start limit lets the timer's start and one retry
 // through, and a retry that fails too leaves the unit failed until the next
 // night.
+//
+// The scan yields the disk to everything else but is never starved of it:
+// clamd quietly ends a scan session once clamdscan has sent it no file for
+// ReadTimeout, and an idle-class walk of /home could wait that long on a busy
+// disk.
 const scanServiceUnit = `# Written by rayxod; changes are overwritten.
 [Unit]
 Description=RAYXO ClamAV scheduled scan of /home
@@ -96,12 +103,13 @@ StartLimitBurst=2
 Type=oneshot
 ExecStartPre=/usr/bin/install -d -m 0750 ` + prodStagingDir + `
 ExecStartPre=/usr/bin/install -d -m 0750 ` + prodLogDir + `
-ExecStart=/usr/bin/clamdscan --fdpass --multiscan --move=` + prodStagingDir + ` --log=` + prodScanLog + ` /home
+ExecStart=` + rayxoProgram + ` ` + ScanCommand + ` --fdpass --multiscan --move=` + prodStagingDir + ` --log=` + prodScanLog + ` /home
 SuccessExitStatus=0 1
 Restart=on-failure
 RestartSec=15min
 Nice=15
-IOSchedulingClass=idle
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 `
 
 const scanTimerUnit = `# Written by rayxod; changes are overwritten.
@@ -447,9 +455,12 @@ func unixTime(value string) int64 {
 // Scan runs clamd over path and returns the infected files. It does not move
 // or delete anything.
 func (m *Manager) Scan(ctx context.Context, path string) (ScanResult, error) {
-	out, err := m.cfg.Run(ctx, clamdscanProgram, "--fdpass", "--multiscan", "--no-summary", path)
+	// With the summary: only its error count tells a failed scan from one
+	// that skipped files it cannot scan.
+	out, err := m.cfg.Run(ctx, clamdscanProgram, "--fdpass", "--multiscan", path)
 
-	// clamdscan exits 0 (clean), 1 (viruses found) or 2 (error).
+	// clamdscan exits 0 (clean), 1 (viruses found) or 2 (error), also when
+	// its only errors were sockets or FIFOs, which it skips.
 	switch runner.ExitCode(err) {
 	case -1:
 		if err != nil {
@@ -457,6 +468,10 @@ func (m *Manager) Scan(ctx context.Context, path string) (ScanResult, error) {
 		}
 	case 0, 1:
 		// 0 clean, 1 found: both are a completed scan.
+	case 2:
+		if _, only := onlyUnscannable(out, nil); !only {
+			return ScanResult{}, fmt.Errorf("scan %s: %w", path, err)
+		}
 	default:
 		return ScanResult{}, fmt.Errorf("scan %s: %w", path, err)
 	}

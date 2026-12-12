@@ -8,7 +8,10 @@
 // A second test turns proc_open on for one website and proves that only that
 // website's PHP may start programs with it. A third turns the web application
 // firewall on for a while and proves that WordPress's block editor can save
-// through it while a comment and an attack are still refused. Build it with
+// through it while a comment and an attack are still refused. A fourth runs
+// the scheduled ClamAV scan's command against a clamd of its own and proves
+// that a socket and a FIFO in a home folder no longer fail the scan while a
+// virus is still found and a lost clamd still fails it. Build it with
 // "make isolation" and run it as root on the server:
 //
 //	./isolation.test -test.v
