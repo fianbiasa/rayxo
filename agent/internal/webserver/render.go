@@ -150,7 +150,11 @@ type poolData struct {
 	// GuardFile is the account's prepend (auto_prepend_file), run before every
 	// request to reject one routed to this pool from another account.
 	GuardFile string
-	Settings  []phpSetting
+	// DisableFunctions are the PHP functions the pool refuses: every one
+	// that starts a program (programFunctions), except proc_open on a
+	// website that allows it.
+	DisableFunctions string
+	Settings         []phpSetting
 	// LimitExtensions are the only files the pool runs: .php, .phtml and
 	// the website's own PHP extensions.
 	LimitExtensions string
@@ -299,7 +303,10 @@ func (m *Manager) sitePoolData(site Site) poolData {
 		Socket:     m.cfg.RunDir + "/" + name + ".sock",
 		PoolName:   name,
 		GuardFile:  m.guardFile(site.User),
-		Settings:   phpSettingsData(site.PHPSettings),
+		// The website may let PHP start programs with proc_open, and with
+		// nothing else.
+		DisableFunctions: disableFunctions(site.ProcOpen),
+		Settings:         phpSettingsData(site.PHPSettings),
 		// Apache hands the pool exactly these files (phpPattern).
 		LimitExtensions: limitExtensions(site.PHPExtensions),
 		Manager:         m.poolManager(),
@@ -313,17 +320,18 @@ func (m *Manager) legacyPoolData(user, version string) poolData {
 	name := m.masterName(user, version)
 
 	return poolData{
-		User:            user,
-		PHPVersion:      version,
-		PHPTag:          phpTag(version),
-		Home:            m.home(user),
-		Section:         user,
-		Socket:          m.cfg.RunDir + "/" + name + ".sock",
-		PoolName:        name,
-		GuardFile:       m.guardFile(user),
-		Settings:        phpSettingsData(nil),
-		LimitExtensions: limitExtensions(nil),
-		Manager:         m.poolManager(),
+		User:             user,
+		PHPVersion:       version,
+		PHPTag:           phpTag(version),
+		Home:             m.home(user),
+		Section:          user,
+		Socket:           m.cfg.RunDir + "/" + name + ".sock",
+		PoolName:         name,
+		GuardFile:        m.guardFile(user),
+		DisableFunctions: disableFunctions(false),
+		Settings:         phpSettingsData(nil),
+		LimitExtensions:  limitExtensions(nil),
+		Manager:          m.poolManager(),
 	}
 }
 
@@ -342,6 +350,26 @@ func (m *Manager) masterData(user, version string, include bool) masterData {
 	}
 
 	return data
+}
+
+// programFunctions are the PHP functions that start a program. No website
+// may call them, except proc_open on one that allows it (Site.ProcOpen).
+var programFunctions = []string{"exec", "passthru", "shell_exec", "system", "proc_open", "popen", "pcntl_exec"}
+
+// disableFunctions is the pool's disable_functions: programFunctions, less
+// proc_open when procOpen is set.
+func disableFunctions(procOpen bool) string {
+	disabled := make([]string, 0, len(programFunctions))
+
+	for _, function := range programFunctions {
+		if procOpen && function == "proc_open" {
+			continue
+		}
+
+		disabled = append(disabled, function)
+	}
+
+	return strings.Join(disabled, ",")
 }
 
 // masterName names the PHP-FPM master of user for version, php84-budi.

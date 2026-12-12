@@ -144,12 +144,13 @@ class PackageController extends Controller
             ...array_combine(Package::RESOURCE_LIMITS, array_map(fn (string $key): ?int => $limits->resourceCap($key), Package::RESOURCE_LIMITS)),
             'ssl' => $limits->allowsSsl() ? 1 : 0,
             'cgi' => $limits->allowsCgi() ? 1 : 0,
+            'proc_open' => $limits->allowsProcOpen() ? 1 : 0,
             'ssh' => $limits->allowsSsh() ? 1 : 0,
         ];
     }
 
     /**
-     * @return array{id: int, name: string, description: string|null, limits: array<string, int|null>, resources: array<string, int|null>, ssl: bool, cgi: bool, ssh: bool, accounts_count: int}
+     * @return array{id: int, name: string, description: string|null, limits: array<string, int|null>, resources: array<string, int|null>, ssl: bool, cgi: bool, proc_open: bool, ssh: bool, accounts_count: int}
      */
     private function packageData(Package $package): array
     {
@@ -167,6 +168,7 @@ class PackageController extends Controller
             'resources' => $package->only(Package::RESOURCE_LIMITS),
             'ssl' => $package->ssl,
             'cgi' => $package->cgi,
+            'proc_open' => $package->proc_open,
             'ssh' => $package->ssh,
             'accounts_count' => (int) $package->getAttribute('accounts_count'),
         ];

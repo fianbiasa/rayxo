@@ -40,6 +40,7 @@ use InvalidArgumentException;
  * @property int|null $cron_jobs
  * @property bool $ssl Whether the reseller's accounts may have SSL.
  * @property bool $cgi Whether the reseller's accounts may run CGI scripts.
+ * @property bool $proc_open Whether the reseller's accounts' websites may let PHP start programs with proc_open.
  * @property bool $ssh Whether the reseller's accounts may turn on SSH.
  * @property bool $oversell Whether the reseller may give out more than its limits.
  * @property int|null $cpu_percent The most CPU an account may get, in percent of one CPU.
@@ -49,7 +50,7 @@ use InvalidArgumentException;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'description', 'accounts', 'disk_mb', 'inodes', 'bandwidth_mb', 'domains', 'subdomains', 'pointers', 'email_accounts', 'email_forwarders', 'databases', 'ftp_accounts', 'cron_jobs', 'ssl', 'cgi', 'ssh', 'oversell', 'cpu_percent', 'memory_mb', 'max_processes', 'io_weight'])]
+#[Fillable(['name', 'description', 'accounts', 'disk_mb', 'inodes', 'bandwidth_mb', 'domains', 'subdomains', 'pointers', 'email_accounts', 'email_forwarders', 'databases', 'ftp_accounts', 'cron_jobs', 'ssl', 'cgi', 'proc_open', 'ssh', 'oversell', 'cpu_percent', 'memory_mb', 'max_processes', 'io_weight'])]
 class ResellerPackage extends Model
 {
     /** @use HasFactory<ResellerPackageFactory> */
@@ -69,6 +70,7 @@ class ResellerPackage extends Model
     protected $attributes = [
         'ssl' => true,
         'cgi' => false,
+        'proc_open' => false,
         'ssh' => false,
         'oversell' => false,
     ];
@@ -85,6 +87,7 @@ class ResellerPackage extends Model
             ...array_fill_keys(Package::RESOURCE_LIMITS, 'integer'),
             'ssl' => 'boolean',
             'cgi' => 'boolean',
+            'proc_open' => 'boolean',
             'ssh' => 'boolean',
             'oversell' => 'boolean',
         ];

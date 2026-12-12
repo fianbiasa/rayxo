@@ -223,6 +223,8 @@ export const auditActionLabels: Record<string, TranslationKey> = {
     'domain.limit_cleared': tk('Website running again under its limit'),
     'domain.cgi_enabled': tk('CGI turned on'),
     'domain.cgi_disabled': tk('CGI turned off'),
+    'domain.proc_open_enabled': tk('proc_open turned on'),
+    'domain.proc_open_disabled': tk('proc_open turned off'),
     'domain.modsecurity_changed': tk('ModSecurity (WAF) changed'),
     'domain.csr_created': tk('CSR created'),
     'domain.csr_deleted': tk('CSR deleted'),

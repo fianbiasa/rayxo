@@ -41,6 +41,7 @@ function keyLimits(pkg: HostingPackage): string {
         inodes !== null && tc(':count inode|:count inodes', inodes),
         pkg.ssl ? 'SSL' : t('No SSL'),
         pkg.cgi && 'CGI',
+        pkg.proc_open && 'proc_open',
         pkg.ssh && 'SSH',
     ]
         .filter(Boolean)

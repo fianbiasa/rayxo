@@ -22,7 +22,7 @@ php_admin_value[open_basedir] = {{.Home}}/:/usr/share/php/:{{.GuardFile}}
 php_admin_value[upload_tmp_dir] = {{.Home}}/tmp
 php_admin_value[session.save_path] = {{.Home}}/tmp
 php_admin_value[sys_temp_dir] = {{.Home}}/tmp
-php_admin_value[disable_functions] = exec,passthru,shell_exec,system,proc_open,popen,pcntl_exec
+php_admin_value[disable_functions] = {{.DisableFunctions}}
 php_admin_flag[allow_url_include] = off
 ; Run the account's guard before every request: it rejects a request routed to
 ; this pool from another account's website (a crafted .htaccess).

@@ -26,6 +26,7 @@ class PackageResource extends JsonResource
             'resources' => $this->resource->only(Package::RESOURCE_LIMITS),
             'ssl' => $this->ssl,
             'cgi' => $this->cgi,
+            'proc_open' => $this->proc_open,
             'ssh' => $this->ssh,
         ];
     }

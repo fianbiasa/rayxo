@@ -45,6 +45,7 @@ use InvalidArgumentException;
  * @property int|null $cron_jobs
  * @property bool $ssl
  * @property bool $cgi Whether the accounts may run CGI scripts, which can start any program as the account.
+ * @property bool $proc_open Whether the accounts' websites may let PHP start programs with proc_open, as the account.
  * @property bool $ssh Whether the accounts may turn on SSH: a shell, in a jail of their own.
  * @property int|null $cpu_percent CPU time in percent of one CPU: 200 is two CPUs.
  * @property int|null $memory_mb
@@ -53,7 +54,7 @@ use InvalidArgumentException;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'description', 'disk_mb', 'inodes', 'bandwidth_mb', 'domains', 'subdomains', 'pointers', 'email_accounts', 'email_forwarders', 'databases', 'ftp_accounts', 'cron_jobs', 'ssl', 'cgi', 'ssh', 'cpu_percent', 'memory_mb', 'max_processes', 'io_weight'])]
+#[Fillable(['name', 'description', 'disk_mb', 'inodes', 'bandwidth_mb', 'domains', 'subdomains', 'pointers', 'email_accounts', 'email_forwarders', 'databases', 'ftp_accounts', 'cron_jobs', 'ssl', 'cgi', 'proc_open', 'ssh', 'cpu_percent', 'memory_mb', 'max_processes', 'io_weight'])]
 class Package extends Model
 {
     /** @use HasFactory<PackageFactory> */
@@ -99,6 +100,7 @@ class Package extends Model
     protected $attributes = [
         'ssl' => true,
         'cgi' => false,
+        'proc_open' => false,
         'ssh' => false,
     ];
 
@@ -114,6 +116,7 @@ class Package extends Model
             ...array_fill_keys(self::RESOURCE_LIMITS, 'integer'),
             'ssl' => 'boolean',
             'cgi' => 'boolean',
+            'proc_open' => 'boolean',
             'ssh' => 'boolean',
         ];
     }

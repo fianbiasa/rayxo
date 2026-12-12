@@ -350,6 +350,23 @@ class WebSettingsService
     }
 
     /**
+     * Let the website's PHP start programs with proc_open, as the account,
+     * or stop. Only a package that includes proc_open lets it be turned on.
+     *
+     * @throws ValidationException
+     */
+    public function setProcOpen(Domain $website, bool $enabled, User $actor): void
+    {
+        if ($enabled && ! AccountLimits::for($website->account)->allowsProcOpen()) {
+            throw ValidationException::withMessages([
+                'proc_open_enabled' => __('proc_open is not included in your package.'),
+            ]);
+        }
+
+        $this->update($website, 'proc_open_enabled', $enabled, $enabled ? 'domain.proc_open_enabled' : 'domain.proc_open_disabled', $actor);
+    }
+
+    /**
      * Set the website's ModSecurity (WAF) override, or let it inherit the
      * server-wide default.
      *

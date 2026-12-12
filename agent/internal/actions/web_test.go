@@ -452,6 +452,7 @@ func TestApplyDomainSetsUpTheWebSettings(t *testing.T) {
 		"mime_types":     []map[string]any{{"extension": "foo", "type": "application/x-foo"}},
 		"php_extensions": []string{"html"},
 		"cgi":            true,
+		"proc_open":      true,
 	}
 
 	if _, err := env.call("web.apply_domain", params); err != nil {
@@ -492,6 +493,15 @@ func TestApplyDomainSetsUpTheWebSettings(t *testing.T) {
 
 	if content, err := os.ReadFile(files[0]); err != nil || string(content) != "budi:"+hash+"\n" {
 		t.Fatalf("user file %q (%v)", content, err)
+	}
+
+	pool, err := os.ReadFile(env.cfg.PoolDir + "/8.4/budi.d/example.com.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := "php_admin_value[disable_functions] = exec,passthru,shell_exec,system,popen,pcntl_exec\n"; !strings.Contains(string(pool), want) {
+		t.Errorf("the pool lacks %q:\n%s", want, pool)
 	}
 }
 

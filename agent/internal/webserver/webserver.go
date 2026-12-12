@@ -351,6 +351,11 @@ type Site struct {
 	// CGI runs the scripts in <document root>/cgi-bin as the account,
 	// through suEXEC. An alias carries that of the website it shows.
 	CGI bool
+	// ProcOpen lets the website's PHP start programs with proc_open, as the
+	// account, the way Laravel, Symfony and Composer do; exec, system and
+	// the other functions that start programs stay disabled. An alias
+	// carries that of the website it shows.
+	ProcOpen bool
 	// Suspended answers every request with the page of a suspended
 	// account: the website reached a limit of its own. An alias carries
 	// that of the website it shows.
