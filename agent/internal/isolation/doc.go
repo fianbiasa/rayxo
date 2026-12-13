@@ -11,7 +11,8 @@
 // through it while a comment and an attack are still refused. A fourth runs
 // the scheduled ClamAV scan's command against a clamd of its own and proves
 // that a socket and a FIFO in a home folder no longer fail the scan while a
-// virus is still found and a lost clamd still fails it. Build it with
+// virus is still found and a lost clamd still fails it; a fifth proves that a
+// clamd that hangs up mid-scan without a word fails it too. Build it with
 // "make isolation" and run it as root on the server:
 //
 //	./isolation.test -test.v

@@ -5,11 +5,13 @@ package isolation
 import (
 	"bytes"
 	"errors"
+	"io"
 	"io/fs"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -151,6 +153,96 @@ func TestTheScheduledScanSkipsSocketsButStillFindsVirusesAndErrors(t *testing.T)
 
 	if code, output := scan(); code != 2 {
 		t.Fatalf("a scan that could not reach clamd exited %d, want 2:\n%s", code, output)
+	}
+}
+
+// TestTheScheduledScanFailsWhenClamdHangsUp runs rayxo clamav-scan with
+// clamdscan against a clamd that hangs up on the session without a reply, as
+// one that stops or restarts mid-scan does. clamdscan then leaves the files
+// it had not reached unscanned without counting an error for them, so its
+// count matches the FIFO it skipped before; the scan must still fail.
+func TestTheScheduledScanFailsWhenClamdHangsUp(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("runs as root on a RAYXO server")
+	}
+
+	dir, err := os.MkdirTemp("/tmp", "rayxo-clamav-")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	// The clamd closes only its own side, so that clamdscan reads the end of
+	// the connection rather than an error, and it reads nothing before: as
+	// clamdscan sends file after file without waiting for replies, it fills
+	// the connection and waits, so it cannot finish its walk before the
+	// hang-up. Then the clamd reads all clamdscan sends until it closes too.
+	socket := filepath.Join(dir, "clamd.sock")
+
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = listener.Close() })
+
+	go func() {
+		for {
+			conn, err := listener.AcceptUnix()
+			if err != nil {
+				return
+			}
+
+			_ = conn.CloseWrite()
+			_, _ = io.Copy(io.Discard, conn)
+			_ = conn.Close()
+		}
+	}()
+
+	config := filepath.Join(dir, "clamd.conf")
+	mustWriteFile(t, config, "LocalSocket "+socket+"\n")
+
+	// clamdscan reports a folder's unscannable files while it reads the
+	// folder, before it sends clamd any file in it, so it counts the FIFO
+	// before it can notice the hang-up; far more files than the connection
+	// holds follow.
+	home := filepath.Join(dir, "home", "budi")
+	mustMkdirAll(t, home)
+
+	if err := syscall.Mkfifo(filepath.Join(home, "queue.fifo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range 2000 {
+		mustWriteFile(t, filepath.Join(home, "page-"+strconv.Itoa(i)+".php"), "<?php\n")
+	}
+
+	output, err := exec.Command("/usr/local/rayxo/bin/rayxo", "clamav-scan", "--config-file="+config,
+		"--fdpass", "--multiscan", filepath.Join(dir, "home")).CombinedOutput()
+	t.Logf("rayxo clamav-scan (%v):\n%s", err, output)
+
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 {
+		t.Fatalf("a scan that clamd hung up on ended with %v, want exit status 2", err)
+	}
+
+	// The FIFO is the only error clamdscan counts; only libclamav's line
+	// about the walk tells the run from one that merely skipped the FIFO.
+	for _, want := range []string{"queue.fifo: Not supported file type\n", "Total errors: 1\n", "LibClamAV Error: File tree walk aborted.\n"} {
+		if !strings.Contains(string(output), want) {
+			t.Errorf("the output lacks %q", want)
+		}
+	}
+
+	for _, line := range strings.Split(string(output), "\n") {
+		if strings.HasPrefix(line, "ERROR:") {
+			t.Errorf("clamdscan reported the hang-up, so this no longer tests a silent one: %q", line)
+		}
+	}
+
+	if strings.Contains(string(output), "RAYXO:") {
+		t.Error("the scan got the clean note")
 	}
 }
 
