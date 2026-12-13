@@ -399,3 +399,15 @@ func TestScanCompletesWhenItOnlySkippedSockets(t *testing.T) {
 		t.Errorf("clamdscan ran without its summary: %v", call)
 	}
 }
+
+func TestScanFailsWhenClamdHangsUpAfterASocket(t *testing.T) {
+	m, rec := newManager(t)
+	// clamd closed the connection without a reply: clamdscan left the rest
+	// unscanned and counted only the socket it had skipped.
+	rec.scanOut = []byte(socketWarning + walkAborted + walkAborted + summary(1))
+	rec.scanErr = &runner.Error{Program: clamdscanProgram, ExitCode: 2}
+
+	if res, err := m.Scan(context.Background(), "/home/budi"); err == nil {
+		t.Errorf("a scan that stopped early completed: %+v", res)
+	}
+}

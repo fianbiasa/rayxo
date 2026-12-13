@@ -79,9 +79,15 @@ func runScan(ctx context.Context, program string, args []string, stdout, stderr 
 // Every other error clamdscan counts prints its own sign, which keeps the run
 // failed: an ERROR: line (such as a lost connection to clamd), a file clamd
 // could not scan (a line ending in " ERROR"), or a file clamdscan could not
-// open, to scan or to quarantine it. A file name may hold a line break and so
-// add lines, but it cannot remove a sign, which comes before the name or
-// after it in clamdscan's message; added lines can only make the count
+// open, to scan or to quarantine it. A walk that stopped early keeps it failed
+// too, though clamdscan counts no error for it: when clamd hangs up without a
+// reply, as it does when it stops or restarts mid-scan, clamdscan leaves every
+// file it had not reached unscanned, and only libclamav, which walks the
+// folders, says so, in a "LibClamAV Error:" line. libclamav prints such a
+// line only for a failure; its warnings, which a clean scan prints as well,
+// are no sign. A file name may hold a line break and so add lines, but it
+// cannot remove a sign, which comes before the name or after it in
+// clamdscan's message; added lines can only add a sign or make the count
 // disagree, which keeps the run failed too.
 func onlyUnscannable(stdout, stderr []byte) (int, bool) {
 	total, failed := -1, false
@@ -96,6 +102,7 @@ func onlyUnscannable(stdout, stderr []byte) (int, bool) {
 
 			switch {
 			case strings.HasPrefix(line, "ERROR:"),
+				strings.HasPrefix(line, "LibClamAV Error:"),
 				strings.HasSuffix(line, " ERROR"),
 				strings.HasSuffix(line, ": Failed to open file"),
 				strings.Contains(line, "for safe quarantine action"):

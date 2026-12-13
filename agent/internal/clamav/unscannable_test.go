@@ -10,10 +10,12 @@ import (
 	"testing"
 )
 
-// What clamdscan prints on stderr for a socket and a FIFO it skips.
+// What clamdscan prints on stderr for a socket and a FIFO it skips, and for
+// each folder it leaves when its walk stops early.
 const (
 	socketWarning = "WARNING: /home/budi/.pm2/rpc.sock: Not supported file type\n"
 	fifoWarning   = "WARNING: /home/budi/app/queue.fifo: Not supported file type\n"
+	walkAborted   = "LibClamAV Error: File tree walk aborted.\n"
 )
 
 // summary is the end of clamdscan's stdout for a run that counted errors.
@@ -30,7 +32,13 @@ func TestOnlyUnscannable(t *testing.T) {
 		only           bool
 	}{
 		{"a socket and a FIFO were the only errors", summary(2), socketWarning + fifoWarning, 2, true},
+		// A clean scan prints libclamav warnings by the hundred.
+		{"libclamav warnings", summary(2), "LibClamAV Warning: cli_realpath: Invalid arguments.\n" + socketWarning + fifoWarning, 2, true},
 		{"clamd also dropped the connection", summary(2), socketWarning + fifoWarning + "ERROR: Communication error\n", 2, false},
+		// clamd closed the connection without a reply after the walk had
+		// passed the socket: clamdscan left the rest unscanned and counted
+		// only the socket.
+		{"clamd hung up after a socket", summary(1), socketWarning + walkAborted + walkAborted, 1, false},
 		{"clamd could not scan a file", "/home/budi/big.zip: Can't read file ERROR\n" + summary(2), socketWarning, 1, false},
 		{"a file could not be opened to quarantine it", summary(2), socketWarning + "WARNING: Can't open file /home/budi/x.php for safe quarantine action.\n", 1, false},
 		{"a file could not be opened to scan it", "/home/budi/gone.php: Failed to open file\n" + summary(2), socketWarning, 1, false},
@@ -79,15 +87,26 @@ func TestScanCommandCountsARunThatOnlySkippedSocketsAsClean(t *testing.T) {
 }
 
 func TestScanCommandKeepsARealErrorFailed(t *testing.T) {
-	program, _ := fakeClamdscan(t, summary(2), socketWarning+fifoWarning+"ERROR: Communication error\n", 2)
-
-	var stdout, stderr bytes.Buffer
-	if code := runScan(context.Background(), program, nil, &stdout, &stderr); code != 2 {
-		t.Fatalf("exit code %d, want 2", code)
+	tests := []struct {
+		name, stdout, stderr string
+	}{
+		{"clamd dropped the connection", summary(2), socketWarning + fifoWarning + "ERROR: Communication error\n"},
+		{"clamd hung up after a socket", summary(1), socketWarning + walkAborted + walkAborted},
 	}
 
-	if strings.Contains(stdout.String(), "RAYXO:") {
-		t.Errorf("a failed run got the clean note:\n%s", stdout.String())
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			program, _ := fakeClamdscan(t, test.stdout, test.stderr, 2)
+
+			var stdout, stderr bytes.Buffer
+			if code := runScan(context.Background(), program, nil, &stdout, &stderr); code != 2 {
+				t.Fatalf("exit code %d, want 2", code)
+			}
+
+			if strings.Contains(stdout.String(), "RAYXO:") {
+				t.Errorf("a failed run got the clean note:\n%s", stdout.String())
+			}
+		})
 	}
 }
 
