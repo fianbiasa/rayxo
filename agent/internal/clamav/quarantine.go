@@ -56,8 +56,9 @@ func (m *Manager) ScanAndQuarantine(ctx context.Context, path, source string) (S
 	return result, nil
 }
 
-// QuarantineList reconciles any staged files into the index, then returns all
-// quarantined files, newest first.
+// QuarantineList reconciles any staged files into the index, drops the entries
+// that were made from a scan's lock file, then returns all quarantined files,
+// newest first.
 func (m *Manager) QuarantineList() ([]QuarantineEntry, error) {
 	m.reconcile()
 
@@ -65,6 +66,8 @@ func (m *Manager) QuarantineList() ([]QuarantineEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	entries = m.dropLockEntries(entries)
 
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].QuarantinedAt > entries[j].QuarantinedAt
@@ -160,10 +163,18 @@ func (m *Manager) quarantineFile(origPath, virus, source string) (string, error)
 	return id, nil
 }
 
+// clamavLockPrefix starts the name of the empty lock file that clamdscan and
+// clamscan create in the folder --move names when they start and remove when
+// they exit; clamonacc keeps one for as long as it runs. A scan of /home runs
+// long enough for reconcile to find the file there.
+const clamavLockPrefix = ".clamav-quarantine-lock."
+
 // reconcile imports files the scheduled and on-access scanners moved to staging
 // into the index, recovering each file's original path and virus from the scan
-// logs. Files it cannot map keep an unknown origin rather than staying hidden.
-// It is safe to call before every list.
+// logs. Files it cannot map keep an unknown origin rather than staying hidden,
+// unless they are empty: a scanner never moves an empty file, which cannot hold
+// a virus, so such a file stays in staging, as a scanner's lock file does. It is
+// safe to call before every list.
 func (m *Manager) reconcile() {
 	staged, err := os.ReadDir(m.stagingDir())
 	if err != nil || len(staged) == 0 {
@@ -173,12 +184,16 @@ func (m *Manager) reconcile() {
 	moves := m.parseMoveLogs()
 
 	for _, e := range staged {
-		if e.IsDir() {
+		if e.IsDir() || strings.HasPrefix(e.Name(), clamavLockPrefix) {
 			continue
 		}
 
 		stagedPath := filepath.Join(m.stagingDir(), e.Name())
 		info := moves[e.Name()]
+
+		if info.orig == "" && isEmptyFile(e) {
+			continue
+		}
 
 		source := info.source
 		if source == "" {
@@ -209,6 +224,29 @@ func (m *Manager) reconcile() {
 
 		_ = m.writeSidecar(entry)
 	}
+}
+
+// dropLockEntries removes the entries that reconcile made from a scan's lock
+// file before it knew to leave that file alone: an empty file of unknown
+// origin. No real detection looks like that, as a scanner never moves an empty
+// file.
+func (m *Manager) dropLockEntries(entries []QuarantineEntry) []QuarantineEntry {
+	kept := entries[:0]
+
+	for _, e := range entries {
+		if e.OriginalPath == "" && e.Virus == "unknown" && validateID(e.ID) == nil {
+			fi, err := os.Lstat(m.filePath(e.ID))
+			if err == nil && fi.Mode().IsRegular() && fi.Size() == 0 && os.Remove(m.sidecarPath(e.ID)) == nil {
+				_ = os.Remove(m.filePath(e.ID))
+
+				continue
+			}
+		}
+
+		kept = append(kept, e)
+	}
+
+	return kept
 }
 
 // moveInfo is what a scan log tells us about one staged file.
@@ -406,6 +444,13 @@ func moveFile(src, dst string) error {
 	}
 
 	return os.Remove(src)
+}
+
+// isEmptyFile reports whether a directory entry is a regular file of no bytes.
+func isEmptyFile(e os.DirEntry) bool {
+	fi, err := e.Info()
+
+	return err == nil && fi.Mode().IsRegular() && fi.Size() == 0
 }
 
 func orDefault(s, def string) string {
