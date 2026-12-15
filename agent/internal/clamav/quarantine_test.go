@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -174,6 +175,100 @@ func TestReconcileKeepsUnknownOrigin(t *testing.T) {
 	}
 }
 
+func TestReconcileLeavesWhatNoScannerMovedInStaging(t *testing.T) {
+	m, _ := newManager(t)
+
+	// The lock file clamdscan keeps in staging while it runs, known by its
+	// name even with content, and an empty file no log line accounts for.
+	staged := map[string]string{
+		".clamav-quarantine-lock.4242.0": "",
+		".clamav-quarantine-lock.4243.0": "4243\n",
+		"empty":                          "",
+	}
+	for name, content := range staged {
+		stageFile(t, m, name, content)
+	}
+
+	entries, err := m.QuarantineList()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("want nothing quarantined, got %+v", entries)
+	}
+
+	for name := range staged {
+		if _, err := os.Stat(filepath.Join(m.stagingDir(), name)); err != nil {
+			t.Errorf("%s should have stayed in staging: %v", name, err)
+		}
+	}
+}
+
+func TestReconcileImportsAnEmptyFileTheLogAccountsFor(t *testing.T) {
+	m, _ := newManager(t)
+
+	// A file emptied between its detection and its move is still the one
+	// the log names.
+	staged := stageFile(t, m, "x.php", "")
+	writeScanLog(t, m, "/home/budi/x.php: Eicar-Test-Signature FOUND\n"+
+		"/home/budi/x.php: moved to '"+staged+"'\n")
+
+	entries, err := m.QuarantineList()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].OriginalPath != "/home/budi/x.php" || entries[0].Virus != "Eicar-Test-Signature" {
+		t.Errorf("want the logged file quarantined with its origin, got %+v", entries)
+	}
+}
+
+func TestQuarantineListDropsEntriesMadeFromALockFile(t *testing.T) {
+	m, _ := newManager(t)
+	if err := os.MkdirAll(m.storeDir(), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	// What reconcile made of a lock file before it knew to leave it alone,
+	// beside an unknown-origin file with content and an empty file whose
+	// origin is known; only the first goes.
+	stored := []struct {
+		entry   QuarantineEntry
+		content string
+	}{
+		{QuarantineEntry{ID: "aa01", Virus: "unknown", Source: sourceScheduled}, ""},
+		{QuarantineEntry{ID: "aa02", Virus: "unknown", Source: sourceScheduled}, "evil"},
+		{QuarantineEntry{ID: "aa03", OriginalPath: "/home/budi/x.php", Owner: "budi", Virus: "Eicar-Test-Signature", Source: sourceScheduled}, ""},
+	}
+	for _, s := range stored {
+		if err := os.WriteFile(m.filePath(s.entry.ID), []byte(s.content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.writeSidecar(s.entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	entries, err := m.QuarantineList()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var ids []string
+	for _, e := range entries {
+		ids = append(ids, e.ID)
+	}
+	sort.Strings(ids)
+	if strings.Join(ids, ",") != "aa02,aa03" {
+		t.Errorf("listed %v, want aa02 and aa03", ids)
+	}
+
+	for _, path := range []string{m.filePath("aa01"), m.sidecarPath("aa01")} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Errorf("%s should be gone (%v)", path, err)
+		}
+	}
+}
+
 func TestOwnerFromPath(t *testing.T) {
 	cases := map[string]string{
 		"/home/budi/x.php":  "budi",
@@ -198,5 +293,31 @@ func TestValidateIDRejectsTraversal(t *testing.T) {
 	}
 	if err := validateID("a1b2c3d4e5f6"); err != nil {
 		t.Errorf("a valid hex id was rejected: %v", err)
+	}
+}
+
+// stageFile puts a file in staging, as a scanner would, and returns its path.
+func stageFile(t *testing.T, m *Manager, name, content string) string {
+	t.Helper()
+	if err := os.MkdirAll(m.stagingDir(), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(m.stagingDir(), name)
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return path
+}
+
+// writeScanLog writes the scheduled scan's log.
+func writeScanLog(t *testing.T, m *Manager, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(m.scanLogPath()), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(m.scanLogPath(), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

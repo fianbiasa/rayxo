@@ -13,9 +13,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	"rayxo/agent/internal/clamav"
 )
 
 // TestTheScheduledScanSkipsSocketsButStillFindsVirusesAndErrors runs the
@@ -243,6 +246,129 @@ func TestTheScheduledScanFailsWhenClamdHangsUp(t *testing.T) {
 
 	if strings.Contains(string(output), "RAYXO:") {
 		t.Error("the scan got the clean note")
+	}
+}
+
+// TestAQuarantineListLeavesTheLockFileOfARunningScanAlone runs clamdscan with
+// --move against a clamd that takes the session and never answers, so the scan
+// keeps running, and lists the quarantine meanwhile, as the panel does every 15
+// minutes. clamdscan keeps an empty lock file in the --move folder while it
+// runs: the list must leave it there rather than quarantine it as a file of
+// unknown origin, and clamdscan must find it to remove when it exits.
+func TestAQuarantineListLeavesTheLockFileOfARunningScanAlone(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("runs as root on a RAYXO server")
+	}
+
+	dir, err := os.MkdirTemp("/tmp", "rayxo-clamav-")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	socket := filepath.Join(dir, "clamd.sock")
+
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = listener.Close() })
+
+	hangUp := make(chan struct{})
+
+	go func() {
+		conn, err := listener.AcceptUnix()
+		if err != nil {
+			return
+		}
+
+		go func() { _, _ = io.Copy(io.Discard, conn) }()
+
+		<-hangUp
+		_ = conn.Close()
+	}()
+
+	config := filepath.Join(dir, "clamd.conf")
+	mustWriteFile(t, config, "LocalSocket "+socket+"\n")
+
+	home := filepath.Join(dir, "home", "budi")
+	mustMkdirAll(t, home)
+	mustWriteFile(t, filepath.Join(home, "index.php"), "<?php echo 'hello';\n")
+
+	quarantine := filepath.Join(dir, "quarantine")
+	staging := filepath.Join(quarantine, "staging")
+	mustMkdirAll(t, staging)
+
+	var output bytes.Buffer
+
+	scan := exec.Command("/usr/bin/clamdscan", "--config-file="+config, "--fdpass", "--multiscan", "--move="+staging, filepath.Join(dir, "home"))
+	scan.Stdout, scan.Stderr = &output, &output
+
+	if err := scan.Start(); err != nil {
+		t.Fatalf("start clamdscan: %v", err)
+	}
+
+	var once sync.Once
+
+	// endScan has the clamd hang up and waits for clamdscan to exit.
+	endScan := func() {
+		once.Do(func() {
+			close(hangUp)
+
+			exited := make(chan struct{})
+
+			go func() {
+				_ = scan.Wait()
+				close(exited)
+			}()
+
+			select {
+			case <-exited:
+			case <-time.After(time.Minute):
+				_ = scan.Process.Kill()
+				<-exited
+			}
+		})
+	}
+
+	t.Cleanup(endScan)
+
+	lock := ""
+
+	for deadline := time.Now().Add(30 * time.Second); lock == ""; time.Sleep(100 * time.Millisecond) {
+		staged, _ := os.ReadDir(staging)
+		for _, e := range staged {
+			if strings.HasPrefix(e.Name(), ".clamav-quarantine-lock.") {
+				lock = e.Name()
+			}
+		}
+
+		if lock == "" && time.Now().After(deadline) {
+			endScan()
+			t.Fatalf("clamdscan kept no lock file in the --move folder, so this tests nothing:\n%s", output.String())
+		}
+	}
+
+	entries, err := clamav.New(clamav.Config{QuarantineDir: quarantine}).QuarantineList()
+	if err != nil {
+		t.Fatalf("list the quarantine: %v", err)
+	}
+
+	if len(entries) != 0 {
+		t.Errorf("the list quarantined %d files while the scan ran, want none: %+v", len(entries), entries)
+	}
+
+	if _, err := os.Lstat(filepath.Join(staging, lock)); err != nil {
+		t.Errorf("the list took the running scan's lock file %s out of staging (%v)", lock, err)
+	}
+
+	// Once the clamd hangs up, clamdscan exits and removes its lock itself.
+	endScan()
+
+	if left, err := os.ReadDir(staging); err != nil || len(left) != 0 {
+		t.Errorf("staging holds %d files after the scan (%v), want none:\n%s", len(left), err, output.String())
 	}
 }
 
