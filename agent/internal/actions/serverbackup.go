@@ -17,7 +17,6 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"rayxo/agent/internal/database"
 	"rayxo/agent/internal/files"
 	"rayxo/agent/internal/rpc"
 )
@@ -125,9 +124,9 @@ type serverBackupActions struct {
 	space     func(dir string) (diskSpace, error)
 }
 
-func serverBackupMethods(system accountSystem, helper fileHelper, databases databaseServer, transfers fileTransfers, config BackupsConfig) map[string]rpc.Method {
+func serverBackupMethods(system accountSystem, helper fileHelper, databases databaseServer, postgresdbs postgresServer, transfers fileTransfers, config BackupsConfig) map[string]rpc.Method {
 	actions := serverBackupActions{
-		backups:   backupActions{accounts: accountActions{system: system}, helper: helper, databases: databases},
+		backups:   backupActions{accounts: accountActions{system: system}, helper: helper, databases: databases, postgres: postgresdbs},
 		config:    config,
 		transfers: transfers,
 		space:     readDiskSpace,
@@ -367,7 +366,7 @@ func (s serverBackupActions) create(ctx context.Context, raw json.RawMessage) (a
 }
 
 // addMeta adds .rayxo-backup/ with the manifest, the settings and a dump
-// of every database.
+// of every database: MariaDB's in databases/, PostgreSQL's in postgres/.
 func (s serverBackupActions) addMeta(ctx context.Context, out *files.BackupWriter, params backupCreateParams) error {
 	if err := out.AddFolder(files.BackupFolder); err != nil {
 		return s.writeError(err)
@@ -382,16 +381,30 @@ func (s serverBackupActions) addMeta(ctx context.Context, out *files.BackupWrite
 		}
 	}
 
-	if len(params.Databases) == 0 {
-		return nil
-	}
-
-	if err := out.AddFolder(files.BackupFolder + "/databases"); err != nil {
-		return s.writeError(err)
+	if len(params.Databases) > 0 {
+		if err := out.AddFolder(files.BackupFolder + "/databases"); err != nil {
+			return s.writeError(err)
+		}
 	}
 
 	for _, name := range params.Databases {
-		if err := s.addDump(ctx, out, params.Username, name); err != nil {
+		if err := s.addDump(ctx, out, name, mariadbDump(name), func(w io.Writer) error {
+			return databaseError(s.backups.databases.Export(ctx, params.Username, name, w), "dump database "+name)
+		}); err != nil {
+			return err
+		}
+	}
+
+	if len(params.PostgresDatabases) > 0 {
+		if err := out.AddFolder(files.BackupFolder + "/postgres"); err != nil {
+			return s.writeError(err)
+		}
+	}
+
+	for _, name := range params.PostgresDatabases {
+		if err := s.addDump(ctx, out, name, postgresDump(name), func(w io.Writer) error {
+			return postgresError(s.backups.postgres.Export(ctx, params.Username, name, w), "dump database "+name)
+		}); err != nil {
 			return err
 		}
 	}
@@ -399,9 +412,10 @@ func (s serverBackupActions) addMeta(ctx context.Context, out *files.BackupWrite
 	return nil
 }
 
-// addDump dumps database name into a file of the backups folder, since
-// the archive needs to know its size, then adds it.
-func (s serverBackupActions) addDump(ctx context.Context, out *files.BackupWriter, username, name string) error {
+// addDump writes what export writes, the dump of database name, into a
+// file of the backups folder, since the archive needs to know its size,
+// then adds it at path. export returns errors panel users can read.
+func (s serverBackupActions) addDump(ctx context.Context, out *files.BackupWriter, name, path string, export func(io.Writer) error) error {
 	guard, err := s.guard()
 	if err != nil {
 		return err
@@ -419,12 +433,12 @@ func (s serverBackupActions) addDump(ctx context.Context, out *files.BackupWrite
 
 	guard.out = dump
 
-	if err := s.backups.databases.Export(ctx, username, name, guard); err != nil {
+	if err := export(guard); err != nil {
 		if guard.full != nil {
 			return guard.full
 		}
 
-		return databaseError(err, "dump database "+name)
+		return err
 	}
 
 	size, err := dump.Seek(0, io.SeekCurrent)
@@ -436,7 +450,7 @@ func (s serverBackupActions) addDump(ctx context.Context, out *files.BackupWrite
 		return fmt.Errorf("dump database %s: %w", name, err)
 	}
 
-	if err := out.AddFile(files.BackupFolder+"/databases/"+name+".sql", size, dump); err != nil {
+	if err := out.AddFile(path, size, dump); err != nil {
 		return s.writeError(err)
 	}
 
@@ -573,7 +587,7 @@ func (s serverBackupActions) restore(ctx context.Context, raw json.RawMessage) (
 	account := files.Account{UID: user.UID, GID: user.GID, Home: user.Home}
 	restored := backupRestored{Databases: []string{}}
 
-	if len(params.Databases) > 0 {
+	if params.restoresDatabases() {
 		defer s.backups.remove(ctx, account, restoreDir)
 
 		s.backups.remove(ctx, account, restoreDir)
@@ -581,7 +595,11 @@ func (s serverBackupActions) restore(ctx context.Context, raw json.RawMessage) (
 
 	dumps := map[string]bool{}
 	for _, name := range params.Databases {
-		dumps[files.BackupFolder+"/databases/"+name+".sql"] = true
+		dumps[mariadbDump(name)] = true
+	}
+
+	for _, name := range params.PostgresDatabases {
+		dumps[postgresDump(name)] = true
 	}
 
 	pick := func(name string) (string, bool) {
@@ -616,23 +634,8 @@ func (s serverBackupActions) restore(ctx context.Context, raw json.RawMessage) (
 		restored.Files = &result
 	}
 
-	as := database.Identity{UID: user.UID, GID: user.GID, Home: user.Home}
-
-	for _, name := range params.Databases {
-		dump := user.Home + "/" + restoreDir + "/" + files.BackupFolder + "/databases/" + name + ".sql"
-
-		err := s.backups.databases.Import(ctx, as, params.Username, name, dump)
-
-		var failed *database.ImportError
-
-		switch {
-		case errors.As(err, &failed):
-			return nil, rpc.Errorf(rpc.CodeActionFailed, "database %s: %s", name, failed.Message)
-		case err != nil:
-			return nil, databaseError(err, "restore database "+name)
-		}
-
-		restored.Databases = append(restored.Databases, name)
+	if err := s.backups.loadDumps(ctx, user.UID, user.GID, user.Home, params, &restored); err != nil {
+		return nil, err
 	}
 
 	return restored, nil

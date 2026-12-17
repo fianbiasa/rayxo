@@ -74,7 +74,7 @@ class ServerBackupController extends Controller
                 'status' => $backup->status->value,
                 'files' => $backup->files,
                 'email' => $backup->email,
-                'databases' => count($backup->databases),
+                'databases' => count($backup->databases) + count($backup->postgres_databases ?? []),
                 'size' => $backup->size_bytes,
                 'skipped' => $backup->skipped,
                 'error' => $backup->error,
@@ -316,6 +316,8 @@ class ServerBackupController extends Controller
             'email' => ['boolean'],
             'databases' => ['array', 'max:500'],
             'databases.*' => ['string', 'max:64'],
+            'postgres_databases' => ['array', 'max:500'],
+            'postgres_databases.*' => ['string', 'max:63'],
         ]);
 
         $this->backups->restore(
@@ -323,6 +325,7 @@ class ServerBackupController extends Controller
             (bool) ($validated['files'] ?? false),
             (bool) ($validated['email'] ?? false),
             array_values(array_unique($validated['databases'] ?? [])),
+            array_values(array_unique($validated['postgres_databases'] ?? [])),
             $request->user(),
         );
 

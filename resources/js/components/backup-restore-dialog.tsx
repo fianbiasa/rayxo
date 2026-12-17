@@ -28,6 +28,7 @@ export type InspectedBackup =
           files: boolean;
           email: boolean;
           databases: string[];
+          postgres_databases: string[];
           mailboxes: string[];
           error?: undefined;
       }
@@ -90,7 +91,14 @@ export function BackupRestoreDialog({
         files: boolean;
         email: boolean;
         databases: string[];
-    }>({ for: null, files: false, email: false, databases: [] });
+        postgresDatabases: string[];
+    }>({
+        for: null,
+        files: false,
+        email: false,
+        databases: [],
+        postgresDatabases: [],
+    });
     const [processing, setProcessing] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const backup = inspected && 'files' in inspected ? inspected : null;
@@ -102,8 +110,13 @@ export function BackupRestoreDialog({
             files: backup.files,
             email: backup.email,
             databases: backup.databases,
+            postgresDatabases: backup.postgres_databases,
         });
     }
+
+    // Tick or untick one database of a list.
+    const toggle = (list: string[], name: string, checked: boolean) =>
+        checked ? [...list, name] : list.filter((other) => other !== name);
 
     const submit = () => {
         if (!backup || !action) {
@@ -117,6 +130,7 @@ export function BackupRestoreDialog({
                 files: choice.files,
                 email: choice.email,
                 databases: choice.databases,
+                postgres_databases: choice.postgresDatabases,
             },
             {
                 preserveScroll: true,
@@ -198,15 +212,11 @@ export function BackupRestoreDialog({
                                     onChange={(checked) =>
                                         setChoice({
                                             ...choice,
-                                            databases: checked
-                                                ? [
-                                                      ...choice.databases,
-                                                      database,
-                                                  ]
-                                                : choice.databases.filter(
-                                                      (name) =>
-                                                          name !== database,
-                                                  ),
+                                            databases: toggle(
+                                                choice.databases,
+                                                database,
+                                                checked,
+                                            ),
                                         })
                                     }
                                     label={t('Database :name', {
@@ -217,11 +227,37 @@ export function BackupRestoreDialog({
                                     )}
                                 />
                             ))}
+                            {backup.postgres_databases.map((database) => (
+                                <BackupChoice
+                                    key={`pg-${database}`}
+                                    id={`restore-pg-${database}`}
+                                    checked={choice.postgresDatabases.includes(
+                                        database,
+                                    )}
+                                    onChange={(checked) =>
+                                        setChoice({
+                                            ...choice,
+                                            postgresDatabases: toggle(
+                                                choice.postgresDatabases,
+                                                database,
+                                                checked,
+                                            ),
+                                        })
+                                    }
+                                    label={t('PostgreSQL database :name', {
+                                        name: database,
+                                    })}
+                                    hint={t(
+                                        "Its contents are replaced with the backup's. If the database was deleted, it is created again with its roles and their old passwords.",
+                                    )}
+                                />
+                            ))}
                             <InputError
                                 message={
                                     errors.backup ??
                                     errors.items ??
                                     errors.databases ??
+                                    errors.postgres_databases ??
                                     errors.name
                                 }
                             />

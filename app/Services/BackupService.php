@@ -16,19 +16,21 @@ use App\Models\DatabaseUser;
 use App\Models\Domain;
 use App\Models\Mailbox;
 use App\Models\MailForwarder;
+use App\Models\PostgresUser;
 use App\Models\Task;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
  * Backups a hosting account makes of itself: a .tar.gz in its own
  * ~/backups (so it counts toward its disk quota) with the files of its
- * home, its mail, the dumps of its databases, and the panel's settings of
- * the account, from which a restore brings back missing databases, their
- * users and mailboxes with the passwords they had, and the Node.js apps its
- * domains no longer run.
+ * home, its mail, the dumps of its MariaDB and PostgreSQL databases, and
+ * the panel's settings of the account, from which a restore brings back
+ * missing databases, their users and mailboxes with the passwords they
+ * had, and the Node.js apps its domains no longer run.
  */
 class BackupService
 {
@@ -56,6 +58,7 @@ class BackupService
         private MailService $mail,
         private NodeAppService $nodeApps,
         private PythonAppService $pythonApps,
+        private PostgresService $postgres,
     ) {}
 
     /**
@@ -118,6 +121,7 @@ class BackupService
 
         $name = $account->username.'-'.now()->format('Y-m-d-His').'.tar.gz';
         $databaseNames = $databases ? $this->activeDatabases($account) : [];
+        $postgresNames = $databases ? $this->activePostgresDatabases($account) : [];
 
         $this->tasks->dispatch('backup.create', [
             'username' => $account->username,
@@ -125,22 +129,26 @@ class BackupService
             'files' => $files,
             'email' => $email,
             'databases' => $databaseNames,
-            'manifest' => $this->manifest($account, $files, $email, $databaseNames),
+            ...self::postgresParam($postgresNames),
+            'manifest' => $this->manifest($account, $files, $email, $databaseNames, $postgresNames),
             'settings' => $this->settings($account),
         ], $account, $actor);
 
-        $this->audit->record('backup.created', $account, ['name' => $name, 'files' => $files, 'email' => $email, 'databases' => $databaseNames], $actor);
+        $this->audit->record('backup.created', $account, ['name' => $name, 'files' => $files, 'email' => $email, 'databases' => $databaseNames, ...self::postgresParam($postgresNames)], $actor);
 
         return $name;
     }
 
     /**
-     * The manifest at the start of a backup: what it holds, of whom.
+     * The manifest at the start of a backup: what it holds, of whom. The
+     * PostgreSQL databases are a key of their own, so a panel from before
+     * they were backed up still reads the backup (and leaves them out).
      *
      * @param  list<string>  $databases
+     * @param  list<string>  $postgresDatabases
      * @return array<string, mixed>
      */
-    public function manifest(User $account, bool $files, bool $email, array $databases): array
+    public function manifest(User $account, bool $files, bool $email, array $databases, array $postgresDatabases = []): array
     {
         return [
             'format' => self::FORMAT,
@@ -150,13 +158,52 @@ class BackupService
             'files' => $files,
             'email' => $email,
             'databases' => $databases,
+            'postgres_databases' => $postgresDatabases,
         ];
+    }
+
+    /**
+     * The postgres_databases param of a backup task: only when there are
+     * any, so an agent from before PostgreSQL was backed up still takes
+     * the backups of accounts without them.
+     *
+     * @param  list<string>  $names
+     * @return array{postgres_databases?: list<string>}
+     */
+    public static function postgresParam(array $names): array
+    {
+        return $names === [] ? [] : ['postgres_databases' => $names];
+    }
+
+    /**
+     * The PostgreSQL databases a backup's manifest names that are the
+     * account's: <username>_ and lowercase letters, digits and underscores,
+     * as PostgreSQL databases are named here. A backup is in the account's
+     * home, so nothing in it is trusted.
+     *
+     * @param  array<mixed>  $manifest
+     * @return list<string>
+     */
+    public static function postgresDatabasesOf(array $manifest, string $username): array
+    {
+        return array_values(array_unique(array_filter(
+            (array) ($manifest['postgres_databases'] ?? []),
+            fn (mixed $name): bool => self::isPostgresName($name, $username),
+        )));
+    }
+
+    /**
+     * Whether name is that of a PostgreSQL database or role of the account.
+     */
+    private static function isPostgresName(mixed $name, string $username): bool
+    {
+        return is_string($name) && strlen($name) <= 63 && preg_match('/^'.preg_quote($username, '/').'_[a-z0-9_]+$/D', $name) === 1;
     }
 
     /**
      * What a backup of the account holds, for choosing what to restore.
      *
-     * @return array{name: string, created_at: string|null, files: bool, email: bool, databases: list<string>, mailboxes: list<string>, settings: array<string, mixed>}
+     * @return array{name: string, created_at: string|null, files: bool, email: bool, databases: list<string>, postgres_databases: list<string>, mailboxes: list<string>, settings: array<string, mixed>}
      *
      * @throws ValidationException
      */
@@ -178,7 +225,7 @@ class BackupService
      * once they are checked to be a RAYXO backup of the account username.
      *
      * @param  array<string, mixed>  $meta
-     * @return array{name: string, created_at: string|null, files: bool, email: bool, databases: list<string>, mailboxes: list<string>, settings: array<string, mixed>}
+     * @return array{name: string, created_at: string|null, files: bool, email: bool, databases: list<string>, postgres_databases: list<string>, mailboxes: list<string>, settings: array<string, mixed>}
      *
      * @throws ValidationException
      */
@@ -203,6 +250,7 @@ class BackupService
             'files' => ($manifest['files'] ?? false) === true,
             'email' => ($manifest['email'] ?? false) === true,
             'databases' => $databases,
+            'postgres_databases' => self::postgresDatabasesOf($manifest, $username),
             'mailboxes' => array_map(
                 fn (array $mailbox): string => $mailbox['local_part'].'@'.$mailbox['domain'],
                 $this->mailboxesOf($settings),
@@ -217,18 +265,21 @@ class BackupService
      * back first, within the package's limits; the data then replaces what
      * is there.
      *
-     * @param  list<string>  $databases  Of those the backup holds.
+     * @param  list<string>  $databases  Of the MariaDB databases the backup holds.
+     * @param  list<string>  $postgresDatabases  Of the PostgreSQL databases the backup holds.
      *
      * @throws ValidationException
      */
-    public function restore(User $account, string $name, bool $files, bool $email, array $databases, User $actor): void
+    public function restore(User $account, string $name, bool $files, bool $email, array $databases, array $postgresDatabases, User $actor): void
     {
         $this->ensureReady($account);
 
         $backup = $this->inspect($account, $name);
 
-        DB::transaction(function () use ($account, $name, $files, $email, $databases, $backup, $actor): void {
-            [$files, $email] = $this->prepareRestore($account, $backup, $files, $email, $databases, $actor);
+        DB::transaction(function () use ($account, $name, $files, $email, $databases, $postgresDatabases, $backup, $actor): void {
+            [$files, $email, $postgres, $ownerless] = $this->prepareRestore($account, $backup, $files, $email, $databases, $postgresDatabases, $actor);
+
+            self::refuseOwnerless($ownerless);
 
             // Node.js and Python apps the account turned off since come back
             // with their files; they are turned on once the restore is done.
@@ -243,10 +294,11 @@ class BackupService
                 'files' => $files,
                 'email' => $email,
                 'databases' => $databases,
+                ...$postgres,
                 ...$this->defaultPages($account, $files),
             ], $account, $actor);
 
-            $this->audit->record('backup.restored', $account, ['name' => $name, 'files' => $files, 'email' => $email, 'databases' => $databases], $actor);
+            $this->audit->record('backup.restored', $account, ['name' => $name, 'files' => $files, 'email' => $email, 'databases' => $databases, ...self::postgresParam($postgresDatabases)], $actor);
         });
     }
 
@@ -281,15 +333,18 @@ class BackupService
      * Check what is asked of backup (as describe() read it), then bring
      * back the databases, their users and the mailboxes it holds that the
      * account no longer has. Returns whether the files and the mail are
-     * restored: only when asked and the backup holds them.
+     * restored (only when asked and the backup holds them), the params of
+     * the restore task that load the PostgreSQL dumps, and the PostgreSQL
+     * databases whose dumps cannot be loaded because no role owns them.
      *
-     * @param  array{files: bool, email: bool, databases: list<string>, settings: array<string, mixed>}  $backup
+     * @param  array{files: bool, email: bool, databases: list<string>, postgres_databases: list<string>, settings: array<string, mixed>}  $backup
      * @param  list<string>  $databases
-     * @return array{0: bool, 1: bool}
+     * @param  list<string>  $postgresDatabases
+     * @return array{0: bool, 1: bool, 2: array{postgres_databases?: list<string>, postgres_owners?: list<array{name: string, password: string}>}, 3: list<string>}
      *
      * @throws ValidationException
      */
-    public function prepareRestore(User $account, array $backup, bool $files, bool $email, array $databases, User $actor): array
+    public function prepareRestore(User $account, array $backup, bool $files, bool $email, array $databases, array $postgresDatabases, User $actor): array
     {
         $files = $files && $backup['files'];
         $email = $email && $backup['email'];
@@ -298,17 +353,37 @@ class BackupService
             throw ValidationException::withMessages(['databases' => __('The backup does not hold database :name.', ['name' => implode(', ', $unknown)])]);
         }
 
-        if (! $files && ! $email && $databases === []) {
+        if ($unknown = array_diff($postgresDatabases, $backup['postgres_databases'])) {
+            throw ValidationException::withMessages(['postgres_databases' => __('The backup does not hold PostgreSQL database :name.', ['name' => implode(', ', $unknown)])]);
+        }
+
+        if (! $files && ! $email && $databases === [] && $postgresDatabases === []) {
             throw ValidationException::withMessages(['items' => __('Choose what to restore.')]);
         }
 
         $this->bringBackDatabases($account, $databases, $backup['settings'], $actor);
+        $ownerless = $this->bringBackPostgres($account, $postgresDatabases, $backup['settings'], $actor);
 
         if ($email) {
             $this->bringBackMailboxes($account, $backup['settings'], $actor);
         }
 
-        return [$files, $email];
+        return [$files, $email, $this->postgresRestore($account, array_values(array_diff($postgresDatabases, $ownerless))), $ownerless];
+    }
+
+    /**
+     * Refuse a restore asked for by hand that has PostgreSQL databases no
+     * role owns: their dumps are loaded as the role that owns them.
+     *
+     * @param  list<string>  $ownerless
+     *
+     * @throws ValidationException
+     */
+    public static function refuseOwnerless(array $ownerless): void
+    {
+        if ($ownerless !== []) {
+            throw ValidationException::withMessages(['postgres_databases' => __('PostgreSQL database :name has no role to restore its data with. Give it a role first (create the database again if it was deleted), then restore it.', ['name' => implode(', ', $ownerless)])]);
+        }
     }
 
     /**
@@ -387,6 +462,21 @@ class BackupService
                 'password_hash' => $user->password_hash,
                 'databases' => $user->databases->pluck('name')->sort()->values()->all(),
             ])->all(),
+            'postgres_databases' => $this->activePostgresDatabases($account),
+            // PostgreSQL keeps only its own verifier of a role's password,
+            // so the password itself is kept, as the panel keeps it: a
+            // restore makes the role again with it and the apps that use
+            // it keep connecting.
+            'postgres_users' => $account->postgresUsers()
+                ->with('databases')
+                ->where('status', '!=', DatabaseStatus::Deleting)
+                ->orderBy('name')
+                ->get()
+                ->map(fn (PostgresUser $user): array => [
+                    'name' => $user->name,
+                    'password' => $user->password,
+                    'databases' => $user->databases->pluck('name')->sort()->values()->all(),
+                ])->all(),
             'mailboxes' => $mailboxes->map(fn (Mailbox $mailbox): array => [
                 'domain' => $mailbox->mailDomain->domain->name,
                 'local_part' => $mailbox->local_part,
@@ -445,6 +535,138 @@ class BackupService
 
             $this->databases->restoreUser($account, substr($user['name'], strlen($prefix)), (string) ($user['password_hash'] ?? ''), $access, $actor);
         }
+    }
+
+    /**
+     * Create the PostgreSQL databases that are gone. A database with no
+     * role (one made again, or one whose roles were deleted) gets back the
+     * roles the backup gave it: those the account deleted come back with
+     * their passwords, those it still has are given it again. Its dump is
+     * loaded as the role that owns it, and a PostgreSQL database has one
+     * owner, so a database that still has a role keeps its roles as they
+     * are: a role brought back would become its owner. Returns the
+     * databases that still have no role.
+     *
+     * @param  list<string>  $names
+     * @param  array<string, mixed>  $settings
+     * @return list<string>
+     *
+     * @throws ValidationException
+     */
+    private function bringBackPostgres(User $account, array $names, array $settings, User $actor): array
+    {
+        if ($names === []) {
+            return [];
+        }
+
+        $prefix = $account->username.'_';
+        $existing = $account->postgresDatabases()->pluck('name')->all();
+
+        foreach (array_diff($names, $existing) as $name) {
+            $this->postgres->createDatabase($account, substr($name, strlen($prefix)), $actor);
+        }
+
+        $ownerless = fn (): array => array_values($account->postgresDatabases()
+            ->whereIn('name', $names)
+            ->whereDoesntHave('users', fn (Builder $query) => $query->where('status', '!=', DatabaseStatus::Deleting))
+            ->orderBy('name')
+            ->pluck('name')
+            ->all());
+
+        $left = $ownerless();
+
+        if ($left === []) {
+            return [];
+        }
+
+        $ids = $account->postgresDatabases()->whereIn('name', $left)->pluck('id', 'name');
+        $roles = $account->postgresUsers()->get()->keyBy('name');
+
+        foreach ($this->postgresUsersOf($settings, $account->username) as $role) {
+            $access = $this->idsOf($ids, array_intersect($role['databases'], $left));
+            $user = $roles->get($role['name']);
+
+            if ($access === [] || $user?->status === DatabaseStatus::Deleting) {
+                continue;
+            }
+
+            if ($user === null) {
+                $this->postgres->restoreUser($account, substr($role['name'], strlen($prefix)), $role['password'], $access, $actor);
+
+                continue;
+            }
+
+            $owned = $user->databases()->where('status', '!=', DatabaseStatus::Deleting)->pluck('postgres_databases.id')->all();
+            $this->postgres->updateUser($user, null, array_values(array_unique([...$owned, ...$access])), $actor);
+        }
+
+        return $ownerless();
+    }
+
+    /**
+     * The ids of the databases named, of those in ids (name => id).
+     *
+     * @param  Collection<string, int>  $ids
+     * @param  array<string>  $names
+     * @return list<int>
+     */
+    private function idsOf(Collection $ids, array $names): array
+    {
+        return array_values(array_filter(array_map(fn (string $name): ?int => $ids[$name] ?? null, array_values($names))));
+    }
+
+    /**
+     * The well-formed PostgreSQL roles of a backup's settings: named for
+     * the account, with a password and the account's databases they owned.
+     * restoreUser() checks the password.
+     *
+     * @param  array<string, mixed>  $settings
+     * @return list<array{name: string, password: string, databases: list<string>}>
+     */
+    private function postgresUsersOf(array $settings, string $username): array
+    {
+        $users = [];
+
+        foreach ((array) ($settings['postgres_users'] ?? []) as $user) {
+            if (! is_array($user) || ! self::isPostgresName($user['name'] ?? null, $username) || ! is_string($user['password'] ?? null)) {
+                continue;
+            }
+
+            $users[] = [
+                'name' => $user['name'],
+                'password' => $user['password'],
+                'databases' => array_values(array_filter((array) ($user['databases'] ?? []), fn (mixed $name): bool => self::isPostgresName($name, $username))),
+            ];
+        }
+
+        return $users;
+    }
+
+    /**
+     * The params of a restore task that load the dumps of the PostgreSQL
+     * databases named: the databases, and the roles that own them with
+     * their passwords, as each dump is loaded as the role that owns its
+     * database. Nothing when there are none, so an agent from before
+     * PostgreSQL was restored still takes the task.
+     *
+     * @param  list<string>  $names
+     * @return array{postgres_databases?: list<string>, postgres_owners?: list<array{name: string, password: string}>}
+     */
+    private function postgresRestore(User $account, array $names): array
+    {
+        if ($names === []) {
+            return [];
+        }
+
+        $owners = $account->postgresUsers()
+            ->where('status', '!=', DatabaseStatus::Deleting)
+            ->whereHas('databases', fn (Builder $query) => $query->whereIn('name', $names))
+            ->orderBy('name')
+            ->get()
+            ->map(fn (PostgresUser $user): array => ['name' => $user->name, 'password' => $user->password])
+            ->all();
+
+        return ['postgres_databases' => $names, 'postgres_owners' => array_values($owners)];
     }
 
     /**
@@ -514,6 +736,16 @@ class BackupService
         }
 
         return $names;
+    }
+
+    /**
+     * The PostgreSQL databases of the account a backup dumps.
+     *
+     * @return list<string>
+     */
+    public function activePostgresDatabases(User $account): array
+    {
+        return array_values($account->postgresDatabases()->where('status', DatabaseStatus::Active)->orderBy('name')->pluck('name')->all());
     }
 
     /**

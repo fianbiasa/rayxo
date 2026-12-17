@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"rayxo/agent/internal/files"
+	"rayxo/agent/internal/postgres"
 	"rayxo/agent/internal/rpc"
 	"rayxo/agent/internal/webserver"
 )
@@ -59,10 +60,17 @@ func (h *backupHelper) Run(_ context.Context, _ files.Account, op string, params
 }
 
 func backupEnv() (map[string]rpc.Method, *backupHelper, *fakeDatabaseServer) {
+	methods, helper, databases, _ := postgresBackupEnv()
+
+	return methods, helper, databases
+}
+
+func postgresBackupEnv() (map[string]rpc.Method, *backupHelper, *fakeDatabaseServer, *fakePostgresServer) {
 	helper := &backupHelper{top: []string{"domains", "imap", "backups", ".trash", "tmp", "notes.txt"}, uploaded: map[string]string{}, fail: map[string]error{}}
 	databases := &fakeDatabaseServer{}
+	postgresdbs := &fakePostgresServer{}
 
-	return backupMethods(newQuotaSystem(), helper, databases), helper, databases
+	return backupMethods(newQuotaSystem(), helper, databases, postgresdbs), helper, databases, postgresdbs
 }
 
 func callBackup(methods map[string]rpc.Method, method string, params any) (json.RawMessage, error) {
@@ -116,6 +124,58 @@ func TestABackupHoldsTheMetadataDumpsFilesAndMail(t *testing.T) {
 	pack := `backup_pack {"paths":[".rayxo-backup","domains","imap","notes.txt"],"destination":"backups/budi-2026-11-14.tar.gz"}`
 	if !slices.Contains(helper.ops, pack) {
 		t.Errorf("ops = %v", helper.ops)
+	}
+
+	if last := helper.ops[len(helper.ops)-1]; last != `remove {"paths":[".rayxo-backup"]}` {
+		t.Errorf("the working folder stayed: %s", last)
+	}
+
+	if slices.ContainsFunc(helper.ops, func(op string) bool { return strings.Contains(op, files.BackupFolder+"/postgres") }) {
+		t.Errorf("a backup without PostgreSQL databases made their folder: %v", helper.ops)
+	}
+}
+
+func TestABackupHoldsThePostgresDumpsBesideTheMariaDBOnesOfTheSameName(t *testing.T) {
+	methods, helper, databases, postgresdbs := postgresBackupEnv()
+
+	_, err := callBackup(methods, "backup.create", map[string]any{
+		"username": "budi", "name": "budi-2026-12-17.tar.gz", "databases": []string{"budi_shop"}, "postgres_databases": []string{"budi_shop", "budi_app"},
+		"manifest": map[string]any{"format": 1}, "settings": map[string]any{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Contains(helper.ops, `mkdir {"path":".rayxo-backup/postgres"}`) {
+		t.Errorf("ops = %v", helper.ops)
+	}
+
+	for path, want := range map[string]string{
+		files.BackupFolder + "/databases/budi_shop.sql": "-- dump of budi_shop\n",
+		files.BackupFolder + "/postgres/budi_shop.sql":  "-- dump of budi_shop\n",
+		files.BackupFolder + "/postgres/budi_app.sql":   "-- dump of budi_app\n",
+	} {
+		if helper.uploaded[path] != want {
+			t.Errorf("%s = %q", path, helper.uploaded[path])
+		}
+	}
+
+	if !slices.Equal(databases.calls, []string{"export budi budi_shop"}) || !slices.Equal(postgresdbs.calls, []string{"export budi budi_shop", "export budi budi_app"}) {
+		t.Errorf("MariaDB calls = %v, PostgreSQL calls = %v", databases.calls, postgresdbs.calls)
+	}
+}
+
+func TestAFailedPostgresDumpFailsTheBackupAndCleansUp(t *testing.T) {
+	methods, helper, _, postgresdbs := postgresBackupEnv()
+	postgresdbs.fail = postgres.ErrServer
+
+	_, err := callBackup(methods, "backup.create", map[string]any{"username": "budi", "name": "x.tar.gz", "files": true, "postgres_databases": []string{"budi_app"}, "manifest": map[string]any{}, "settings": map[string]any{}})
+	if err == nil || !strings.Contains(err.Error(), "PostgreSQL could not dump database budi_app") {
+		t.Fatalf("err = %v", err)
+	}
+
+	if slices.ContainsFunc(helper.ops, func(op string) bool { return strings.HasPrefix(op, files.OpBackupPack) }) {
+		t.Error("packed a backup without its database")
 	}
 
 	if last := helper.ops[len(helper.ops)-1]; last != `remove {"paths":[".rayxo-backup"]}` {
@@ -177,6 +237,52 @@ func TestARestorePutsBackWhatWasAsked(t *testing.T) {
 
 	if string(result) != `{"files":{"destination":"","files":3,"folders":0,"links":0,"skipped":0,"refused":0},"databases":["budi_shop"]}` {
 		t.Errorf("result = %s", result)
+	}
+}
+
+func TestARestoreLoadsThePostgresDumpsAsTheRolesThatOwnTheirDatabases(t *testing.T) {
+	methods, helper, databases, postgresdbs := postgresBackupEnv()
+
+	result, err := callBackup(methods, "backup.restore", map[string]any{
+		"username": "budi", "name": "b.tar.gz", "postgres_databases": []string{"budi_app"},
+		"postgres_owners": []map[string]string{{"name": "budi_app", "password": testPassword}, {"name": "budi_ro", "password": testPassword}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		`remove {"paths":[".rayxo-restore"]}`,
+		`backup_extract {"archive":"backups/b.tar.gz","destination":".rayxo-restore","include":[".rayxo-backup"],"exclude":null}`,
+		`remove {"paths":[".rayxo-restore"]}`,
+	}
+	if !slices.Equal(helper.ops, want) {
+		t.Errorf("ops = %q", helper.ops)
+	}
+
+	if !slices.Equal(postgresdbs.calls, []string{"import budi budi_app /home/budi/.rayxo-restore/.rayxo-backup/postgres/budi_app.sql owners=2"}) || len(databases.calls) != 0 {
+		t.Errorf("PostgreSQL calls = %v, MariaDB calls = %v", postgresdbs.calls, databases.calls)
+	}
+
+	if string(result) != `{"databases":[],"postgres_databases":["budi_app"]}` {
+		t.Errorf("result = %s", result)
+	}
+}
+
+func TestAFailedPostgresImportFailsTheRestoreWithPostgresMessage(t *testing.T) {
+	methods, helper, _, postgresdbs := postgresBackupEnv()
+	postgresdbs.fail = &postgres.ImportError{Message: "ERROR:  syntax error at or near \"x\""}
+
+	_, err := callBackup(methods, "backup.restore", map[string]any{
+		"username": "budi", "name": "b.tar.gz", "postgres_databases": []string{"budi_app"},
+		"postgres_owners": []map[string]string{{"name": "budi_app", "password": testPassword}},
+	})
+	if err == nil || !strings.Contains(err.Error(), `PostgreSQL database budi_app: ERROR:  syntax error at or near "x"`) {
+		t.Fatalf("err = %v", err)
+	}
+
+	if last := helper.ops[len(helper.ops)-1]; last != `remove {"paths":[".rayxo-restore"]}` {
+		t.Errorf("the restore folder stayed: %s", last)
 	}
 }
 
@@ -263,8 +369,22 @@ func TestBackupParamsAreChecked(t *testing.T) {
 		{"username": "budi", "name": "x.tar.gz", "databases": []string{"budi_a", "budi_a"}, "manifest": map[string]any{}, "settings": map[string]any{}},
 		{"username": "budi", "name": "x.tar.gz", "manifest": []any{}, "settings": map[string]any{}},
 		{"username": "root", "name": "x.tar.gz", "manifest": map[string]any{}, "settings": map[string]any{}},
+		{"username": "budi", "name": "x.tar.gz", "postgres_databases": []string{"sari_app"}, "manifest": map[string]any{}, "settings": map[string]any{}},
+		{"username": "budi", "name": "x.tar.gz", "postgres_databases": []string{"budi_app", "budi_app"}, "manifest": map[string]any{}, "settings": map[string]any{}},
+		{"username": "budi", "name": "x.tar.gz", "postgres_databases": []string{"budi_App"}, "manifest": map[string]any{}, "settings": map[string]any{}},
 	} {
 		if _, err := callBackup(methods, "backup.create", params); err == nil {
+			t.Errorf("accepted %v", params)
+		}
+	}
+
+	for _, params := range []map[string]any{
+		{"username": "budi", "name": "x.tar.gz", "postgres_databases": []string{"sari_app"}},
+		{"username": "budi", "name": "x.tar.gz", "postgres_databases": []string{"budi_app"}, "postgres_owners": []map[string]string{{"name": "sari_app", "password": testPassword}}},
+		{"username": "budi", "name": "x.tar.gz", "postgres_databases": []string{"budi_app"}, "postgres_owners": []map[string]string{{"name": "budi_app", "password": "x'; DROP ROLE budi_app; --"}}},
+		{"username": "budi", "name": "x.tar.gz", "postgres_databases": []string{"budi_app"}, "postgres_owners": []map[string]string{{"name": "budi_app", "password": "short"}}},
+	} {
+		if _, err := callBackup(methods, "backup.restore", params); err == nil {
 			t.Errorf("accepted %v", params)
 		}
 	}

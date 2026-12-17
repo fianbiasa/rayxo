@@ -648,7 +648,9 @@ function RestoreAccountDialog({
                                     domains: account.domains.length,
                                     databases:
                                         'databases' in inspected
-                                            ? inspected.databases.length
+                                            ? inspected.databases.length +
+                                              inspected.postgres_databases
+                                                  .length
                                             : 0,
                                     mailboxes:
                                         'mailboxes' in inspected

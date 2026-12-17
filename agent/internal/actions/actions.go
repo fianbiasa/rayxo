@@ -181,11 +181,11 @@ func Register(registry *rpc.Registry, config Config) {
 		registry.Register(name, method)
 	}
 
-	for name, method := range backupMethods(sysuser.System{}, helper, databases) {
+	for name, method := range backupMethods(sysuser.System{}, helper, databases, postgresdbs) {
 		registry.Register(name, method)
 	}
 
-	for name, method := range serverBackupMethods(sysuser.System{}, helper, databases, transfers, config.Backups) {
+	for name, method := range serverBackupMethods(sysuser.System{}, helper, databases, postgresdbs, transfers, config.Backups) {
 		registry.Register(name, method)
 	}
 

@@ -467,8 +467,14 @@ final class FakeAgentClient implements AgentClient
             ->pluck('name')
             ->all();
 
+        $postgresDatabases = PostgresDatabase::query()
+            ->whereHas('account', fn ($query) => $query->where('username', $username))
+            ->orderBy('name')
+            ->pluck('name')
+            ->all();
+
         return [
-            'manifest' => (string) json_encode(['format' => 1, 'username' => $username, 'created_at' => now()->toIso8601String(), 'files' => true, 'email' => true, 'databases' => $databases]),
+            'manifest' => (string) json_encode(['format' => 1, 'username' => $username, 'created_at' => now()->toIso8601String(), 'files' => true, 'email' => true, 'databases' => $databases, 'postgres_databases' => $postgresDatabases]),
             'settings' => (string) json_encode(['format' => 1, 'mailboxes' => [], 'database_users' => []]),
             'simulated' => true,
         ];

@@ -3459,5 +3459,12 @@
     "Its domain has a WordPress site now.": "Domainnya kini punya situs WordPress.",
     "Its domain serves an app now.": "Domainnya kini menyajikan aplikasi.",
     "This domain has a WordPress site, which the Node.js app would take the place of.": "Domain ini punya situs WordPress, yang akan tergantikan oleh aplikasi Node.js.",
-    "This domain serves an app; delete the app before turning on Node.js.": "Domain ini menyajikan aplikasi; hapus aplikasinya dulu sebelum menyalakan Node.js."
+    "This domain serves an app; delete the app before turning on Node.js.": "Domain ini menyajikan aplikasi; hapus aplikasinya dulu sebelum menyalakan Node.js.",
+    "PostgreSQL database :name": "Database PostgreSQL :name",
+    "Its contents are replaced with the backup's. If the database was deleted, it is created again with its roles and their old passwords.": "Isinya diganti isi backup. Kalau databasenya sudah dihapus, database itu dibuat lagi beserta role-nya dengan password lamanya.",
+    ":count PostgreSQL database with its roles.|:count PostgreSQL databases with their roles.": ":count database PostgreSQL beserta role-nya.",
+    "The backup does not hold PostgreSQL database :name.": "Backup ini tidak berisi database PostgreSQL :name.",
+    "PostgreSQL database :name has no role to restore its data with. Give it a role first (create the database again if it was deleted), then restore it.": "Database PostgreSQL :name tidak punya role untuk memulihkan datanya. Beri dulu role (buat lagi databasenya kalau sudah dihapus), lalu pulihkan.",
+    "The password of PostgreSQL role :name in the backup is damaged.": "Password role PostgreSQL :name di backup rusak.",
+    "The PostgreSQL database came back empty: it had no role to restore its data with.": "Database PostgreSQL ini kembali kosong: tidak ada role untuk memulihkan datanya."
 }

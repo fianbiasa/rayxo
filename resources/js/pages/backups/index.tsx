@@ -38,7 +38,7 @@ type Props = {
     backups: Backup[];
     error: string | null;
     busy: boolean;
-    counts: { databases: number; domains: number };
+    counts: { databases: number; postgres_databases: number; domains: number };
     inspected?: InspectedBackup | null;
 };
 
@@ -120,10 +120,19 @@ export default function Backups({
                             setItems({ ...items, databases })
                         }
                         label={t('Databases')}
-                        hint={tc(
-                            ':count MariaDB database with its users.|:count MariaDB databases with their users.',
-                            counts.databases,
-                        )}
+                        hint={[
+                            tc(
+                                ':count MariaDB database with its users.|:count MariaDB databases with their users.',
+                                counts.databases,
+                            ),
+                            counts.postgres_databases > 0 &&
+                                tc(
+                                    ':count PostgreSQL database with its roles.|:count PostgreSQL databases with their roles.',
+                                    counts.postgres_databases,
+                                ),
+                        ]
+                            .filter(Boolean)
+                            .join(' ')}
                     />
                     <BackupChoice
                         id="backup-email"

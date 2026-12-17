@@ -125,6 +125,34 @@ class PostgresService
     }
 
     /**
+     * Bring back a role from a backup, with the password it had and
+     * ownership of the given databases of the account.
+     *
+     * @param  string  $name  The part after "<username>_", already validated.
+     * @param  list<int>  $databaseIds
+     *
+     * @throws ValidationException
+     */
+    public function restoreUser(User $account, string $name, string $password, array $databaseIds, User $actor): PostgresUser
+    {
+        // Passwords the panel makes are letters and digits; any other is not
+        // one it saved, and is never put in SQL.
+        if (preg_match('/^[A-Za-z0-9]{16,128}$/D', $password) !== 1) {
+            throw ValidationException::withMessages(['backup' => __('The password of PostgreSQL role :name in the backup is damaged.', ['name' => $account->username.'_'.$name])]);
+        }
+
+        $this->ensureAccountIsActive($account, 'backup');
+
+        $databases = $this->accountDatabases($account, $databaseIds);
+
+        try {
+            return DB::transaction(fn (): PostgresUser => $this->addUser($account, $name, $password, $databases, $actor));
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['backup' => __('This name is already in use.')]);
+        }
+    }
+
+    /**
      * Give a role a new password (when one is given) and ownership of exactly
      * the given databases of its account.
      *

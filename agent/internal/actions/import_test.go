@@ -291,7 +291,7 @@ func homeNames(inspection files.ForeignInspection) []string {
 }
 
 func TestImportMethodsAreRegisteredForHours(t *testing.T) {
-	methods := serverBackupMethods(newQuotaSystem(), &homeHelper{}, &fakeDatabaseServer{}, files.Transfers{}, BackupsConfig{})
+	methods := serverBackupMethods(newQuotaSystem(), &homeHelper{}, &fakeDatabaseServer{}, &fakePostgresServer{}, files.Transfers{}, BackupsConfig{})
 
 	for _, name := range []string{"backup.import_inspect", "backup.import_convert"} {
 		if methods[name].Handler == nil || methods[name].Timeout != backupTimeout || methods[name].LockKey != nil {

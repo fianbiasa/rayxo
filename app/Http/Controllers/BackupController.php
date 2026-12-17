@@ -37,6 +37,7 @@ class BackupController extends Controller
             'busy' => $this->backups->busy($account),
             'counts' => [
                 'databases' => $account->databases()->count(),
+                'postgres_databases' => $account->postgresDatabases()->count(),
                 'domains' => $account->domains()->count(),
             ],
             'inspected' => Inertia::optional(fn (): ?array => $this->inspected($request)),
@@ -77,6 +78,8 @@ class BackupController extends Controller
             'email' => ['boolean'],
             'databases' => ['array', 'max:500'],
             'databases.*' => ['string', 'max:64'],
+            'postgres_databases' => ['array', 'max:500'],
+            'postgres_databases.*' => ['string', 'max:63'],
         ]);
 
         $this->backups->restore(
@@ -85,6 +88,7 @@ class BackupController extends Controller
             (bool) ($validated['files'] ?? false),
             (bool) ($validated['email'] ?? false),
             array_values(array_unique($validated['databases'] ?? [])),
+            array_values(array_unique($validated['postgres_databases'] ?? [])),
             $request->user(),
         );
 
