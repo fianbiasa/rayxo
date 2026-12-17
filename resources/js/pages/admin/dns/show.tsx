@@ -212,7 +212,7 @@ export default function AdminDnsZone({
                                 zone: zone.name,
                             })}
                             description={t(
-                                'All records will be replaced with the template and the subdomain records. Records added by hand will be removed.',
+                                'All records will be replaced with the template, the subdomain records and the email records the panel manages (DKIM, DMARC, and the MX and SPF of Google Workspace or Zoho). Records added by hand, such as those of another email service, are removed and have to be added again.',
                             )}
                             confirm={t('Reset zone')}
                             onSuccess={closeDialog}
