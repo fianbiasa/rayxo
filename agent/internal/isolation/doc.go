@@ -12,8 +12,11 @@
 // the scheduled ClamAV scan's command against a clamd of its own and proves
 // that a socket and a FIFO in a home folder no longer fail the scan while a
 // virus is still found and a lost clamd still fails it; a fifth proves that a
-// clamd that hangs up mid-scan without a word fails it too. Build it with
-// "make isolation" and run it as root on the server:
+// clamd that hangs up mid-scan without a word fails it too. A sixth downloads
+// ionCube's real archive of the loader this RAYXO version pins and proves
+// that it installs nothing when checked against a SHA-256 it does not have,
+// and that, turned on through the agent, it runs in every PHP it is made for.
+// Build it with "make isolation" and run it as root on the server:
 //
 //	./isolation.test -test.v
 package isolation
