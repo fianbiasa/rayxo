@@ -282,6 +282,22 @@ class PythonAppManagementTest extends TestCase
         $this->assertSame('asgi', Task::query()->sole()->payload['type']);
     }
 
+    public function test_a_variable_may_be_empty()
+    {
+        $app = $this->runningApp();
+
+        $this->actingAs($this->account)
+            ->put(route('domains.python-app.update', $this->domain), [
+                'type' => 'wsgi',
+                'module' => 'app:app',
+                'env' => [['name' => 'SENTRY_DSN', 'value' => ''], ['name' => 'DEBUG', 'value' => '0']],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(['SENTRY_DSN' => '', 'DEBUG' => '0'], $app->fresh()->env);
+        $this->assertSame(['SENTRY_DSN' => '', 'DEBUG' => '0'], Task::query()->where('action', 'pyapp.provision')->sole()->payload['env']);
+    }
+
     public function test_installing_the_packages_again_restarts_the_app_afterwards()
     {
         $app = $this->runningApp();

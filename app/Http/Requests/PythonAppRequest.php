@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Concerns\AppEnvironmentInput;
 use App\Enums\PythonAppType;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\Rule;
@@ -13,6 +14,8 @@ use Illuminate\Validation\Rule;
  */
 class PythonAppRequest extends WebsiteSettingsRequest
 {
+    use AppEnvironmentInput;
+
     /**
      * The most environment variables one app may set.
      */
@@ -120,7 +123,7 @@ class PythonAppRequest extends WebsiteSettingsRequest
     {
         $this->merge([
             'module' => is_string($this->input('module')) ? trim($this->input('module')) : $this->input('module'),
-            'env' => is_array($this->input('env')) ? array_values($this->input('env')) : [],
+            'env' => $this->envInput(),
         ]);
     }
 }
