@@ -90,20 +90,29 @@ func TestPythonAppsServeTheirDomains(t *testing.T) {
 		kind:   "wsgi",
 		module: "app:app",
 		files:  map[string]string{"requirements.txt": "flask\n", "app.py": flaskApp},
-		// What systemd would change in an unquoted EnvironmentFile value:
-		// quotes, a backslash, a variable, a backtick and spaces at the ends.
+		// Spaces at the ends and a backslash, which systemd would change in
+		// an unquoted value, so RAYXO quotes it; inside the double quotes,
+		// the quotes, the $ signs and the backticks must then be escaped.
 		greeting: " wsgi-" + randomHex(t, 4) + ` "q" 'a' \b $HOME ${PATH} ` + "`id` ",
 	}
 	flask.answer = "flask " + flask.greeting + " master="
 
 	fastAPI := pythonApp{
-		site:     asgiSite,
-		kind:     "asgi",
-		module:   "main:app",
-		files:    map[string]string{"requirements.txt": "fastapi\n", "main.py": fastAPIApp},
-		greeting: "asgi-" + randomHex(t, 4),
+		site:   asgiSite,
+		kind:   "asgi",
+		module: "main:app",
+		files:  map[string]string{"requirements.txt": "fastapi\n", "main.py": fastAPIApp},
+		// What systemd keeps in an unquoted value, so RAYXO leaves it
+		// unquoted: quotes inside it and a $ it does not expand.
+		greeting: "asgi-" + randomHex(t, 4) + ` it's "$HOME"`,
 	}
-	fastAPI.answer = `"greeting":"` + fastAPI.greeting + `"`
+
+	greeting, err := json.Marshal(fastAPI.greeting)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fastAPI.answer = `"greeting":` + string(greeting)
 
 	apps := []pythonApp{flask, fastAPI}
 

@@ -163,6 +163,23 @@ func TestProvisionIsIdempotent(t *testing.T) {
 	}
 }
 
+// TestTheEnvFileQuotesOnlyValuesSystemdWouldChange checks that the account's
+// values go through envfile.Value, whose tests prove that systemd reads every
+// value back unchanged. Raw, a value ending in a backslash would swallow the
+// variable after it.
+func TestTheEnvFileQuotesOnlyValuesSystemdWouldChange(t *testing.T) {
+	m, _ := newManager(t)
+	app := selfApp()
+	app.Env = map[string]string{"PLAIN": "it's $HOME", "BACKSLASH": `pa\ss\`, "EMPTY": ""}
+	env := string(m.renderEnv(app))
+
+	for _, want := range []string{"PLAIN=it's $HOME\n", `BACKSLASH="pa\\ss\\"` + "\n", "EMPTY=\n"} {
+		if !strings.Contains(env, want) {
+			t.Errorf("env missing %q\n%s", want, env)
+		}
+	}
+}
+
 func TestProvisionRestartsWhenEnvChanges(t *testing.T) {
 	m, rec := newManager(t)
 	ctx := context.Background()

@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"rayxo/agent/internal/accountcmd"
+	"rayxo/agent/internal/envfile"
 	"rayxo/agent/internal/runner"
 	"rayxo/agent/internal/validate"
 )
@@ -603,8 +604,9 @@ var controlledEnvKeys = []string{"VIRTUAL_ENV", "PATH", "RAYXO_PYTHON_SOCKET"}
 // account's own variables (sorted, so the file only changes when its contents
 // do), then the variables RAYXO controls, which win over any the account set.
 // PATH starts with the virtualenv's bin, as an activated virtualenv does, so
-// the app finds its own python and tools. The account's values are quoted
-// (envValue); RAYXO's own hold only paths and digits.
+// the app finds its own python and tools. The account's values go through
+// envfile.Value, so the app gets each exactly as typed; RAYXO's own hold only
+// paths and digits.
 func (m *Manager) renderEnv(app App) []byte {
 	var buf bytes.Buffer
 
@@ -622,7 +624,7 @@ func (m *Manager) renderEnv(app App) []byte {
 	sort.Strings(keys)
 
 	for _, key := range keys {
-		buf.WriteString(key + "=" + envValue(app.Env[key]) + "\n")
+		buf.WriteString(key + "=" + envfile.Value(app.Env[key]) + "\n")
 	}
 
 	venv := venvPath(app)
@@ -637,21 +639,6 @@ func (m *Manager) renderEnv(app App) []byte {
 	}
 
 	return buf.Bytes()
-}
-
-// envEscaper escapes the four characters systemd unescapes in a double-quoted
-// EnvironmentFile value.
-var envEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", `$`, `\$`)
-
-// envValue quotes value for the EnvironmentFile. Unquoted, systemd reads a
-// value as shell-like text: it drops a backslash and keeps the character
-// after it, strips quotes around the value and spaces at its ends, and joins
-// the next line onto a value that ends in a backslash. A database password
-// or a secret key would then reach the app changed, or swallow the variable
-// after it. In double quotes with those four characters escaped, the app gets
-// exactly what the account typed.
-func envValue(value string) string {
-	return `"` + envEscaper.Replace(value) + `"`
 }
 
 // checkVenv makes sure the app's folder has a virtualenv with gunicorn (and

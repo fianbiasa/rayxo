@@ -27,6 +27,7 @@ import (
 	"strings"
 	"text/template"
 
+	"rayxo/agent/internal/envfile"
 	"rayxo/agent/internal/runner"
 	"rayxo/agent/internal/validate"
 )
@@ -387,7 +388,8 @@ func (m *Manager) renderUnit(app App) ([]byte, error) {
 // renderEnv writes the systemd EnvironmentFile: the account's own variables
 // first, then NODE_ENV and the socket variables, which the manager controls
 // and which therefore win over any the account set. Keys are sorted so the
-// file only changes when its contents do.
+// file only changes when its contents do, and the account's values go through
+// envfile.Value, so the app gets each exactly as typed.
 //
 // The app must listen on the unix socket, not a TCP port: NITRO_UNIX_SOCKET is
 // Nitro's (Nuxt's) own variable, RAYXO_NODE_SOCKET is the explicit one to pass
@@ -408,7 +410,7 @@ func (m *Manager) renderEnv(app App) []byte {
 	sort.Strings(keys)
 
 	for _, key := range keys {
-		buf.WriteString(key + "=" + app.Env[key] + "\n")
+		buf.WriteString(key + "=" + envfile.Value(app.Env[key]) + "\n")
 	}
 
 	socket := m.socketPath(app.User, app.Domain)
