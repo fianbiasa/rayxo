@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -12,8 +13,16 @@ import (
 )
 
 // ionCubeTimeout bounds turning the ionCube Loader on: its download is
-// about 20 MB, then every PHP-FPM pool reloads.
+// about 30 MB, then every PHP-FPM pool reloads.
 const ionCubeTimeout = 15 * time.Minute
+
+// The reasons php.ioncube gives the panel when it installed nothing: the
+// download was not the archive this RAYXO version trusts, or ionCube no
+// longer offers that archive.
+const (
+	reasonChecksum    = "checksum"
+	reasonUnavailable = "unavailable"
+)
 
 // ionCubeLoader is what php.ioncube needs of the ionCube Loader.
 type ionCubeLoader interface {
@@ -62,8 +71,9 @@ type ionCubeParams struct {
 	Enabled bool `json:"enabled"`
 }
 
-// set implements php.ioncube: the loader on (downloaded from ionCube) or
-// off, for every installed PHP version.
+// set implements php.ioncube: the loader on (downloaded from ionCube, and
+// installed only from the archive this RAYXO version trusts) or off, for
+// every installed PHP version.
 func (a ionCubeActions) set(ctx context.Context, raw json.RawMessage) (any, error) {
 	var params ionCubeParams
 	if err := rpc.DecodeParams(raw, &params); err != nil {
@@ -84,10 +94,31 @@ func (a ionCubeActions) set(ctx context.Context, raw json.RawMessage) (any, erro
 	}
 
 	if err != nil {
-		return nil, rpc.Errorf(rpc.CodeActionFailed, "%v", err)
+		return nil, ionCubeError(err)
 	}
 
 	return state, nil
+}
+
+// ionCubeError is why the loader could not be changed, with the reason
+// the panel explains when the download was not the archive this RAYXO
+// version trusts or ionCube no longer offers it.
+func ionCubeError(err error) *rpc.Error {
+	failure := rpc.Errorf(rpc.CodeActionFailed, "%v", err)
+
+	var (
+		mismatch    *ioncube.ChecksumError
+		unavailable *ioncube.UnavailableError
+	)
+
+	switch {
+	case errors.As(err, &mismatch):
+		failure.Data = map[string]string{"reason": reasonChecksum}
+	case errors.As(err, &unavailable):
+		failure.Data = map[string]string{"reason": reasonUnavailable}
+	}
+
+	return failure
 }
 
 // status implements php.ioncube_status: which PHP versions load the

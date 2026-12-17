@@ -166,8 +166,9 @@ class ServerSettingsService
     }
 
     /**
-     * Turn the ionCube Loader on, which the agent downloads from ionCube,
-     * or off, for every PHP version of the server.
+     * Turn the ionCube Loader on, which the agent downloads from ionCube
+     * and installs only from the archive this RAYXO version trusts, or off,
+     * for every PHP version of the server.
      *
      * @return array{enabled: bool, versions: list<string>, missing: list<string>, loader: string|null}
      *
@@ -178,7 +179,11 @@ class ServerSettingsService
         try {
             $state = $this->ionCubeState($this->agent->call('php.ioncube', ['enabled' => $enabled], 900));
         } catch (AgentException $exception) {
-            throw ValidationException::withMessages(['enabled' => __('The ionCube Loader could not be changed: :message', ['message' => $exception->getMessage()])]);
+            throw ValidationException::withMessages(['enabled' => match ($exception->reason) {
+                'checksum' => __('The ionCube Loader was not installed: the download from ionCube does not match the checksum this RAYXO version expects, so nothing was changed. Try again later, or update RAYXO if it keeps happening.'),
+                'unavailable' => __('ionCube no longer offers the ionCube Loader this RAYXO version installs, so nothing was changed. Update RAYXO to install a newer one.'),
+                default => __('The ionCube Loader could not be changed: :message', ['message' => $exception->getMessage()]),
+            }]);
         }
 
         $this->put(self::IONCUBE, $state);
