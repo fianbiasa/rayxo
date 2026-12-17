@@ -1729,7 +1729,7 @@ function IonCubePanel({ ioncube }: { ioncube: IonCube }) {
                             {ioncube.enabled
                                 ? `${t('Used by PHP :versions.', { versions: ioncube.versions.join(', ') })}${ioncube.missing.length > 0 ? ` ${t('Not available for PHP :versions.', { versions: ioncube.missing.join(', ') })}` : ''}`
                                 : t(
-                                      'This downloads about 20 MB and reloads every PHP pool, so it can take about a minute.',
+                                      'This downloads about 29 MB (21 MB on ARM64) and reloads every PHP pool, so it can take about a minute.',
                                   )}
                         </p>
                         <InputError message={errors.enabled} />
