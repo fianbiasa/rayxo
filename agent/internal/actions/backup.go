@@ -15,6 +15,7 @@ import (
 
 	"rayxo/agent/internal/database"
 	"rayxo/agent/internal/files"
+	"rayxo/agent/internal/postgres"
 	"rayxo/agent/internal/rpc"
 	"rayxo/agent/internal/validate"
 	"rayxo/agent/internal/webserver"
@@ -41,21 +42,26 @@ var backupSkip = []string{backupDir, ".trash", "tmp", mailDir, files.BackupFolde
 var backupNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.tar\.gz$`)
 
 // backupCreateParams are the params of backup.create: which parts of the
-// account a backup holds, and what the panel adds about it.
+// account a backup holds, and what the panel adds about it. Databases are
+// MariaDB's, PostgresDatabases PostgreSQL's.
 type backupCreateParams struct {
-	Username  string          `json:"username"`
-	Name      string          `json:"name"`
-	Files     bool            `json:"files"`
-	Email     bool            `json:"email"`
-	Databases []string        `json:"databases"`
-	Manifest  json.RawMessage `json:"manifest"`
-	Settings  json.RawMessage `json:"settings"`
+	Username          string          `json:"username"`
+	Name              string          `json:"name"`
+	Files             bool            `json:"files"`
+	Email             bool            `json:"email"`
+	Databases         []string        `json:"databases"`
+	PostgresDatabases []string        `json:"postgres_databases"`
+	Manifest          json.RawMessage `json:"manifest"`
+	Settings          json.RawMessage `json:"settings"`
 }
 
 func (p backupCreateParams) account() string { return p.Username }
 
 func (p backupCreateParams) validate() error {
-	errs := []error{validate.Username(p.Username), validateBackupName(p.Name), validateBackupDatabases(p.Username, p.Databases)}
+	errs := []error{
+		validate.Username(p.Username), validateBackupName(p.Name),
+		validateBackupDatabases(p.Username, p.Databases), validateBackupPostgres(p.Username, p.PostgresDatabases),
+	}
 
 	for name, value := range map[string]json.RawMessage{"manifest": p.Manifest, "settings": p.Settings} {
 		if len(value) > maxBackupJSON || !json.Valid(value) || !bytes.HasPrefix(bytes.TrimSpace(value), []byte("{")) {
@@ -83,19 +89,49 @@ func (p backupInspectParams) validate() error {
 // DefaultPages are the account's websites: when the files come back, a
 // website they bring their own index.php or index.htm to, but no
 // index.html, loses the default page the agent wrote into its folder.
+// PostgresOwners are the account's roles that own the PostgreSQL
+// databases, with their passwords: each dump is loaded as the role that
+// owns its database, as pg.import does, never as the superuser.
 type backupRestoreParams struct {
-	Username     string              `json:"username"`
-	Name         string              `json:"name"`
-	Files        bool                `json:"files"`
-	Email        bool                `json:"email"`
-	Databases    []string            `json:"databases"`
-	DefaultPages []backupDefaultPage `json:"default_pages"`
+	Username          string              `json:"username"`
+	Name              string              `json:"name"`
+	Files             bool                `json:"files"`
+	Email             bool                `json:"email"`
+	Databases         []string            `json:"databases"`
+	PostgresDatabases []string            `json:"postgres_databases"`
+	PostgresOwners    []pgOwnerParam      `json:"postgres_owners"`
+	DefaultPages      []backupDefaultPage `json:"default_pages"`
 }
 
 func (p backupRestoreParams) account() string { return p.Username }
 
 func (p backupRestoreParams) validate() error {
-	return errors.Join(validate.Username(p.Username), validateBackupName(p.Name), validateBackupDatabases(p.Username, p.Databases), validateDefaultPages(p.DefaultPages))
+	errs := []error{
+		validate.Username(p.Username), validateBackupName(p.Name),
+		validateBackupDatabases(p.Username, p.Databases), validateBackupPostgres(p.Username, p.PostgresDatabases),
+		validateDefaultPages(p.DefaultPages),
+	}
+
+	for _, owner := range p.PostgresOwners {
+		errs = append(errs, postgres.ValidateName(p.Username, owner.Name, postgres.MaxUserName), postgres.ValidatePassword(owner.Password))
+	}
+
+	return errors.Join(errs...)
+}
+
+// postgresOwners maps each role of PostgresOwners to its password.
+func (p backupRestoreParams) postgresOwners() map[string]string {
+	owners := make(map[string]string, len(p.PostgresOwners))
+	for _, owner := range p.PostgresOwners {
+		owners[owner.Name] = owner.Password
+	}
+
+	return owners
+}
+
+// restoresDatabases is whether the restore loads any database dump.
+func (p backupRestoreParams) restoresDatabases() bool {
+	return len(p.Databases) > 0 || len(p.PostgresDatabases) > 0
 }
 
 // backupDefaultPage is a website of the account: its domain, and the
@@ -162,18 +198,41 @@ func validateBackupDatabases(username string, names []string) error {
 	return errors.Join(errs...)
 }
 
+func validateBackupPostgres(username string, names []string) error {
+	errs := make([]error, 0, len(names))
+
+	for _, name := range names {
+		errs = append(errs, postgres.ValidateName(username, name, postgres.MaxDatabaseName))
+	}
+
+	if len(slices.Compact(slices.Sorted(slices.Values(names)))) != len(names) {
+		errs = append(errs, errors.New("a PostgreSQL database is named twice"))
+	}
+
+	return errors.Join(errs...)
+}
+
+// mariadbDump and postgresDump are where a backup keeps the dump of a
+// database, relative to the home or the archive. A MariaDB database and a
+// PostgreSQL one may have the same name, so each has its own folder.
+func mariadbDump(name string) string { return files.BackupFolder + "/databases/" + name + ".sql" }
+
+func postgresDump(name string) string { return files.BackupFolder + "/postgres/" + name + ".sql" }
+
 // backupActions implements the backup.* methods: an account's backups in
 // its own ~/backups. The agent never touches the home itself: the files
-// helper packs and unpacks as the account, and dumps go back into
-// MariaDB as the account's owner user (see database.Import).
+// helper packs and unpacks as the account, dumps go back into MariaDB as
+// the account's owner user (see database.Import) and into PostgreSQL as
+// the role that owns the database (see postgres.Import).
 type backupActions struct {
 	accounts  accountActions
 	helper    fileHelper
 	databases databaseServer
+	postgres  postgresServer
 }
 
-func backupMethods(system accountSystem, helper fileHelper, databases databaseServer) map[string]rpc.Method {
-	actions := backupActions{accounts: accountActions{system: system}, helper: helper, databases: databases}
+func backupMethods(system accountSystem, helper fileHelper, databases databaseServer, postgresdbs postgresServer) map[string]rpc.Method {
+	actions := backupActions{accounts: accountActions{system: system}, helper: helper, databases: databases, postgres: postgresdbs}
 
 	return map[string]rpc.Method{
 		"backup.create":  {Handler: actions.create, LockKey: webLockKey[backupCreateParams], Timeout: backupTimeout},
@@ -185,7 +244,8 @@ func backupMethods(system accountSystem, helper fileHelper, databases databaseSe
 
 // create implements backup.create: ~/backups/<name> becomes a tar.gz with
 // the manifest and settings the panel sent and the dumps of the databases
-// in .rayxo-backup/, then the files of the home and its mail as asked.
+// in .rayxo-backup/ (MariaDB's in databases/, PostgreSQL's in postgres/),
+// then the files of the home and its mail as asked.
 func (b backupActions) create(ctx context.Context, raw json.RawMessage) (any, error) {
 	params, err := decodeWebParams[backupCreateParams](raw)
 	if err != nil {
@@ -201,7 +261,12 @@ func (b backupActions) create(ctx context.Context, raw json.RawMessage) (any, er
 
 	b.remove(ctx, account, files.BackupFolder)
 
-	for _, folder := range []string{backupDir, files.BackupFolder, files.BackupFolder + "/databases"} {
+	folders := []string{backupDir, files.BackupFolder, files.BackupFolder + "/databases"}
+	if len(params.PostgresDatabases) > 0 {
+		folders = append(folders, files.BackupFolder+"/postgres")
+	}
+
+	for _, folder := range folders {
 		if err := b.mkdir(ctx, account, folder); err != nil {
 			return nil, fileError(err)
 		}
@@ -216,7 +281,17 @@ func (b backupActions) create(ctx context.Context, raw json.RawMessage) (any, er
 	}
 
 	for _, name := range params.Databases {
-		if err := b.dump(ctx, account, params.Username, name); err != nil {
+		if err := b.dump(ctx, account, mariadbDump(name), func(out io.Writer) error {
+			return databaseError(b.databases.Export(ctx, params.Username, name, out), "dump database "+name)
+		}); err != nil {
+			return nil, err
+		}
+	}
+
+	for _, name := range params.PostgresDatabases {
+		if err := b.dump(ctx, account, postgresDump(name), func(out io.Writer) error {
+			return postgresError(b.postgres.Export(ctx, params.Username, name, out), "dump database "+name)
+		}); err != nil {
 			return nil, err
 		}
 	}
@@ -298,8 +373,9 @@ func (b backupActions) delete(ctx context.Context, raw json.RawMessage) (any, er
 
 // backupRestored is what a restore put back.
 type backupRestored struct {
-	Files     *files.ExtractResult `json:"files,omitempty"`
-	Databases []string             `json:"databases"`
+	Files             *files.ExtractResult `json:"files,omitempty"`
+	Databases         []string             `json:"databases"`
+	PostgresDatabases []string             `json:"postgres_databases,omitempty"`
 }
 
 // restore implements backup.restore: the files and the mail of the backup
@@ -345,7 +421,7 @@ func (b backupActions) restore(ctx context.Context, raw json.RawMessage) (any, e
 		restored.Files = &result
 	}
 
-	if len(params.Databases) == 0 {
+	if !params.restoresDatabases() {
 		return restored, nil
 	}
 
@@ -358,26 +434,54 @@ func (b backupActions) restore(ctx context.Context, raw json.RawMessage) (any, e
 		return nil, fileError(err)
 	}
 
-	as := database.Identity{UID: user.UID, GID: user.GID, Home: user.Home}
+	if err := b.loadDumps(ctx, user.UID, user.GID, user.Home, params, &restored); err != nil {
+		return nil, err
+	}
+
+	return restored, nil
+}
+
+// loadDumps runs the dumps a restore unpacked into ~/.rayxo-restore in
+// their databases: MariaDB's as the account's owner user, PostgreSQL's as
+// the role that owns each database. It stops at the first that fails.
+func (b backupActions) loadDumps(ctx context.Context, uid, gid int, home string, params backupRestoreParams, restored *backupRestored) error {
+	unpacked := home + "/" + restoreDir + "/"
+	as := database.Identity{UID: uid, GID: gid, Home: home}
 
 	for _, name := range params.Databases {
-		dump := user.Home + "/" + restoreDir + "/" + files.BackupFolder + "/databases/" + name + ".sql"
-
-		err := b.databases.Import(ctx, as, params.Username, name, dump)
+		err := b.databases.Import(ctx, as, params.Username, name, unpacked+mariadbDump(name))
 
 		var failed *database.ImportError
 
 		switch {
 		case errors.As(err, &failed):
-			return nil, rpc.Errorf(rpc.CodeActionFailed, "database %s: %s", name, failed.Message)
+			return rpc.Errorf(rpc.CodeActionFailed, "database %s: %s", name, failed.Message)
 		case err != nil:
-			return nil, databaseError(err, "restore database "+name)
+			return databaseError(err, "restore database "+name)
 		}
 
 		restored.Databases = append(restored.Databases, name)
 	}
 
-	return restored, nil
+	owners := params.postgresOwners()
+	pgAs := postgres.Identity{UID: uid, GID: gid, Home: home}
+
+	for _, name := range params.PostgresDatabases {
+		err := b.postgres.Import(ctx, pgAs, params.Username, name, unpacked+postgresDump(name), owners)
+
+		var failed *postgres.ImportError
+
+		switch {
+		case errors.As(err, &failed):
+			return rpc.Errorf(rpc.CodeActionFailed, "PostgreSQL database %s: %s", name, failed.Message)
+		case err != nil:
+			return postgresError(err, "restore database "+name)
+		}
+
+		restored.PostgresDatabases = append(restored.PostgresDatabases, name)
+	}
+
+	return nil
 }
 
 // account returns the home a call acts in.
@@ -390,8 +494,10 @@ func (b backupActions) account(ctx context.Context, name string) (files.Account,
 	return files.Account{UID: user.UID, GID: user.GID, Home: user.Home}, nil
 }
 
-// dump writes the dump of database name into the working folder.
-func (b backupActions) dump(ctx context.Context, account files.Account, username, name string) error {
+// dump writes what export writes, the dump of a database, to path in the
+// working folder, as the account. export returns errors panel users can
+// read.
+func (b backupActions) dump(ctx context.Context, account files.Account, path string, export func(io.Writer) error) error {
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		return systemError(err)
@@ -400,15 +506,19 @@ func (b backupActions) dump(ctx context.Context, account files.Account, username
 	exported := make(chan error, 1)
 
 	go func() {
-		err := b.databases.Export(ctx, username, name, writer)
-		exported <- errors.Join(err, writer.Close())
+		err := export(writer)
+		if closeErr := writer.Close(); err == nil && closeErr != nil {
+			err = systemError(closeErr)
+		}
+
+		exported <- err
 	}()
 
-	written := b.helper.Run(ctx, account, files.OpUpload, files.UploadParams{Path: files.BackupFolder + "/databases/" + name + ".sql", Overwrite: true}, reader, nil)
+	written := b.helper.Run(ctx, account, files.OpUpload, files.UploadParams{Path: path, Overwrite: true}, reader, nil)
 	_ = reader.Close()
 
 	if err := <-exported; err != nil {
-		return databaseError(err, "dump database "+name)
+		return err
 	}
 
 	if written != nil {

@@ -286,12 +286,14 @@ class ServerBackupService
             ->whereIn('id', ServerBackup::query()->selectRaw('max(id)')->where('status', ServerBackupStatus::Completed)->whereNotNull('user_id')->groupBy('user_id'))
             ->pluck('size_bytes', 'user_id');
 
-        $accounts->loadMissing('diskUsage')->loadSum('databases', 'size_bytes');
+        $accounts->loadMissing('diskUsage')->loadSum('databases', 'size_bytes')->loadSum('postgresDatabases', 'size_bytes');
 
         $bytes = 0;
 
         foreach ($accounts as $account) {
-            $bytes += $newest[$account->id] ?? ((int) ($account->diskUsage->disk_kb ?? 0) * 1024 + (int) $account->getAttribute('databases_sum_size_bytes'));
+            $bytes += $newest[$account->id] ?? ((int) ($account->diskUsage->disk_kb ?? 0) * 1024
+                + (int) $account->getAttribute('databases_sum_size_bytes')
+                + (int) $account->getAttribute('postgres_databases_sum_size_bytes'));
         }
 
         return $bytes;
@@ -345,6 +347,7 @@ class ServerBackupService
             'files' => $schedule['files'],
             'email' => $schedule['email'],
             'databases' => [],
+            'postgres_databases' => [],
         ]))->all());
 
         foreach ($backups as $backup) {
@@ -383,6 +386,7 @@ class ServerBackupService
             'files' => true,
             'email' => true,
             'databases' => [],
+            'postgres_databases' => [],
         ]);
 
         CreateServerBackup::dispatch($backup, true);
@@ -413,8 +417,9 @@ class ServerBackupService
         }
 
         $databases = $withDatabases ? $this->backups->activeDatabases($account) : [];
+        $postgresDatabases = $withDatabases ? $this->backups->activePostgresDatabases($account) : [];
 
-        $backup->forceFill(['status' => ServerBackupStatus::Running, 'databases' => $databases, 'started_at' => now()])->save();
+        $backup->forceFill(['status' => ServerBackupStatus::Running, 'databases' => $databases, 'postgres_databases' => $postgresDatabases, 'started_at' => now()])->save();
 
         try {
             $result = $this->agent->call('backup.server_create', [
@@ -423,7 +428,8 @@ class ServerBackupService
                 'files' => $backup->files,
                 'email' => $backup->email,
                 'databases' => $databases,
-                'manifest' => $this->backups->manifest($account, $backup->files, $backup->email, $databases),
+                ...BackupService::postgresParam($postgresDatabases),
+                'manifest' => $this->backups->manifest($account, $backup->files, $backup->email, $databases, $postgresDatabases),
                 'settings' => $this->backups->settings($account),
             ], self::BACKUP_SECONDS);
         } catch (AgentException $exception) {
@@ -564,7 +570,7 @@ class ServerBackupService
     /**
      * What a backup holds, for choosing what to restore into its account.
      *
-     * @return array{name: string, created_at: string|null, files: bool, email: bool, databases: list<string>, mailboxes: list<string>, settings: array<string, mixed>}
+     * @return array{name: string, created_at: string|null, files: bool, email: bool, databases: list<string>, postgres_databases: list<string>, mailboxes: list<string>, settings: array<string, mixed>}
      *
      * @throws ValidationException
      */
@@ -577,7 +583,7 @@ class ServerBackupService
      * What a finished backup of the account username holds, as its manifest
      * and settings say.
      *
-     * @return array{name: string, created_at: string|null, files: bool, email: bool, databases: list<string>, mailboxes: list<string>, settings: array<string, mixed>}
+     * @return array{name: string, created_at: string|null, files: bool, email: bool, databases: list<string>, postgres_databases: list<string>, mailboxes: list<string>, settings: array<string, mixed>}
      *
      * @throws ValidationException
      */
@@ -607,11 +613,12 @@ class ServerBackupService
      * website the files bring their own index to loses its default page
      * (see BackupService::defaultPages()).
      *
-     * @param  list<string>  $databases
+     * @param  list<string>  $databases  Of the MariaDB databases the backup holds.
+     * @param  list<string>  $postgresDatabases  Of the PostgreSQL databases the backup holds.
      *
      * @throws ValidationException
      */
-    public function restore(ServerBackup $backup, bool $files, bool $email, array $databases, User $actor): void
+    public function restore(ServerBackup $backup, bool $files, bool $email, array $databases, array $postgresDatabases, User $actor): void
     {
         $account = $this->restorableAccount($backup);
 
@@ -619,8 +626,10 @@ class ServerBackupService
 
         $described = $this->inspect($backup);
 
-        DB::transaction(function () use ($account, $backup, $described, $files, $email, $databases, $actor): void {
-            [$files, $email] = $this->backups->prepareRestore($account, $described, $files, $email, $databases, $actor);
+        DB::transaction(function () use ($account, $backup, $described, $files, $email, $databases, $postgresDatabases, $actor): void {
+            [$files, $email, $postgres, $ownerless] = $this->backups->prepareRestore($account, $described, $files, $email, $databases, $postgresDatabases, $actor);
+
+            BackupService::refuseOwnerless($ownerless);
 
             $this->tasks->dispatch('backup.server_restore', [
                 'username' => $account->username,
@@ -628,10 +637,11 @@ class ServerBackupService
                 'files' => $files,
                 'email' => $email,
                 'databases' => $databases,
+                ...$postgres,
                 ...$this->backups->defaultPages($account, $files),
             ], $account, $actor);
 
-            $this->audit->record('backup.server_restored', $account, ['name' => $backup->name, 'files' => $files, 'email' => $email, 'databases' => $databases], $actor);
+            $this->audit->record('backup.server_restored', $account, ['name' => $backup->name, 'files' => $files, 'email' => $email, 'databases' => $databases, ...BackupService::postgresParam($postgresDatabases)], $actor);
         });
     }
 
@@ -712,6 +722,7 @@ class ServerBackupService
             'files' => ($manifest['files'] ?? false) === true,
             'email' => ($manifest['email'] ?? false) === true,
             'databases' => $databases,
+            'postgres_databases' => BackupService::postgresDatabasesOf($manifest, $username),
             'size_bytes' => $size,
             'finished_at' => now(),
         ])->save();
@@ -747,7 +758,7 @@ class ServerBackupService
             }
 
             try {
-                $this->restore($backup, $backup->files, $backup->email, $backup->databases, $actor);
+                $this->restore($backup, $backup->files, $backup->email, $backup->databases, $backup->postgres_databases ?? [], $actor);
                 $queued++;
             } catch (ValidationException $exception) {
                 $skipped[] = $account->username.': '.collect($exception->errors())->flatten()->first();

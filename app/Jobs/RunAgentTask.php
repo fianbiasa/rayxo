@@ -65,7 +65,7 @@ class RunAgentTask implements ShouldQueue
      *
      * @var list<string>
      */
-    public const WAITS_FOR_EARLIER_TASKS = ['backup.server_restore', 'wordpress.install', 'wordpress.clone', 'app.install', 'pyapp.venv'];
+    public const WAITS_FOR_EARLIER_TASKS = ['backup.restore', 'backup.server_restore', 'wordpress.install', 'wordpress.clone', 'app.install', 'pyapp.venv'];
 
     /**
      * Tasks that run on the backups queue, with the automatic backups,

@@ -32,6 +32,7 @@ use Illuminate\Support\Carbon;
  * @property bool $files
  * @property bool $email
  * @property list<string> $databases
+ * @property list<string>|null $postgres_databases Null for backups made before PostgreSQL databases were backed up.
  * @property int|null $size_bytes
  * @property int $skipped Files left out because they could not be read.
  * @property string|null $error
@@ -40,7 +41,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['backup_run_id', 'user_id', 'owner_id', 'username', 'name', 'status', 'files', 'email', 'databases'])]
+#[Fillable(['backup_run_id', 'user_id', 'owner_id', 'username', 'name', 'status', 'files', 'email', 'databases', 'postgres_databases'])]
 class ServerBackup extends Model
 {
     /** @use HasFactory<ServerBackupFactory> */
@@ -71,6 +72,7 @@ class ServerBackup extends Model
             'email' => 'boolean',
             'imported' => 'boolean',
             'databases' => 'array',
+            'postgres_databases' => 'array',
             'size_bytes' => 'integer',
             'skipped' => 'integer',
             'started_at' => 'datetime',

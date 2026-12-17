@@ -20,8 +20,12 @@
 // answers on its domain with its own variable, restarts, stops while the
 // account is suspended, and gives its domain back to PHP when turned off,
 // that pip works in the account's SSH jail, and that deleting the account
-// leaves no socket folder in /run. Build it with "make isolation"
-// and run it as root on the server:
+// leaves no socket folder in /run. An eighth backs up a PostgreSQL database
+// in an account's own backup and in the server's and proves that a restore
+// brings its data back as the account's role, into the database as it is or
+// made again empty, and that a dump the account changed cannot run a program
+// or make the role a superuser. Build it with "make isolation" and run it as
+// root on the server:
 //
 //	./isolation.test -test.v
 package isolation

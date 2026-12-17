@@ -15,6 +15,7 @@ import (
 
 	"rayxo/agent/internal/database"
 	"rayxo/agent/internal/files"
+	"rayxo/agent/internal/postgres"
 	"rayxo/agent/internal/rpc"
 	"rayxo/agent/internal/webserver"
 )
@@ -63,12 +64,34 @@ func (d *dumpReader) Import(ctx context.Context, as database.Identity, user, nam
 	return d.fakeDatabaseServer.Import(ctx, as, user, name, file)
 }
 
+// pgDumpReader is a PostgreSQL server whose imports read the dump from
+// the home, and keep the owners they were given.
+type pgDumpReader struct {
+	*fakePostgresServer
+	homes    map[string]string
+	imported map[string]string
+	owners   map[string]map[string]string
+}
+
+func (d *pgDumpReader) Import(ctx context.Context, as postgres.Identity, user, name, file string, owners map[string]string) error {
+	content, err := os.ReadFile(d.homes[as.Home] + strings.TrimPrefix(file, as.Home))
+	if err != nil {
+		return err
+	}
+
+	d.imported[name] = string(content)
+	d.owners[name] = owners
+
+	return d.fakePostgresServer.Import(ctx, as, user, name, file, owners)
+}
+
 type serverBackupEnv struct {
 	methods   map[string]rpc.Method
 	home      string
 	dir       string
 	helper    *homeHelper
 	databases *dumpReader
+	postgres  *pgDumpReader
 	transfers files.Transfers
 	free      uint64
 }
@@ -80,11 +103,12 @@ func newServerBackupEnv(t *testing.T) *serverBackupEnv {
 	homes := map[string]string{"/home/budi": env.home}
 	env.helper = &homeHelper{homes: homes}
 	env.databases = &dumpReader{fakeDatabaseServer: &fakeDatabaseServer{}, homes: homes, imported: map[string]string{}}
+	env.postgres = &pgDumpReader{fakePostgresServer: &fakePostgresServer{}, homes: homes, imported: map[string]string{}, owners: map[string]map[string]string{}}
 
 	env.transfers = files.Transfers{Dir: t.TempDir(), PanelUID: os.Getuid()}
 
 	actions := serverBackupActions{
-		backups:   backupActions{accounts: accountActions{system: newQuotaSystem()}, helper: env.helper, databases: env.databases},
+		backups:   backupActions{accounts: accountActions{system: newQuotaSystem()}, helper: env.helper, databases: env.databases, postgres: env.postgres},
 		config:    BackupsConfig{Dir: env.dir, PanelGID: -1},
 		transfers: env.transfers,
 		space: func(string) (diskSpace, error) {
@@ -189,7 +213,7 @@ func TestServerBackupMethodsAreRegisteredAndOnlyRestoresLockTheAccount(t *testin
 		}
 	}
 
-	methods := serverBackupMethods(newQuotaSystem(), &homeHelper{}, &fakeDatabaseServer{}, files.Transfers{}, BackupsConfig{})
+	methods := serverBackupMethods(newQuotaSystem(), &homeHelper{}, &fakeDatabaseServer{}, &fakePostgresServer{}, files.Transfers{}, BackupsConfig{})
 	if methods["backup.server_create"].LockKey != nil || methods["backup.server_create"].Timeout != backupTimeout {
 		t.Error("a backup must not hold the account's lock for hours")
 	}
@@ -309,6 +333,71 @@ func TestAServerBackupIsRestoredIntoTheHomeAsTheAccount(t *testing.T) {
 
 	if !slices.Contains(env.helper.ops, files.OpBackupUnpack) {
 		t.Errorf("ops = %v", env.helper.ops)
+	}
+}
+
+func TestAServerBackupHoldsThePostgresDumpsAndARestoreLoadsThemAsTheirOwners(t *testing.T) {
+	env := newServerBackupEnv(t)
+
+	created, err := env.create(t, map[string]any{"databases": []string{"budi_shop"}, "postgres_databases": []string{"budi_shop", "budi_app"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	entries := archiveEntries(t, filepath.Join(env.dir, created.Name))
+
+	for name, want := range map[string]string{
+		files.BackupFolder + "/databases/budi_shop.sql": "-- dump of budi_shop\n",
+		files.BackupFolder + "/postgres/budi_shop.sql":  "-- dump of budi_shop\n",
+		files.BackupFolder + "/postgres/budi_app.sql":   "-- dump of budi_app\n",
+	} {
+		if got, ok := entries[name]; !ok || got != want {
+			t.Errorf("%s = %q (%v)", name, got, ok)
+		}
+	}
+
+	if leftovers, _ := filepath.Glob(filepath.Join(env.dir, ".*")); len(leftovers) > 0 {
+		t.Errorf("working files stayed: %v", leftovers)
+	}
+
+	// Only one PostgreSQL database comes back: its dump alone is unpacked,
+	// and it is loaded as the role that owns it.
+	raw, err := callBackup(env.methods, "backup.server_restore", map[string]any{
+		"username": "budi", "name": created.Name, "postgres_databases": []string{"budi_app"},
+		"postgres_owners": []map[string]string{{"name": "budi_app", "password": testPassword}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if env.postgres.imported["budi_app"] != "-- dump of budi_app\n" || env.postgres.owners["budi_app"]["budi_app"] != testPassword || len(env.databases.imported) != 0 {
+		t.Errorf("PostgreSQL imported = %v (owners %v), MariaDB imported = %v", env.postgres.imported, env.postgres.owners, env.databases.imported)
+	}
+
+	if !strings.Contains(string(raw), `"postgres_databases":["budi_app"]`) {
+		t.Errorf("restored = %s", raw)
+	}
+
+	if _, err := os.Stat(filepath.Join(env.home, ".rayxo-restore")); !errors.Is(err, os.ErrNotExist) {
+		t.Error("the restore folder stayed")
+	}
+}
+
+func TestAServerRestoreOfAPostgresDatabaseTheBackupLacksFails(t *testing.T) {
+	env := newServerBackupEnv(t)
+
+	created, err := env.create(t, map[string]any{"postgres_databases": []string{"budi_app"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The MariaDB dump of the same name is not the PostgreSQL one.
+	_, err = callBackup(env.methods, "backup.server_restore", map[string]any{
+		"username": "budi", "name": created.Name, "postgres_databases": []string{"budi_shop"},
+		"postgres_owners": []map[string]string{{"name": "budi_shop", "password": testPassword}},
+	})
+	if err == nil || len(env.postgres.imported) != 0 {
+		t.Errorf("err = %v, imported = %v", err, env.postgres.imported)
 	}
 }
 

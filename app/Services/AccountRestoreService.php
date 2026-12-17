@@ -174,10 +174,12 @@ class AccountRestoreService
             $described = $this->serverBackups->read($backup, $account->username);
 
             DB::transaction(function () use ($account, $restore, $backup, $described, $actor): void {
-                [$files, $email] = $this->backups->prepareRestore($account, $described, $described['files'], $described['email'], $described['databases'], $actor);
+                [$files, $email, $postgres, $ownerless] = $this->backups->prepareRestore($account, $described, $described['files'], $described['email'], $described['databases'], $described['postgres_databases'], $actor);
 
                 $skipped = [
                     ...($restore->skipped ?? []),
+                    // Its dump is loaded as the role that owns it, and it had none.
+                    ...array_map(fn (string $name): string => $name.': '.__('The PostgreSQL database came back empty: it had no role to restore its data with.'), $ownerless),
                     ...$this->bringBackForwarders($account, $described['settings'], $actor),
                     ...$this->bringBackCronJobs($account, $described['settings'], $actor),
                     // An app needs its files: it comes back with them, and is
@@ -192,6 +194,7 @@ class AccountRestoreService
                     'files' => $files,
                     'email' => $email,
                     'databases' => $described['databases'],
+                    ...$postgres,
                 ], $account, $actor);
 
                 $restore->forceFill(['status' => AccountRestore::STATUS_RESTORING, 'skipped' => $skipped])->save();

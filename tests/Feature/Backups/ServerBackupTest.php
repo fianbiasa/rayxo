@@ -16,6 +16,7 @@ use App\Models\BackupRun;
 use App\Models\Database;
 use App\Models\Domain;
 use App\Models\NotificationChannel;
+use App\Models\PostgresDatabase;
 use App\Models\ServerBackup;
 use App\Models\Setting;
 use App\Models\Task;
@@ -284,6 +285,7 @@ class ServerBackupTest extends TestCase
     public function test_the_page_shows_the_schedule_the_disk_the_estimate_and_the_backups()
     {
         $this->budi->diskUsage()->create(['disk_kb' => 1024 * 1024, 'inodes' => 10, 'measured_at' => now()]);
+        PostgresDatabase::factory()->for($this->budi, 'account')->create(['size_bytes' => 2048]);
         $sari = User::factory()->create(['username' => 'sari']);
         ServerBackup::factory()->for($sari, 'account')->create(['size_bytes' => 300]);
         ServerBackup::factory()->create(['user_id' => null, 'username' => 'gone', 'size_bytes' => 500]);
@@ -296,7 +298,7 @@ class ServerBackupTest extends TestCase
                 ->where('timezone', 'UTC')
                 ->where('next_run', null)
                 ->where('space.reserve', 5 * 1024 ** 3)
-                ->where('estimate', ['accounts' => 2, 'per_run' => 1024 ** 3 + 300, 'stored' => 800])
+                ->where('estimate', ['accounts' => 2, 'per_run' => 1024 ** 3 + 2048 + 300, 'stored' => 800])
                 ->where('running', false)
                 ->has('backups.data', 2)
                 ->where('backups.data.0.username', 'gone')
