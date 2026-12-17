@@ -216,7 +216,8 @@ class AccountBackupRestoreTest extends TestCase
         $backup = ServerBackup::factory()->create(['user_id' => null, 'owner_id' => $this->admin->id, 'username' => 'lama', 'size_bytes' => 5000]);
         $settings = $this->settings(Hash::make('Old-Password-123'));
         $settings['postgres_databases'] = ['lama_app', 'lama_logs'];
-        $settings['postgres_users'] = [['name' => 'lama_approle', 'password' => 'Old1Password2From3Backup', 'databases' => ['lama_app']]];
+        $password = PostgresUser::newPassword();
+        $settings['postgres_users'] = [['name' => 'lama_approle', 'password' => $password, 'databases' => ['lama_app']]];
         $this->answers['backup.server_inspect'] = $this->meta($settings, postgresDatabases: ['lama_app', 'lama_logs']);
 
         $this->actingAs($this->admin)
@@ -230,11 +231,11 @@ class AccountBackupRestoreTest extends TestCase
 
         $this->assertSame(['lama_app', 'lama_logs'], PostgresDatabase::query()->where('user_id', $account->id)->orderBy('name')->pluck('name')->all());
         $role = PostgresUser::query()->where('user_id', $account->id)->sole();
-        $this->assertSame(['lama_approle', 'Old1Password2From3Backup', ['lama_app']], [$role->name, $role->password, $role->databases()->pluck('name')->all()]);
+        $this->assertSame(['lama_approle', $password, ['lama_app']], [$role->name, $role->password, $role->databases()->pluck('name')->all()]);
 
         // lama_logs had no role to load its dump as: it is made, empty.
         $restoreTask = Task::query()->where('action', 'backup.server_restore')->sole();
-        $this->assertSame([['lama_app'], [['name' => 'lama_approle', 'password' => 'Old1Password2From3Backup']]], [$restoreTask->payload['postgres_databases'], $restoreTask->payload['postgres_owners']]);
+        $this->assertSame([['lama_app'], [['name' => 'lama_approle', 'password' => $password]]], [$restoreTask->payload['postgres_databases'], $restoreTask->payload['postgres_owners']]);
         $this->assertContains('lama_logs: The PostgreSQL database came back empty: it had no role to restore its data with.', AccountRestore::query()->sole()->skipped);
     }
 

@@ -32,9 +32,15 @@ class PostgresBackupTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const PASSWORD = 'Old1Password2From3Backup';
-
     private User $account;
+
+    /**
+     * The password a role has in the backup, and a newer one it was given
+     * since: made fresh for each test, as only where each ends up matters.
+     */
+    private string $backupPassword;
+
+    private string $newerPassword;
 
     /**
      * @var list<array{0: string, 1: array<string, mixed>}>
@@ -54,6 +60,9 @@ class PostgresBackupTest extends TestCase
 
         Queue::fake();
         $this->travelTo('2026-12-17 10:20:30');
+
+        $this->backupPassword = PostgresUser::newPassword();
+        $this->newerPassword = PostgresUser::newPassword();
 
         $this->account = User::factory()->create(['username' => 'budi', 'package_id' => Package::factory()->create(['databases' => 5])->id]);
         Domain::factory()->for($this->account, 'account')->create(['name' => 'tokobudi.com']);
@@ -77,7 +86,7 @@ class PostgresBackupTest extends TestCase
     {
         $app = PostgresDatabase::factory()->for($this->account, 'account')->create(['name' => 'budi_app']);
         PostgresDatabase::factory()->for($this->account, 'account')->pending()->create(['name' => 'budi_new']);
-        $role = PostgresUser::factory()->for($this->account, 'account')->create(['name' => 'budi_approle', 'password' => self::PASSWORD]);
+        $role = PostgresUser::factory()->for($this->account, 'account')->create(['name' => 'budi_approle', 'password' => $this->backupPassword]);
         $role->databases()->attach($app);
         PostgresUser::factory()->for($this->account, 'account')->create(['name' => 'budi_going', 'status' => DatabaseStatus::Deleting]);
 
@@ -89,7 +98,7 @@ class PostgresBackupTest extends TestCase
         $this->assertSame(['budi_app'], $payload['postgres_databases']);
         $this->assertSame(['budi_app'], $payload['manifest']['postgres_databases']);
         $this->assertSame(['budi_app'], $payload['settings']['postgres_databases']);
-        $this->assertSame([['name' => 'budi_approle', 'password' => self::PASSWORD, 'databases' => ['budi_app']]], $payload['settings']['postgres_users']);
+        $this->assertSame([['name' => 'budi_approle', 'password' => $this->backupPassword, 'databases' => ['budi_app']]], $payload['settings']['postgres_users']);
     }
 
     public function test_a_backup_of_an_account_without_postgres_databases_sends_the_agent_no_postgres_param()
@@ -109,7 +118,7 @@ class PostgresBackupTest extends TestCase
 
     public function test_restoring_makes_a_postgres_database_and_its_role_again_and_loads_it_as_that_role()
     {
-        $this->backupHolds(['budi_app'], [['name' => 'budi_approle', 'password' => self::PASSWORD, 'databases' => ['budi_app', 'budi_other']]]);
+        $this->backupHolds(['budi_app'], [['name' => 'budi_approle', 'password' => $this->backupPassword, 'databases' => ['budi_app', 'budi_other']]]);
 
         $this->actingAs($this->account)
             ->post(route('backups.restore', 'b.tar.gz'), ['postgres_databases' => ['budi_app']])
@@ -117,41 +126,41 @@ class PostgresBackupTest extends TestCase
             ->assertRedirect(route('backups.index'));
 
         $this->assertSame(['pg.create_database', 'pg.apply_user', 'backup.restore'], Task::query()->orderBy('id')->pluck('action')->all());
-        $this->assertSame(['username' => 'budi', 'user' => 'budi_approle', 'password' => self::PASSWORD, 'databases' => ['budi_app']], Task::query()->where('action', 'pg.apply_user')->sole()->payload);
+        $this->assertSame(['username' => 'budi', 'user' => 'budi_approle', 'password' => $this->backupPassword, 'databases' => ['budi_app']], Task::query()->where('action', 'pg.apply_user')->sole()->payload);
 
         $role = PostgresUser::query()->where('name', 'budi_approle')->sole();
-        $this->assertSame([self::PASSWORD, ['budi_app']], [$role->password, $role->databases()->pluck('name')->all()]);
+        $this->assertSame([$this->backupPassword, ['budi_app']], [$role->password, $role->databases()->pluck('name')->all()]);
 
         $this->assertSame([
             'username' => 'budi', 'name' => 'b.tar.gz', 'files' => false, 'email' => false, 'databases' => [],
             'postgres_databases' => ['budi_app'],
-            'postgres_owners' => [['name' => 'budi_approle', 'password' => self::PASSWORD]],
+            'postgres_owners' => [['name' => 'budi_approle', 'password' => $this->backupPassword]],
         ], Task::query()->where('action', 'backup.restore')->sole()->payload);
     }
 
     public function test_a_postgres_database_that_lost_its_role_gets_back_the_role_the_account_still_has()
     {
         // The database was deleted; its role stayed, with a password changed since.
-        PostgresUser::factory()->for($this->account, 'account')->create(['name' => 'budi_approle', 'password' => 'Newer1Password2Than3Backup']);
-        $this->backupHolds(['budi_app'], [['name' => 'budi_approle', 'password' => self::PASSWORD, 'databases' => ['budi_app']]]);
+        PostgresUser::factory()->for($this->account, 'account')->create(['name' => 'budi_approle', 'password' => $this->newerPassword]);
+        $this->backupHolds(['budi_app'], [['name' => 'budi_approle', 'password' => $this->backupPassword, 'databases' => ['budi_app']]]);
 
         $this->actingAs($this->account)
             ->post(route('backups.restore', 'b.tar.gz'), ['postgres_databases' => ['budi_app']])
             ->assertSessionHasNoErrors();
 
         $role = PostgresUser::query()->where('name', 'budi_approle')->sole();
-        $this->assertSame(['Newer1Password2Than3Backup', ['budi_app']], [$role->password, $role->databases()->pluck('name')->all()]);
-        $this->assertSame([['name' => 'budi_approle', 'password' => 'Newer1Password2Than3Backup']], Task::query()->where('action', 'backup.restore')->sole()->payload['postgres_owners']);
+        $this->assertSame([$this->newerPassword, ['budi_app']], [$role->password, $role->databases()->pluck('name')->all()]);
+        $this->assertSame([['name' => 'budi_approle', 'password' => $this->newerPassword]], Task::query()->where('action', 'backup.restore')->sole()->payload['postgres_owners']);
     }
 
     public function test_restoring_into_a_postgres_database_that_has_its_role_loads_it_as_that_role()
     {
         $app = PostgresDatabase::factory()->for($this->account, 'account')->create(['name' => 'budi_app']);
-        $role = PostgresUser::factory()->for($this->account, 'account')->create(['name' => 'budi_approle', 'password' => 'Newer1Password2Than3Backup']);
+        $role = PostgresUser::factory()->for($this->account, 'account')->create(['name' => 'budi_approle', 'password' => $this->newerPassword]);
         $role->databases()->attach($app);
         $this->backupHolds(['budi_app'], [
-            ['name' => 'budi_approle', 'password' => self::PASSWORD, 'databases' => ['budi_app']],
-            ['name' => 'budi_gone', 'password' => self::PASSWORD, 'databases' => ['budi_app']],
+            ['name' => 'budi_approle', 'password' => $this->backupPassword, 'databases' => ['budi_app']],
+            ['name' => 'budi_gone', 'password' => $this->backupPassword, 'databases' => ['budi_app']],
         ]);
 
         $this->actingAs($this->account)
@@ -162,8 +171,8 @@ class PostgresBackupTest extends TestCase
         // its app logs in as, so a role the account deleted since stays gone.
         $this->assertSame(['backup.restore'], Task::query()->pluck('action')->all());
         $this->assertFalse(PostgresUser::query()->where('name', 'budi_gone')->exists());
-        $this->assertSame('Newer1Password2Than3Backup', $role->fresh()->password);
-        $this->assertSame([['name' => 'budi_approle', 'password' => 'Newer1Password2Than3Backup']], Task::query()->where('action', 'backup.restore')->sole()->payload['postgres_owners']);
+        $this->assertSame($this->newerPassword, $role->fresh()->password);
+        $this->assertSame([['name' => 'budi_approle', 'password' => $this->newerPassword]], Task::query()->where('action', 'backup.restore')->sole()->payload['postgres_owners']);
     }
 
     public function test_a_role_brought_back_is_given_only_the_restored_databases_that_have_no_role()
@@ -171,7 +180,7 @@ class PostgresBackupTest extends TestCase
         // budi_shop has its own role now; budi_app was deleted with its roles.
         $shop = PostgresDatabase::factory()->for($this->account, 'account')->create(['name' => 'budi_shop']);
         PostgresUser::factory()->for($this->account, 'account')->create(['name' => 'budi_shoprole'])->databases()->attach($shop);
-        $this->backupHolds(['budi_app', 'budi_shop'], [['name' => 'budi_approle', 'password' => self::PASSWORD, 'databases' => ['budi_app', 'budi_shop']]]);
+        $this->backupHolds(['budi_app', 'budi_shop'], [['name' => 'budi_approle', 'password' => $this->backupPassword, 'databases' => ['budi_app', 'budi_shop']]]);
 
         $this->actingAs($this->account)
             ->post(route('backups.restore', 'b.tar.gz'), ['postgres_databases' => ['budi_app', 'budi_shop']])
@@ -257,14 +266,14 @@ class PostgresBackupTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
         $backup = ServerBackup::factory()->for($this->account, 'account')->create();
-        $this->answers['backup.server_inspect'] = $this->meta(['budi_app'], [['name' => 'budi_approle', 'password' => self::PASSWORD, 'databases' => ['budi_app']]]);
+        $this->answers['backup.server_inspect'] = $this->meta(['budi_app'], [['name' => 'budi_approle', 'password' => $this->backupPassword, 'databases' => ['budi_app']]]);
 
         $this->actingAs($admin)
             ->post(route('admin.backups.restore', $backup), ['postgres_databases' => ['budi_app']])
             ->assertSessionHasNoErrors();
 
         $payload = Task::query()->where('action', 'backup.server_restore')->sole()->payload;
-        $this->assertSame([['budi_app'], [['name' => 'budi_approle', 'password' => self::PASSWORD]]], [$payload['postgres_databases'], $payload['postgres_owners']]);
+        $this->assertSame([['budi_app'], [['name' => 'budi_approle', 'password' => $this->backupPassword]]], [$payload['postgres_databases'], $payload['postgres_owners']]);
     }
 
     public function test_a_backup_from_another_server_is_registered_with_its_postgres_databases()
@@ -282,10 +291,10 @@ class PostgresBackupTest extends TestCase
 
         // The panel came back from its own backup, with the database and its role.
         $app = PostgresDatabase::factory()->for($this->account, 'account')->create(['name' => 'budi_app']);
-        PostgresUser::factory()->for($this->account, 'account')->create(['name' => 'budi_approle', 'password' => self::PASSWORD])->databases()->attach($app);
+        PostgresUser::factory()->for($this->account, 'account')->create(['name' => 'budi_approle', 'password' => $this->backupPassword])->databases()->attach($app);
         $backup = ServerBackup::factory()->for($this->account, 'account')->create(['databases' => [], 'postgres_databases' => ['budi_app']]);
         File::put($backup->path(), 'backup');
-        $this->answers['backup.server_inspect'] = $this->meta(['budi_app'], [['name' => 'budi_approle', 'password' => self::PASSWORD, 'databases' => ['budi_app']]]);
+        $this->answers['backup.server_inspect'] = $this->meta(['budi_app'], [['name' => 'budi_approle', 'password' => $this->backupPassword, 'databases' => ['budi_app']]]);
 
         try {
             $this->actingAs(User::factory()->admin()->create())
