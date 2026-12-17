@@ -5,8 +5,8 @@ prioritas utama. Terima kasih sudah membantu menjaganya tetap aman.
 
 ## Versi yang didukung
 
-RAYXO masih dalam tahap beta dan dirilis cepat. Perbaikan keamanan selalu
-ditujukan ke **rilis terbaru**. Jalankan versi terbaru sebelum melapor, dan
+RAYXO stabil sejak v1.0.0 dan rilis barunya keluar sering. Perbaikan keamanan
+selalu ditujukan ke **rilis terbaru**. Jalankan versi terbaru sebelum melapor, dan
 perbarui panel begitu ada rilis baru (tombol **Update** di Pengaturan Server,
 atau `setup.sh` rilis terbaru).
 

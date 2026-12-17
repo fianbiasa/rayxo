@@ -2,9 +2,12 @@
 
 namespace Tests\Feature\Dns;
 
+use App\Enums\MailDomainMode;
+use App\Enums\MailProvider;
 use App\Models\AuditLog;
 use App\Models\DnsRecord;
 use App\Models\DnsZone;
+use App\Models\MailDomain;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\DomainService;
@@ -127,6 +130,56 @@ class DnsRecordManagementTest extends TestCase
         );
         $this->assertFalse($this->zone->records()->where('content', 'mine')->exists());
         $this->assertDatabaseHas(AuditLog::class, ['action' => 'dns.zone_reset']);
+    }
+
+    public function test_reset_puts_back_the_mail_records_of_a_domain_that_takes_its_mail_here()
+    {
+        $mailDomain = MailDomain::factory()->for($this->zone->domain)->create();
+        $this->zone->records()->create(['name' => 'example.com', 'type' => 'TXT', 'content' => 'mine', 'ttl' => 300]);
+
+        $this->actingAs($this->account)
+            ->post(route('dns.reset', $this->zone))
+            ->assertSessionHasNoErrors();
+
+        $this->assertEqualsCanonicalizing(
+            [
+                'example.com A', 'example.com MX', 'example.com TXT', 'ftp.example.com A', 'mail.example.com A', 'www.example.com A',
+                'rayxo._domainkey.example.com TXT', '_dmarc.example.com TXT',
+                'autoconfig.example.com A', 'autodiscover.example.com A', '_autodiscover._tcp.example.com SRV',
+            ],
+            $this->zone->records()->get()->map(fn (DnsRecord $record): string => $record->name.' '.$record->type)->all(),
+        );
+        $this->assertSame(
+            "v=DKIM1; k=rsa; p={$mailDomain->dkim_public_key}",
+            $this->zone->records()->where('name', 'rayxo._domainkey.example.com')->sole()->content,
+        );
+        $this->assertFalse($this->zone->records()->where('content', 'mine')->exists());
+
+        $sent = collect(Task::query()->where('action', 'dns.sync_zone')->latest('id')->first()->payload['records']);
+        $this->assertTrue($sent->contains('name', 'rayxo._domainkey.example.com'));
+        $this->assertTrue($sent->contains('name', '_dmarc.example.com'));
+    }
+
+    public function test_reset_keeps_the_mail_of_a_domain_at_google_workspace_there()
+    {
+        MailDomain::factory()->for($this->zone->domain)->create(['mode' => MailDomainMode::External, 'provider' => MailProvider::Google]);
+
+        $this->actingAs($this->account)
+            ->post(route('dns.reset', $this->zone))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            ['1 smtp.google.com'],
+            $this->zone->records()->where('name', 'example.com')->where('type', 'MX')->get()
+                ->map(fn (DnsRecord $record): string => "{$record->priority} {$record->content}")->all(),
+        );
+        $this->assertSame(
+            'v=spf1 a mx ip4:203.0.113.10 include:_spf.google.com ~all',
+            $this->zone->records()->where('name', 'example.com')->where('type', 'TXT')->where('content', 'like', 'v=spf1%')->sole()->content,
+        );
+        $this->assertTrue($this->zone->records()->where('name', 'rayxo._domainkey.example.com')->exists());
+        $this->assertTrue($this->zone->records()->where('name', '_dmarc.example.com')->exists());
+        $this->assertFalse($this->zone->records()->where('name', 'autoconfig.example.com')->exists());
     }
 
     /**

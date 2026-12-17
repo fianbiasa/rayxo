@@ -227,7 +227,8 @@ class DnsService
 
     /**
      * Replace every record of the zone with those a new zone starts with,
-     * including the records of its subdomains.
+     * including the records of its subdomains and the mail records the
+     * panel manages for its domain.
      *
      * @throws ValidationException
      */
@@ -238,10 +239,38 @@ class DnsService
         DB::transaction(function () use ($zone, $actor): void {
             $zone->records()->delete();
             $zone->records()->createMany($this->withAccountAddresses($this->defaultRecords($zone->name, $zone->domain, $zone->account), $zone->account));
+            $this->putManagedMailRecords($zone);
 
             $this->audit->record('dns.zone_reset', $zone, ['zone' => $zone->name], $actor);
             $this->sync($zone, $actor);
         });
+    }
+
+    /**
+     * Put back the mail records the panel manages into a zone it has just
+     * reset: the domain's DKIM key and DMARC policy, and this server's MX
+     * and mail-app records while it takes the domain's mail, or the MX and
+     * SPF records of Google Workspace or Zoho. Records of any other mail
+     * service are the customer's to add again.
+     */
+    private function putManagedMailRecords(DnsZone $zone): void
+    {
+        $domain = $zone->domain;
+        $mailDomain = $domain?->mailDomain;
+
+        if ($domain === null || $mailDomain === null) {
+            return;
+        }
+
+        $external = $mailDomain->mode === MailDomainMode::External;
+
+        if ($mailDomain->dkim_public_key !== null) {
+            $this->putMailRecords($zone, $domain->name, $mailDomain->dkim_selector, $mailDomain->dkim_public_key, $external);
+        }
+
+        if ($external && $mailDomain->provider?->managesDns()) {
+            $this->putProviderRecords($zone, $domain->name, $mailDomain->provider);
+        }
     }
 
     /**
@@ -261,32 +290,46 @@ class DnsService
         $external = $domain->mailDomain()->where('mode', MailDomainMode::External)->exists();
 
         DB::transaction(function () use ($zone, $domain, $selector, $publicKey, $external, $actor): void {
-            $dkim = "{$selector}._domainkey.{$domain->name}";
-            $zone->records()->where('name', $dkim)->where('type', 'TXT')->delete();
-            $zone->records()->create($this->record($dkim, 'TXT', "v=DKIM1; k=rsa; p={$publicKey}"));
-
-            if (! $zone->records()->where('name', "_dmarc.{$domain->name}")->where('type', 'TXT')->exists()) {
-                $zone->records()->create($this->record("_dmarc.{$domain->name}", 'TXT', 'v=DMARC1; p=none'));
-            }
-
-            if (! $external && ! $zone->records()->where('name', $domain->name)->where('type', 'MX')->exists()) {
-                $zone->records()->create($this->record($domain->name, 'MX', "mail.{$domain->name}", 10));
-
-                $ip = $this->publicIp();
-
-                if ($ip !== null && ! $zone->records()->where('name', "mail.{$domain->name}")->exists()) {
-                    $zone->records()->create($this->record("mail.{$domain->name}", 'A', $ip));
-                }
-            }
-
-            if (! $external) {
-                $this->addMailClientRecords($zone, $domain->name);
-            }
+            $this->putMailRecords($zone, $domain->name, $selector, $publicKey, $external);
 
             if ($zone->account->status !== AccountStatus::Pending) {
                 $this->sync($zone, $actor);
             }
         });
+    }
+
+    /**
+     * Write a mail domain's records into its zone without syncing it: the
+     * DKIM key (replacing an older one of the selector), a DMARC policy
+     * when there is none, and while this server takes the mail (external
+     * is false) an MX record when there is none plus the mail apps'
+     * records.
+     */
+    private function putMailRecords(DnsZone $zone, string $name, string $selector, string $publicKey, bool $external): void
+    {
+        $dkim = "{$selector}._domainkey.{$name}";
+        $zone->records()->where('name', $dkim)->where('type', 'TXT')->delete();
+        $zone->records()->create($this->record($dkim, 'TXT', "v=DKIM1; k=rsa; p={$publicKey}"));
+
+        if (! $zone->records()->where('name', "_dmarc.{$name}")->where('type', 'TXT')->exists()) {
+            $zone->records()->create($this->record("_dmarc.{$name}", 'TXT', 'v=DMARC1; p=none'));
+        }
+
+        if ($external) {
+            return;
+        }
+
+        if (! $zone->records()->where('name', $name)->where('type', 'MX')->exists()) {
+            $zone->records()->create($this->record($name, 'MX', "mail.{$name}", 10));
+
+            $ip = $this->publicIp();
+
+            if ($ip !== null && ! $zone->records()->where('name', "mail.{$name}")->exists()) {
+                $zone->records()->create($this->record("mail.{$name}", 'A', $ip));
+            }
+        }
+
+        $this->addMailClientRecords($zone, $name);
     }
 
     /**
@@ -329,13 +372,7 @@ class DnsService
             }
 
             if ($to?->managesDns()) {
-                $exchangers()->delete();
-
-                foreach ($to->exchangers() as $exchanger) {
-                    $zone->records()->create($this->record($name, 'MX', $exchanger['host'], $exchanger['priority']));
-                }
-
-                $this->editSpf($zone, $name, fn (array $terms): array => $this->withSpfTerm($terms, (string) $to->spfInclude()), create: true);
+                $this->putProviderRecords($zone, $name, $to);
                 $changed = true;
             } elseif ($to === null && ! $exchangers()->exists()) {
                 $zone->records()->create($this->record($name, 'MX', "mail.{$name}", 10));
@@ -355,6 +392,21 @@ class DnsService
 
             return $changed;
         });
+    }
+
+    /**
+     * Give name the MX records of a mail service that publishes them, in
+     * place of any it had, and an SPF record that lets the service send.
+     */
+    private function putProviderRecords(DnsZone $zone, string $name, MailProvider $provider): void
+    {
+        $zone->records()->where('name', $name)->where('type', 'MX')->delete();
+
+        foreach ($provider->exchangers() as $exchanger) {
+            $zone->records()->create($this->record($name, 'MX', $exchanger['host'], $exchanger['priority']));
+        }
+
+        $this->editSpf($zone, $name, fn (array $terms): array => $this->withSpfTerm($terms, (string) $provider->spfInclude()), create: true);
     }
 
     /**

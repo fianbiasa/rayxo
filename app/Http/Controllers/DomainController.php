@@ -18,6 +18,7 @@ use App\Support\PhpSettings;
 use DateTimeZone;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -43,7 +44,12 @@ class DomainController extends Controller
         $phpDefaults = $this->serverSettings->phpDefaults();
         $uploadLimit = $this->serverSettings->phpUploadLimit();
 
-        $websites = $account->domains()->with('certificateRequest')->orderBy('name')->get();
+        $websites = $account->domains()
+            ->with('certificateRequest')
+            ->withCount(['mailboxes', 'mailForwarders', 'ftpAccounts', 'wordpressSites'])
+            ->withExists(['dnsZone', 'nodeApp', 'pythonApp', 'appInstallation'])
+            ->orderBy('name')
+            ->get();
         $childrenByParent = $websites->whereNotNull('parent_id')->groupBy('parent_id');
 
         $domains = $websites
@@ -64,6 +70,7 @@ class DomainController extends Controller
                 'parent_id' => $domain->parent_id,
                 'parent_display_name' => $domain->parent_id === null ? null : $websites->firstWhere('id', $domain->parent_id)?->display_name,
                 'children_count' => $childrenByParent->get($domain->id)?->count() ?? 0,
+                'deleted_with' => $this->deletedWith($domain, $childrenByParent->get($domain->id) ?? collect()),
                 'php_version' => $domain->php_version,
                 'php_settings' => PhpSettings::effective($domain->php_settings, $phpDefaults, $uploadLimit),
                 'php_settings_changed' => $domain->php_settings !== null,
@@ -108,6 +115,30 @@ class DomainController extends Controller
             'limits' => AccountLimits::for($account)->toArray(),
             'public_ip' => config('hosting.public_ip') ?: null,
         ]);
+    }
+
+    /**
+     * What deleting a website takes with it besides the website itself, for
+     * its confirmation: counted over the website and the subdomains and
+     * pointers that go with it.
+     *
+     * @param  Collection<int, Domain>  $children
+     * @return array{dns_zone: bool, mailboxes: int, forwarders: int, ftp_accounts: int, apps: int, site_entries: int}
+     */
+    private function deletedWith(Domain $domain, Collection $children): array
+    {
+        $websites = collect([$domain, ...$children->all()]);
+        $count = fn (string $attribute): int => (int) $websites->sum(fn (Domain $website): int => (int) $website->getAttribute($attribute));
+        $has = fn (string $attribute): int => $websites->filter(fn (Domain $website): bool => (bool) $website->getAttribute($attribute))->count();
+
+        return [
+            'dns_zone' => (bool) $domain->getAttribute('dns_zone_exists'),
+            'mailboxes' => $count('mailboxes_count'),
+            'forwarders' => $count('mail_forwarders_count'),
+            'ftp_accounts' => $count('ftp_accounts_count'),
+            'apps' => $websites->filter(fn (Domain $website): bool => (bool) $website->getAttribute('node_app_exists') || (bool) $website->getAttribute('python_app_exists'))->count(),
+            'site_entries' => $count('wordpress_sites_count') + $has('app_installation_exists'),
+        ];
     }
 
     /**

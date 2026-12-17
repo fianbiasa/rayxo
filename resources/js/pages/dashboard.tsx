@@ -987,11 +987,6 @@ function PackageUsage({ limits }: { limits: AccountLimits }) {
                             }
                         />
                     </dl>
-                    <p className="text-xs text-muted-foreground">
-                        {t(
-                            'Email, database, FTP, cron job, subdomain and bandwidth limits take effect as soon as their features are available in the panel.',
-                        )}
-                    </p>
                 </>
             )}
         </div>

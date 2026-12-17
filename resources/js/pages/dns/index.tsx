@@ -251,7 +251,7 @@ export default function DnsIndex({
                                     zone: zone.name,
                                 })}
                                 description={t(
-                                    'All records will be replaced with the default records and the subdomain records. Records you added yourself will be removed.',
+                                    'All records will be replaced with the default records, the subdomain records and the email records the panel manages (DKIM, DMARC, and the MX and SPF of Google Workspace or Zoho). Records you added yourself, such as those of another email service, are removed and have to be added again.',
                                 )}
                                 confirm={t('Reset zone')}
                                 onSuccess={closeDialog}
