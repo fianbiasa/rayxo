@@ -1,0 +1,521 @@
+name: ioncube-update
+
+# RAYXO installs one release of the ionCube Loader, the one that
+# agent/internal/ioncube/ioncube.go pins: its version, and the SHA-256 of
+# ionCube's archive of it for each architecture, since ionCube publishes no
+# checksums. A newer loader, which may carry fixes, reaches servers only when
+# a RAYXO release moves that pin. Once a week this downloads ionCube's latest
+# loaders and compares them with the pin. When ionCube has a newer one, it
+# opens an issue that names the version, the SHA-256 of its archive for each
+# architecture and the change to make in ioncube.go, or brings the issue it
+# opened before up to date; it changes no code. A latest archive that is not
+# the pinned one but no newer release either is reported the same way, and
+# the issue is closed once RAYXO pins ionCube's latest loader.
+#
+# ionCube's server is slow and does not always answer: each download is tried
+# a few times, and a run that still cannot reach it says so in its summary and
+# passes, writing nothing. Run it by hand with "Dry run" ticked to see what it
+# would write to the issue, without writing anything.
+
+on:
+  schedule:
+    # Mondays at 01:17 UTC, 08:17 in Jakarta.
+    - cron: '17 1 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run: show what it would write to the issue, and write nothing'
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  # Everything ionCube's server sends is handled here, by a job that can
+  # write nothing.
+  check:
+    # The rayxo-panel/rayxo fork receives this file too; never run it there.
+    if: github.repository == 'fianbiasa/rayxo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      action: ${{ steps.compare.outputs.action }}
+      pinned: ${{ steps.compare.outputs.pinned }}
+      title: ${{ steps.compare.outputs.title }}
+      content: ${{ steps.compare.outputs.content }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: agent/internal/ioncube
+
+      - name: Compare ionCube's latest loaders with the pin
+        id: compare
+        run: |
+          set -euo pipefail
+
+          source=agent/internal/ioncube/ioncube.go
+          # A name of its own: www.ioncube.com turns curl's own away.
+          user_agent=ioncube-loader-check
+          work=$(mktemp -d)
+
+          # summary LINE... adds the LINEs to the run's summary, and its log.
+          summary() {
+            printf '%s\n' "$@" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+
+          unreadable() {
+            echo "::error file=$source::$1; make this workflow read ioncube.go again"
+            exit 1
+          }
+
+          # What ioncube.go pins: Version, and for each architecture in pins
+          # Go's name for it, ionCube's, and the SHA-256 of ionCube's archive
+          # of Version for it.
+          pinned=$(sed -nE 's/^const Version = "([0-9]+(\.[0-9]+)+)"$/\1/p' "$source")
+          [[ $pinned =~ ^[0-9]+(\.[0-9]+)+$ ]] || unreadable 'cannot read const Version'
+          downloads=$(sed -nE 's#^const downloads = "(https://[A-Za-z0-9.-]+/([A-Za-z0-9._-]+/)*)"$#\1#p' "$source")
+          [[ $downloads =~ ^https://[^[:space:]]+/$ ]] || unreadable 'cannot read const downloads'
+          goarchs=()
+          arches=()
+          pins=()
+          pin='^"([a-z0-9]+)": +\{"([A-Za-z0-9_-]+)", +"([0-9a-f]{64})"\},$'
+          while read -r line; do
+            [[ -z $line || $line == //* ]] && continue
+            [[ $line =~ $pin ]] || unreadable "cannot read this line of pins: $line"
+            goarchs+=("${BASH_REMATCH[1]}")
+            arches+=("${BASH_REMATCH[2]}")
+            pins+=("${BASH_REMATCH[3]}")
+          done < <(awk '/^var pins = /{inside = 1; next} inside && /^}/{exit} inside' "$source")
+          ((${#pins[@]})) || unreadable 'cannot read pins'
+
+          # label I names the architecture with the index I.
+          label() {
+            # shellcheck disable=SC2016 # the backquotes are Markdown's
+            printf '%s (`%s`)' "${goarchs[$1]}" "${arches[$1]}"
+          }
+
+          # labels I... names the architectures with the indexes I.
+          labels() {
+            local i list=
+            for i in "$@"; do
+              list+="${list:+, }$(label "$i")"
+            done
+            echo "$list"
+          }
+
+          # newer A B succeeds when release A is newer than release B.
+          newer() {
+            [[ $1 != "$2" && $(printf '%s\n' "$1" "$2" | sort -V | tail -n 1) == "$1" ]]
+          }
+
+          # fetch URL FILE saves URL in FILE and prints the HTTP status, or
+          # 000 when the server did not answer in a few tries over some
+          # minutes; curl's error is then in FILE.err. It follows no redirect:
+          # ionCube sends a download it does not have to its home page.
+          fetch() {
+            local status
+            status=$(curl --silent --show-error --user-agent "$user_agent" \
+              --connect-timeout 30 --speed-limit 10000 --speed-time 60 --max-time 300 \
+              --retry 3 --retry-delay 30 --retry-max-time 600 --retry-all-errors \
+              --output "$2" --write-out '%{http_code}' "$1" 2>"$2.err") || status=000
+            echo "$status"
+          }
+
+          # inspect FILE checks that FILE is an archive of ionCube loaders,
+          # and sets sha to its SHA-256 and release to the ionCube Loader
+          # release its loaders carry: each names it in a "version: ..." of
+          # its own, beside the "php version: ..." of the PHP it is for.
+          # release stays empty when no loader names one.
+          inspect() {
+            local listing loaders
+            sha='' release=''
+            listing=$(tar -tzf "$1" 2>/dev/null) || return 1
+            mapfile -t loaders < <(grep -E '^(\./)?ioncube/ioncube_loader_lin_[0-9]+\.[0-9]+(_ts)?\.so$' <<<"$listing")
+            ((${#loaders[@]})) || return 1
+            sha=$(sha256sum "$1") || return 1
+            sha=${sha%% *}
+            release=$(tar -xzOf "$1" "${loaders[@]}" | LC_ALL=C tr -c '[:print:]' '\n' |
+              sed -nE 's/^version: ([0-9]+(\.[0-9]+)+)$/\1/p' | sort -uV | tail -n 1) || return 1
+          }
+
+          # get NAME downloads ionCube's archive NAME and sets state (ok,
+          # gone, unanswered or damaged), sha, release, size and reason.
+          get() {
+            local file=$work/$1 status
+            state='' sha='' release='' size='' reason=''
+            status=$(fetch "$downloads$1" "$file")
+            case $status in
+              200)
+                if inspect "$file"; then
+                  state=ok
+                  size=$(stat -c %s "$file")
+                else
+                  state=damaged
+                  reason='what ionCube sent is not an archive of loaders'
+                fi
+                ;;
+              3?? | 404 | 410)
+                state=gone
+                reason="HTTP $status"
+                ;;
+              000)
+                state=unanswered
+                reason=$(tail -n 1 "$file.err" | tr -d '|`\r' | cut -c 1-200)
+                ;;
+              *)
+                state=unanswered
+                reason="HTTP $status"
+                ;;
+            esac
+          }
+
+          # ionCube's latest archive for each architecture, against the pin.
+          latest_state=() latest_sha=() latest_release=() latest_reason=()
+          same=() differ=() unanswered=()
+          for i in "${!arches[@]}"; do
+            get "ioncube_loaders_lin_${arches[i]}.tar.gz"
+            latest_state[i]=$state latest_sha[i]=$sha latest_release[i]=$release latest_reason[i]=$reason
+            if [[ $state == ok && $sha == "${pins[i]}" ]]; then
+              same+=("$i")
+            elif [[ $state == ok || $state == gone ]]; then
+              differ+=("$i")
+            else
+              unanswered+=("$i")
+            fi
+          done
+
+          # A latest archive that is not the pinned one and whose loaders do
+          # not name their release: the release ionCube's page of loaders
+          # lists in the row that links it.
+          page=unasked
+          for i in "${differ[@]}"; do
+            if [[ ${latest_state[i]} != ok || -n ${latest_release[i]} ]]; then
+              continue
+            fi
+            if [[ $page == unasked ]]; then
+              page=unanswered
+              if [[ $(fetch https://www.ioncube.com/loaders.php "$work/loaders.html") == 200 && -s $work/loaders.html ]]; then
+                page='read'
+              fi
+            fi
+            if [[ $page == read ]]; then
+              latest_release[i]=$(awk -v href="/ioncube_loaders_lin_${arches[i]}.tar.gz\"" '
+                index($0, href) { found = 1; next }
+                found && /^[[:space:]]*[0-9]+(\.[0-9]+)+[[:space:]]*$/ { gsub(/[[:space:]]/, ""); print; exit }
+              ' "$work/loaders.html")
+            fi
+          done
+
+          summary '### ionCube Loader' '' "RAYXO pins the ionCube Loader **$pinned**." ''
+          summary "| Architecture | ionCube's latest archive | Release | SHA-256 | The pinned one |" '| --- | --- | --- | --- | --- |'
+          for i in "${!arches[@]}"; do
+            name=ioncube_loaders_lin_${arches[i]}.tar.gz
+            case ${latest_state[i]} in
+              ok)
+                if [[ ${latest_sha[i]} == "${pins[i]}" ]]; then pinned_one=yes; else pinned_one=no; fi
+                summary "| $(label "$i") | \`$name\` | ${latest_release[i]:-not named} | \`${latest_sha[i]}\` | $pinned_one |"
+                ;;
+              gone) summary "| $(label "$i") | \`$name\` | | not offered: ${latest_reason[i]} | no |" ;;
+              *) summary "| $(label "$i") | \`$name\` | | not downloaded: ${latest_reason[i]} | ? |" ;;
+            esac
+          done
+          summary ''
+
+          for i in "${same[@]}"; do
+            if [[ ${latest_release[i]} != "$pinned" ]]; then
+              echo "::warning file=$source::the archive pinned for ${goarchs[i]} holds loaders of ${latest_release[i]:-a release they do not name}, not of $pinned"
+            fi
+          done
+
+          action=none
+          title=
+          content=$work/content.md
+          : >"$content"
+
+          # When ionCube's server does not answer for something, nothing is
+          # written, and the next run tries again.
+          if ((${#differ[@]} == 0 && ${#unanswered[@]} == 0)); then
+            action=resolve
+            summary "**No newer loader:** RAYXO pins ionCube's latest, the ionCube Loader $pinned."
+          elif ((${#differ[@]} == 0)); then
+            lead=
+            if ((${#same[@]})); then
+              lead="**No newer loader** for $(labels "${same[@]}")."
+            fi
+            summary "$lead${lead:+ }ionCube's server did not answer for $(labels "${unanswered[@]}"), which this run therefore could not compare; the next run tries again."
+            echo "::warning::ionCube's server did not answer for $(labels "${unanswered[@]}"), which this run therefore could not compare"
+          elif ((${#unanswered[@]})) || [[ $page == unanswered ]]; then
+            what=$(labels "${unanswered[@]}")
+            if [[ $page == unanswered ]]; then
+              what+="${what:+, and for }its page of loaders"
+            fi
+            summary "ionCube's latest archive for $(labels "${differ[@]}") is not the pinned one, but ionCube's server did not answer for $what, so this run writes nothing; the next run tries again."
+            echo "::warning::ionCube's latest loaders are not the pinned ones, but ionCube's server did not answer for $what; this run wrote nothing"
+          else
+            # The newest release ionCube's latest archives hold.
+            newest=
+            for i in "${differ[@]}"; do
+              release=${latest_release[i]}
+              if [[ -n $release ]] && { [[ -z $newest ]] || newer "$release" "$newest"; }; then
+                newest=$release
+              fi
+            done
+
+            # A newer release brings ionCube's archives of it, for the new
+            # pin; anything else, its archives of the pinned release, which
+            # servers download.
+            if [[ -n $newest ]] && newer "$newest" "$pinned"; then
+              target=$newest
+            else
+              target=$pinned
+            fi
+            target_state=() target_sha=() target_size=() target_release=() target_reason=()
+            for i in "${!arches[@]}"; do
+              get "ioncube_loaders_lin_${arches[i]}_$target.tar.gz"
+              target_state[i]=$state target_sha[i]=$sha target_size[i]=$size target_release[i]=$release target_reason[i]=$reason
+              if [[ $state == unanswered || $state == damaged ]]; then
+                unanswered+=("$i")
+              fi
+            done
+
+            if ((${#unanswered[@]})); then
+              summary "ionCube's latest archive for $(labels "${differ[@]}") is not the pinned one, but ionCube's server did not answer for its archive of $target for $(labels "${unanswered[@]}"), so this run writes nothing; the next run tries again."
+              echo "::warning::ionCube's server did not answer for its archive of $target for $(labels "${unanswered[@]}"); this run wrote nothing"
+            elif [[ $target != "$pinned" ]]; then
+              action=report
+              title="ionCube Loader $newest is out; RAYXO pins $pinned"
+              missing=()
+              for i in "${!arches[@]}"; do
+                if [[ ${target_state[i]} != ok ]]; then
+                  missing+=("$i")
+                fi
+              done
+              {
+                echo "ionCube has a newer ionCube Loader than the **$pinned** RAYXO pins: **$newest**. RAYXO installs only the release it pins, so servers keep getting $pinned until a RAYXO release moves the pin."
+                echo
+                echo "| Architecture | ionCube's archive of $newest | SHA-256 | Size | The same file as its latest |"
+                echo '| --- | --- | --- | --- | --- |'
+                for i in "${!arches[@]}"; do
+                  name=ioncube_loaders_lin_${arches[i]}_$newest.tar.gz
+                  if [[ ${target_state[i]} != ok ]]; then
+                    echo "| $(label "$i") | \`$name\` | not offered yet: ${target_reason[i]} | | |"
+                    continue
+                  fi
+                  if [[ ${latest_state[i]} != ok ]]; then
+                    as_latest='its latest is not offered'
+                  elif [[ ${target_sha[i]} == "${latest_sha[i]}" ]]; then
+                    as_latest=yes
+                  else
+                    as_latest="no: its latest holds loaders of ${latest_release[i]:-a release they do not name}"
+                  fi
+                  if [[ ${target_release[i]} != "$newest" ]]; then
+                    as_latest+="; its loaders name ${target_release[i]:-no release}"
+                  fi
+                  size=$(awk -v bytes="${target_size[i]}" 'BEGIN { printf "%.1f MB", bytes / 1000000 }')
+                  echo "| $(label "$i") | [$name]($downloads$name) | \`${target_sha[i]}\` | $size | $as_latest |"
+                done
+                echo
+                if ((${#missing[@]})); then
+                  echo "ionCube does not offer $newest for $(labels "${missing[@]}") yet, and RAYXO pins one release for every architecture: wait until it does. The run that finds it updates this issue with the change to make."
+                else
+                  cp "$source" "$work/ioncube.go"
+                  sed -i "s/^const Version = .*/const Version = \"$newest\"/" "$work/ioncube.go"
+                  for i in "${!arches[@]}"; do
+                    sed -i "/^[[:space:]]*\"${goarchs[i]}\":/ s/\"${pins[i]}\"/\"${target_sha[i]}\"/" "$work/ioncube.go"
+                  done
+                  echo "ionCube publishes no checksums: these SHA-256s are those of the archives its server sent this workflow. To move the pin, change \`$source\`:"
+                  echo
+                  echo '```diff'
+                  diff -u --label "a/$source" --label "b/$source" "$source" "$work/ioncube.go" || [[ $? == 1 ]]
+                  echo '```'
+                  echo
+                  echo "Then run the clean-install workflow on that branch: its VM test downloads ionCube's archive of $newest, checks it against the new pin, and checks that PHP runs the ionCube Loader $newest."
+                fi
+              } >"$content"
+              summary "**ionCube Loader $newest is out**, newer than the pinned $pinned: the report job writes it to the issue."
+            else
+              action=report
+              broken=()
+              for i in "${!arches[@]}"; do
+                if [[ ${target_state[i]} != ok || ${target_sha[i]} != "${pins[i]}" ]]; then
+                  broken+=("$i")
+                fi
+              done
+              if ((${#broken[@]})); then
+                title="ionCube's archive of the ionCube Loader $pinned that RAYXO installs changed or is gone"
+              else
+                title="ionCube's latest ionCube Loader archive is not the $pinned RAYXO pins"
+              fi
+              {
+                echo "ionCube's latest ionCube Loader archive is not the one RAYXO pins, of **$pinned**, and it is no newer release either:"
+                echo
+                for i in "${differ[@]}"; do
+                  name=ioncube_loaders_lin_${arches[i]}.tar.gz
+                  release=${latest_release[i]}
+                  if [[ ${latest_state[i]} == gone ]]; then
+                    echo "- $(label "$i"): ionCube no longer offers its latest archive, \`$name\` (${latest_reason[i]})."
+                  elif [[ -z $release ]]; then
+                    echo "- $(label "$i"): \`$name\` has the SHA-256 \`${latest_sha[i]}\`, not the pinned \`${pins[i]}\`, and neither its loaders nor ionCube's page of loaders say which release it is."
+                  elif [[ $release == "$pinned" ]]; then
+                    echo "- $(label "$i"): \`$name\` holds loaders of $pinned too, but has the SHA-256 \`${latest_sha[i]}\`, not the pinned \`${pins[i]}\`."
+                  else
+                    echo "- $(label "$i"): \`$name\` holds loaders of $release, older than the pinned $pinned, and has the SHA-256 \`${latest_sha[i]}\`."
+                  fi
+                done
+                echo
+                if ((${#broken[@]})); then
+                  echo "**Servers can no longer turn the loader on** for:"
+                  echo
+                  for i in "${broken[@]}"; do
+                    name=ioncube_loaders_lin_${arches[i]}_$pinned.tar.gz
+                    if [[ ${target_state[i]} == ok ]]; then
+                      echo "- $(label "$i"): ionCube's \`$name\` now has the SHA-256 \`${target_sha[i]}\`, not the \`${pins[i]}\` RAYXO expects."
+                    else
+                      echo "- $(label "$i"): ionCube no longer offers \`$name\` (${target_reason[i]})."
+                    fi
+                  done
+                else
+                  echo "Servers can still turn the loader on: ionCube still offers the archives of $pinned that RAYXO installs, unchanged."
+                fi
+                echo
+                echo "ionCube publishes no checksums, so a changed archive can also mean that its server was tampered with: find out from ionCube why before you pin anything new."
+              } >"$content"
+              summary "**ionCube's latest loaders are not the pinned ones, and not newer:** the report job writes it to the issue."
+            fi
+          fi
+
+          delimiter=$(openssl rand -hex 16)
+          {
+            echo "action=$action"
+            echo "pinned=$pinned"
+            echo "title=$title"
+            echo "content<<$delimiter"
+            cat "$content"
+            echo "$delimiter"
+          } >>"$GITHUB_OUTPUT"
+
+  # The one issue this workflow keeps: it holds no download of ionCube's.
+  report:
+    needs: check
+    if: needs.check.outputs.action == 'report' || needs.check.outputs.action == 'resolve'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    # Two runs at once still find each other's issue.
+    concurrency:
+      group: ioncube-update-issue
+      cancel-in-progress: false
+
+    steps:
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          ACTION: ${{ needs.check.outputs.action }}
+          PINNED: ${{ needs.check.outputs.pinned }}
+          TITLE: ${{ needs.check.outputs.title }}
+          CONTENT: ${{ needs.check.outputs.content }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ISSUES_URL: ${{ github.server_url }}/${{ github.repository }}/issues
+        run: |
+          set -euo pipefail
+
+          # Only the weekly run, and one started by hand without a dry run,
+          # write to the issue.
+          case $EVENT in
+            schedule) dry_run=false ;;
+            workflow_dispatch) dry_run=$DRY_RUN ;;
+            *) dry_run=true ;;
+          esac
+
+          # summary LINE... adds the LINEs to the run's summary, and its log.
+          summary() {
+            printf '%s\n' "$@" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+
+          # The issue of this workflow that is open, if one is, and the
+          # SHA-256 of the title and description it last wrote there.
+          marker='<!-- rayxo:ioncube-update'
+          found=$(gh issue list --state open --limit 1000 --json number,body |
+            jq -r --arg marker "$marker" '
+              [.[] | select(.body | contains($marker))] | sort_by(.number) | first // empty
+              | "\(.number) \((.body | capture("sha256=(?<sum>[0-9a-f]{64})") | .sum) // "none")"')
+          number=${found%% *}
+          written=${found#* }
+          digest=$(printf '%s\n%s\n' "$TITLE" "$CONTENT" | sha256sum | cut -d ' ' -f 1)
+
+          body=$(mktemp)
+          {
+            echo "$marker sha256=$digest -->"
+            echo
+            printf '%s\n' "$CONTENT"
+            echo
+            echo '---'
+            echo
+            echo "<sub>Written by the ioncube-update workflow in [run $RUN_NUMBER]($RUN_URL). It rewrites this description when ionCube's loaders change, and closes this issue once RAYXO pins ionCube's latest loader: comment below rather than editing the description.</sub>"
+          } >"$body"
+
+          plan=
+          case $ACTION in
+            report)
+              if [[ -z $number ]]; then
+                plan=open
+              elif [[ $written != "$digest" ]]; then
+                plan=update
+              else
+                summary "[#$number]($ISSUES_URL/$number) already says this, so it is left as it is."
+              fi
+              ;;
+            resolve)
+              if [[ -n $number ]]; then
+                plan=close
+              else
+                summary 'No issue of this workflow is open, so there is nothing to close.'
+              fi
+              ;;
+          esac
+
+          if [[ -z $plan ]]; then
+            exit 0
+          fi
+
+          if [[ $dry_run == true ]]; then
+            case $plan in
+              open) summary '**Dry run:** this run would open a new issue, and writes nothing.' ;;
+              update) summary "**Dry run:** this run would rewrite [#$number]($ISSUES_URL/$number) and comment on it, and writes nothing." ;;
+              close) summary "**Dry run:** this run would close [#$number]($ISSUES_URL/$number), and writes nothing." ;;
+            esac
+            if [[ $plan != close ]]; then
+              summary '' "<details open><summary>$TITLE</summary>" '' "$(cat "$body")" '' '</details>'
+            fi
+            exit 0
+          fi
+
+          case $plan in
+            open)
+              url=$(gh issue create --title "$TITLE" --body-file "$body")
+              if ! gh issue edit "$url" --add-assignee "$GITHUB_REPOSITORY_OWNER"; then
+                echo "::warning::could not assign $url to $GITHUB_REPOSITORY_OWNER"
+              fi
+              summary "Opened $url."
+              ;;
+            update)
+              gh issue edit "$number" --title "$TITLE" --body-file "$body"
+              gh issue comment "$number" --body "Updated in [run $RUN_NUMBER]($RUN_URL): $TITLE. The description above is current."
+              summary "Rewrote [#$number]($ISSUES_URL/$number), and commented on it."
+              ;;
+            close)
+              gh issue close "$number" --reason completed \
+                --comment "RAYXO now pins ionCube's latest ionCube Loader, $PINNED ([run $RUN_NUMBER]($RUN_URL)). Closing."
+              summary "Closed [#$number]($ISSUES_URL/$number): RAYXO pins ionCube's latest loader."
+              ;;
+          esac
