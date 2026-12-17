@@ -89,6 +89,9 @@ type applyDomainParams struct {
 	// NodeApp serves the website by reverse-proxying to the account's Node.js
 	// app (on its unix socket) instead of to Apache/PHP.
 	NodeApp bool `json:"node_app"`
+	// PythonApp serves the website the same way from the account's Python
+	// app (gunicorn on its unix socket).
+	PythonApp bool `json:"python_app"`
 	// NodePort is ignored: apps listen on a unix socket. Panels before v1.2.2
 	// sent the app's loopback port, and a task they queued may still run.
 	NodePort int `json:"node_port"`
@@ -217,6 +220,7 @@ func (p applyDomainParams) site(user sysuser.User) webserver.Site {
 		IPv4Address:          p.IPv4,
 		IPv6Address:          p.IPv6,
 		NodeApp:              p.NodeApp,
+		PythonApp:            p.PythonApp,
 		ModSecurity:          webserver.ModSecurityMode(p.ModSecurity),
 		NoDefaultPage:        p.NoDefaultPage,
 	}

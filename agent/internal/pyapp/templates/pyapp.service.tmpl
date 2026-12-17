@@ -1,0 +1,71 @@
+# Python app {{.Domain}} of account {{.User}}. Written by rayxod; changes are overwritten.
+[Unit]
+Description=Python app {{.Domain}} of {{.User}} (rayxo)
+After=network.target
+ConditionPathExists={{.EnvFile}}
+# The app of a suspended account stays stopped, also after a reboot or a
+# re-provision; rayxod starts it again when the account is unsuspended.
+ConditionPathExists=!{{.SuspendedFile}}
+
+[Service]
+Type=simple
+User={{.User}}
+Group={{.User}}
+# Counts against the account's CPU and memory limits, like its PHP pools.
+Slice=rayxo-{{.User}}.slice
+# The app's folder: the domain's document root. gunicorn imports {{.Module}}
+# from here, and reads a gunicorn.conf.py the account keeps here.
+WorkingDirectory={{.WorkDir}}
+# The account's own variables between RAYXO's defaults and the variables RAYXO
+# controls; the agent writes it 0600, owned by the account, so only the app's
+# own user can read its secrets.
+EnvironmentFile={{.EnvFile}}
+# Files the app writes stay the account's own, as with its Node.js apps.
+UMask=0007
+# The app listens on a unix socket, not a TCP port, so no other tenant can
+# reach it on shared loopback. As root (+), make the shared root traversable
+# and the per-account directory 0710 {{.User}}:{{.Group}} (with the setgid bit,
+# like the Node.js apps' directory): Nginx may enter it, no other account may
+# even traverse it. gunicorn makes the socket there itself, open to anyone who
+# can reach it (its own umask, 0, applies to the socket only), so the directory
+# is what keeps other tenants out. A stale socket from an unclean stop is
+# removed first so the bind does not fail.
+ExecStartPre=+/usr/bin/install -d -m 0755 -o root -g root {{.SocketRoot}}
+ExecStartPre=+/usr/bin/install -d -m 2710 -o {{.User}} -g {{.Group}} {{.SocketDir}}
+ExecStartPre=+/usr/bin/rm -f {{.Socket}}
+# gunicorn from the app's own virtualenv, run as a module so a virtualenv whose
+# scripts name an older path still works. Only Nginx and the account can reach
+# the socket, so the forwarded headers Nginx sets (the visitor's address and
+# scheme) are trusted.
+ExecStart={{.Python}} -m gunicorn --bind unix:{{.Socket}} --forwarded-allow-ips=*{{if .Worker}} --worker-class {{.Worker}}{{end}} {{.Module}}
+Restart=on-failure
+RestartSec=2
+# The app runs the account's own code, so it may not gain privileges (setuid
+# and setgid programs and file capabilities give it nothing), sees no physical
+# devices, finds /usr, /boot and /etc read-only, and cannot touch kernel
+# tunables, modules, logs, the clock, the hostname or the cgroup tree. Its home,
+# /tmp and its socket directory stay writable; the ExecStartPre lines above (+)
+# run outside this sandbox. Left out on purpose: MemoryDenyWriteExecute (some
+# packages, such as those built with cffi, map memory they then run) and
+# PrivateTmp (a private /tmp is another mount, so an app that renames an upload
+# from /tmp into its home would fail with EXDEV).
+NoNewPrivileges=yes
+{{- if .MailGroup}}
+# Without its setgid group postdrop cannot queue mail, so sendmail would hang;
+# the app gets the group itself, which every local user has through postdrop.
+SupplementaryGroups={{.MailGroup}}
+{{- end}}
+PrivateDevices=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

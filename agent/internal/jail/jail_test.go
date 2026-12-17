@@ -41,6 +41,9 @@ func newFakeServer(t *testing.T) *fakeServer {
 		"etc/php/8.3/cli/php.ini":         "",
 		"etc/php/8.3/mods-available/x":    "",
 		"etc/php/8.3/fpm/pool.d/sari.ini": "[sari]\n",
+		"etc/python3/debian_config":       "",
+		"etc/python3.12/sitecustomize.py": "",
+		"etc/python3-sample.txt":          "",
 		"usr/bin/bash":                    "",
 		"dev/null":                        "",
 		"home/budi/public_html/index.php": "<?php\n",
@@ -159,7 +162,7 @@ func TestEnableBuildsAJailThatOnlyKnowsTheAccount(t *testing.T) {
 	}
 
 	targets := mountTargets(fake.mounts)
-	for _, want := range []string{"usr", "etc/ssl", "etc/php/8.3/cli", "etc/php/8.3/mods-available", "dev/null", "dev/ptmx", "dev/pts", "proc", "run/mysqld", "run/rayxo-redis/budi", "home/budi"} {
+	for _, want := range []string{"usr", "etc/ssl", "etc/php/8.3/cli", "etc/php/8.3/mods-available", "etc/python3", "etc/python3.12", "dev/null", "dev/ptmx", "dev/pts", "proc", "run/mysqld", "run/rayxo-redis/budi", "home/budi"} {
 		if !slices.Contains(targets, want) {
 			t.Errorf("%s is not mounted; mounts: %v", want, targets)
 		}
@@ -167,6 +170,17 @@ func TestEnableBuildsAJailThatOnlyKnowsTheAccount(t *testing.T) {
 
 	if slices.ContainsFunc(targets, func(target string) bool { return strings.Contains(target, "fpm") }) {
 		t.Errorf("the PHP-FPM pools, which name every account, are mounted: %v", targets)
+	}
+
+	// Only folders are mounted: a file next to them is not.
+	if slices.Contains(targets, "etc/python3-sample.txt") {
+		t.Errorf("a file of /etc is mounted: %v", targets)
+	}
+
+	for _, mount := range fake.mounts {
+		if strings.HasPrefix(mount.Target, "etc/python3") && (!mount.ReadOnly || !mount.NoSuid || !mount.NoDev) {
+			t.Errorf("%s is mounted as %+v, want read-only without setuid and devices", mount.Target, mount)
+		}
 	}
 
 	usr, home, proc := fake.mounts[0], fake.mounts[len(fake.mounts)-1], fake.mounts[slices.Index(targets, "proc")]

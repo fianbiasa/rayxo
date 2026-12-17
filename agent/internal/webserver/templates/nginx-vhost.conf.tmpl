@@ -70,8 +70,8 @@ server {
 {{define "content"}}
 {{- if .ForwardTo}}
 {{- template "forward" .}}
-{{- else if .NodeApp}}
-{{- template "node" .}}
+{{- else if .App}}
+{{- template "app" .}}
 {{- else}}
 {{- template "site" .}}
 {{- end}}
@@ -84,9 +84,14 @@ server {
         return 301 $scheme://{{.ForwardTo}}$request_uri;
     }
 {{- end}}
-{{- /* A domain whose account runs a Node.js app: Nginx reverse-proxies every
-       request to that app on localhost instead of to Apache/PHP. */ -}}
-{{define "node"}}
+{{- /* A domain whose account runs a Node.js or Python app: Nginx
+       reverse-proxies every request to that app on its unix socket instead of
+       to Apache/PHP. */ -}}
+{{define "app"}}
+{{- if .AppMaxBodySize}}
+
+    client_max_body_size {{.AppMaxBodySize}};
+{{- end}}
 {{- template "suspended" .}}
 {{- if .Suspended}}
 
@@ -103,7 +108,7 @@ server {
     }
 
     location / {
-{{- template "node-proxy" .}}
+{{- template "app-proxy" .}}
     }
 {{- end}}
 {{- end}}
@@ -242,11 +247,12 @@ server {
         proxy_buffers 16 16k;
         proxy_busy_buffers_size 64k;
 {{- end}}
-{{- /* The account's Node.js app on localhost, with the headers a Node server
-       expects and a WebSocket upgrade path. $connection_upgrade comes from the
+{{- /* The account's Node.js or Python app on its unix socket, with the
+       forwarded headers the app trusts and a WebSocket upgrade path (Node.js
+       servers and ASGI apps use it). $connection_upgrade comes from the
        http-level map the installer writes. */ -}}
-{{define "node-proxy"}}
-        proxy_pass {{.NodeProxyTo}};
+{{define "app-proxy"}}
+        proxy_pass {{.AppProxyTo}};
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;

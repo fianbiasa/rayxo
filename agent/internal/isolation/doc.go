@@ -12,8 +12,12 @@
 // the scheduled ClamAV scan's command against a clamd of its own and proves
 // that a socket and a FIFO in a home folder no longer fail the scan while a
 // virus is still found and a lost clamd still fails it; a fifth proves that a
-// clamd that hangs up mid-scan without a word fails it too. Build it with
-// "make isolation" and run it as root on the server:
+// clamd that hangs up mid-scan without a word fails it too. A sixth runs a
+// Flask and a FastAPI app as an account and proves that each answers on its
+// domain with its own variable, restarts, stops while the account is
+// suspended, and gives its domain back to PHP when turned off, and that pip
+// works in the account's SSH jail. Build it with "make isolation" and run it
+// as root on the server:
 //
 //	./isolation.test -test.v
 package isolation
