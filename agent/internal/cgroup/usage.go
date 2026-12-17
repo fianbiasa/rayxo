@@ -42,10 +42,11 @@ type GroupCPU struct {
 const phpPoolSlicePrefix = `system-rayxo\x2dphp`
 
 // Usage reads what each account uses from its cgroups: its slice (its
-// PHP-FPM pools), its user slice (its SSH and SFTP sessions), and its PHP
-// pools still running outside its slice. Cron jobs are not counted. A
-// cgroup that does not exist is left out. Memory is the working set: what
-// the processes hold, without the file cache the kernel can take back.
+// PHP-FPM pools, Node.js and Python apps, Redis and cron jobs), its user
+// slice (its SSH and SFTP sessions), and its PHP pools still running
+// outside its slice. A cgroup that does not exist is left out. Memory is
+// the working set: what the processes hold, without the file cache the
+// kernel can take back.
 func (m *Manager) Usage(accounts []Account) ([]Usage, error) {
 	outside, err := m.poolsOutsideSlices()
 	if err != nil {

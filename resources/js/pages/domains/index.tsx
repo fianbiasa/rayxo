@@ -91,6 +91,15 @@ type DomainRow = {
     parent_id: number | null;
     parent_display_name: string | null;
     children_count: number;
+    /** What deleting it takes along, counted over it and its subdomains and pointers. */
+    deleted_with: {
+        dns_zone: boolean;
+        mailboxes: number;
+        forwarders: number;
+        ftp_accounts: number;
+        apps: number;
+        site_entries: number;
+    };
     php_version: string;
     php_settings: Record<string, string>;
     php_settings_changed: boolean;
@@ -1467,6 +1476,91 @@ function RemoveSslForm({
     );
 }
 
+/**
+ * What deleting a website takes with it besides the website itself, as the
+ * lines of its confirmation; mail is the part that cannot come back.
+ */
+function deletedWith(
+    domain: DomainRow,
+): { key: string; text: string; danger?: boolean }[] {
+    const deleted = domain.deleted_with;
+    const lines: { key: string; text: string; danger?: boolean }[] = [];
+
+    if (domain.children_count > 0) {
+        lines.push({
+            key: 'children',
+            text: tc(
+                'Its :count subdomain or pointer|Its :count subdomains and pointers',
+                domain.children_count,
+            ),
+        });
+    }
+
+    if (deleted.mailboxes > 0) {
+        lines.push({
+            key: 'mailboxes',
+            text: tc(
+                ':count email account and all its mail, for good|:count email accounts and all their mail, for good',
+                deleted.mailboxes,
+            ),
+            danger: true,
+        });
+    }
+
+    if (deleted.forwarders > 0) {
+        lines.push({
+            key: 'forwarders',
+            text: tc(
+                ':count email forwarder|:count email forwarders',
+                deleted.forwarders,
+            ),
+        });
+    }
+
+    if (deleted.dns_zone) {
+        lines.push({
+            key: 'dns',
+            text: t('Its DNS zone with every record in it'),
+        });
+    }
+
+    if (deleted.ftp_accounts > 0) {
+        lines.push({
+            key: 'ftp',
+            text: tc(
+                ':count FTP account|:count FTP accounts',
+                deleted.ftp_accounts,
+            ),
+        });
+    }
+
+    if (deleted.apps > 0) {
+        lines.push({
+            key: 'apps',
+            text: tc(
+                'The settings of :count Node.js or Python app|The settings of :count Node.js or Python apps',
+                deleted.apps,
+            ),
+        });
+    }
+
+    if (deleted.site_entries > 0) {
+        lines.push({
+            key: 'sites',
+            text: tc(
+                ':count site on the WordPress or Apps page; its files and database stay|:count sites on the WordPress and Apps pages; their files and databases stay',
+                deleted.site_entries,
+            ),
+        });
+    }
+
+    if (domain.ssl_status === 'active') {
+        lines.push({ key: 'ssl', text: t('Its SSL certificate') });
+    }
+
+    return lines;
+}
+
 function DeleteDomainForm({
     domain,
     onSuccess,
@@ -1474,6 +1568,8 @@ function DeleteDomainForm({
     domain: DomainRow;
     onSuccess: () => void;
 }) {
+    const deleted = deletedWith(domain);
+
     return (
         <Form
             {...destroy.form(domain.id)}
@@ -1503,12 +1599,28 @@ function DeleteDomainForm({
                                           ),
                                       },
                                   )}
-                            {domain.ssl_status === 'active' &&
-                                ` ${t('Its SSL certificate is deleted too.')}`}
-                            {domain.children_count > 0 &&
-                                ` ${tc("This domain's :count subdomain or pointer is deleted too.|This domain's :count subdomains and pointers are deleted too.", domain.children_count)}`}
                         </DialogDescription>
                     </DialogHeader>
+
+                    {deleted.length > 0 && (
+                        <div className="grid gap-1 text-sm">
+                            <p className="font-medium">{t('Also deleted:')}</p>
+                            <ul className="grid list-disc gap-1 pl-4 text-muted-foreground">
+                                {deleted.map((item) => (
+                                    <li
+                                        key={item.key}
+                                        className={
+                                            item.danger
+                                                ? 'font-medium text-destructive'
+                                                : undefined
+                                        }
+                                    >
+                                        {item.text}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
 
                     <InputError message={errors.domain} />
 

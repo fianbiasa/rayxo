@@ -285,7 +285,7 @@ export function PackageForm({
                                       "The most the reseller may give each of its accounts, not combined. The reseller's hosting packages can't go over it, and the server always applies the smaller one.",
                                   )
                                 : t(
-                                      "What each account may use at once. The server applies it to the account's PHP, cron jobs and SSH sessions. A change restarts the PHP of accounts that aren't limited yet.",
+                                      "What each account may use at once. The server applies it to the account's PHP, Node.js and Python apps, Redis, cron jobs and SSH sessions. A change restarts the PHP of accounts that aren't limited yet.",
                                   )
                         }
                     >
