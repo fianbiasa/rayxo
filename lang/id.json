@@ -2901,7 +2901,7 @@
     "This domain's :count subdomain or pointer is deleted too.|This domain's :count subdomains and pointers are deleted too.": ":count subdomain dan pointer milik domain ini ikut dihapus.",
     "This domain's existing email accounts can still sign in (IMAP and webmail) to move old mail, but they don't receive new mail; its forwarders and catch-all don't apply. If this domain's DNS is managed outside this server (Cloudflare, for example), change its records there.": "Akun email domain ini yang sudah ada tetap bisa login (IMAP dan webmail) untuk memindahkan email lama, tapi tidak menerima email baru; forwarder dan catch-all-nya tidak berlaku. Kalau DNS domain ini dikelola di luar server ini (misalnya Cloudflare), ubah record-nya di sana.",
     "This domain, or one it is part of, is a website on this server.": "Domain ini, atau domain induknya, adalah website di server ini.",
-    "This downloads about 20 MB and reloads every PHP pool, so it can take about a minute.": "Proses ini mengunduh sekitar 20 MB dan memuat ulang semua pool PHP, jadi bisa memakan waktu sekitar satu menit.",
+    "This downloads about 29 MB (21 MB on ARM64) and reloads every PHP pool, so it can take about a minute.": "Proses ini mengunduh sekitar 29 MB (21 MB di ARM64) dan memuat ulang semua pool PHP, jadi bisa memakan waktu sekitar satu menit.",
     "This email account already has :count filter, the maximum.|This email account already has :count filters, the maximum.": "Akun email ini sudah punya :count filter, batas maksimalnya.",
     "This email account is not ready yet. Try again in a moment.": "Akun email ini belum siap. Coba lagi sebentar lagi.",
     "This email account is suspended: it cannot sign in until it is unsuspended.": "Akun email ini dinonaktifkan: tidak bisa login sampai diaktifkan lagi.",
@@ -3455,5 +3455,9 @@
     "This server has no C compiler, so pip installs only packages that come ready-built: choose those, such as PyMySQL instead of mysqlclient, or psycopg2-binary instead of psycopg2.": "Server ini tidak punya C compiler, jadi pip hanya bisa memasang paket yang sudah jadi (siap pakai): pilih paket seperti itu, misalnya PyMySQL alih-alih mysqlclient, atau psycopg2-binary alih-alih psycopg2.",
     "Turn on Python": "Nyalakan Python",
     "Turn the Python app on first.": "Nyalakan aplikasi Python dulu.",
-    "WSGI (Flask, Django)": "WSGI (Flask, Django)"
+    "WSGI (Flask, Django)": "WSGI (Flask, Django)",
+    "Its domain has a WordPress site now.": "Domainnya kini punya situs WordPress.",
+    "Its domain serves an app now.": "Domainnya kini menyajikan aplikasi.",
+    "This domain has a WordPress site, which the Node.js app would take the place of.": "Domain ini punya situs WordPress, yang akan tergantikan oleh aplikasi Node.js.",
+    "This domain serves an app; delete the app before turning on Node.js.": "Domain ini menyajikan aplikasi; hapus aplikasinya dulu sebelum menyalakan Node.js."
 }

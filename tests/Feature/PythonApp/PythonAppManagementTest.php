@@ -9,12 +9,14 @@ use App\Enums\PythonAppStatus;
 use App\Enums\PythonAppType;
 use App\Enums\TaskStatus;
 use App\Events\AgentTaskFinished;
+use App\Models\AppInstallation;
 use App\Models\AuditLog;
 use App\Models\Domain;
 use App\Models\NodeApp;
 use App\Models\PythonApp;
 use App\Models\Task;
 use App\Models\User;
+use App\Models\WordpressSite;
 use App\Services\AccountService;
 use App\Services\AppService;
 use App\Services\DomainService;
@@ -424,6 +426,24 @@ class PythonAppManagementTest extends TestCase
 
         $this->assertSame(['free.com'], app(AppService::class)->domainsFor($this->account)->pluck('name')->all());
         $this->assertSame(['free.com'], app(WordpressService::class)->websiteFolders($this->account)->pluck('name')->values()->all());
+    }
+
+    public function test_a_domain_with_a_wordpress_site_or_another_app_runs_no_python_app()
+    {
+        WordpressSite::factory()->for($this->domain)->create();
+        $shop = Domain::factory()->for($this->account, 'account')->create(['name' => 'shop.com']);
+        AppInstallation::factory()->for($shop)->create();
+
+        $this->actingAs($this->account)
+            ->post(route('domains.python-app.store', $this->domain), ['type' => 'wsgi', 'module' => 'app:app', 'env' => []])
+            ->assertSessionHasErrors(['python_app' => 'This domain has a WordPress site, which the Python app would take the place of.']);
+
+        $this->actingAs($this->account)
+            ->post(route('domains.python-app.store', $shop), ['type' => 'wsgi', 'module' => 'app:app', 'env' => []])
+            ->assertSessionHasErrors(['python_app' => 'This domain serves an app; delete the app before turning on Python.']);
+
+        $this->assertSame(0, PythonApp::query()->count());
+        $this->assertSame(0, Task::query()->count());
     }
 
     public function test_a_suspended_account_cannot_turn_an_app_on()

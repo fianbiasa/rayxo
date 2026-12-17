@@ -6,10 +6,12 @@ use App\Enums\DomainStatus;
 use App\Enums\NodeAppStatus;
 use App\Enums\TaskStatus;
 use App\Events\AgentTaskFinished;
+use App\Models\AppInstallation;
 use App\Models\Domain;
 use App\Models\NodeApp;
 use App\Models\Task;
 use App\Models\User;
+use App\Models\WordpressSite;
 use App\Services\DomainService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
@@ -237,6 +239,26 @@ class NodeAppManagementTest extends TestCase
             ->assertSessionHasErrors('env.0.name');
 
         $this->assertDatabaseCount('node_apps', 0);
+    }
+
+    public function test_a_domain_with_a_wordpress_site_or_another_app_runs_no_node_app()
+    {
+        WordpressSite::factory()->for($this->domain)->create();
+        $shop = Domain::factory()->for($this->account, 'account')->create(['name' => 'shop.com']);
+        AppInstallation::factory()->for($shop)->create();
+
+        // The app would take the whole domain, so the site or app there would
+        // no longer be served.
+        $this->actingAs($this->account)
+            ->post(route('domains.node-app.store', $this->domain), ['entry' => 'index.mjs', 'env' => []])
+            ->assertSessionHasErrors(['node_app' => 'This domain has a WordPress site, which the Node.js app would take the place of.']);
+
+        $this->actingAs($this->account)
+            ->post(route('domains.node-app.store', $shop), ['entry' => 'index.mjs', 'env' => []])
+            ->assertSessionHasErrors(['node_app' => 'This domain serves an app; delete the app before turning on Node.js.']);
+
+        $this->assertSame(0, NodeApp::query()->count());
+        $this->assertSame(0, Task::query()->count());
     }
 
     public function test_updating_changes_the_entry_and_queues_provision()

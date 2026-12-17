@@ -9,6 +9,7 @@ use App\Enums\PythonAppType;
 use App\Enums\TaskStatus;
 use App\Events\AgentTaskFinished;
 use App\Jobs\RunAgentTask;
+use App\Models\AppInstallation;
 use App\Models\AuditLog;
 use App\Models\Database;
 use App\Models\DatabaseUser;
@@ -20,6 +21,7 @@ use App\Models\Package;
 use App\Models\PythonApp;
 use App\Models\Task;
 use App\Models\User;
+use App\Models\WordpressSite;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -172,12 +174,23 @@ class BackupTest extends TestCase
     {
         $second = Domain::factory()->for($this->account, 'account')->create(['name' => 'second.com']);
         $running = $this->nodeApp($second, 'current.mjs', null);
+        $third = Domain::factory()->for($this->account, 'account')->create(['name' => 'third.com']);
+        $this->pythonApp($third, PythonAppType::Wsgi, 'app:app', null);
+        $blog = Domain::factory()->for($this->account, 'account')->create(['name' => 'blog.com']);
+        WordpressSite::factory()->for($blog)->create();
+        $shop = Domain::factory()->for($this->account, 'account')->create(['name' => 'shop.com']);
+        AppInstallation::factory()->for($shop)->create();
 
         $this->agentAnswers('backup.inspect', ['username' => 'budi', 'name' => 'b.tar.gz'], $this->meta([], [
             'node_apps' => [
                 ['domain' => 'tokobudi.com', 'entry' => 'index.mjs', 'env' => [['name' => 'APP_KEY', 'value' => 'secret']]],
                 // The app the domain runs now stays as it is.
                 ['domain' => 'second.com', 'entry' => 'old.mjs', 'env' => []],
+                // A domain that runs a Python app, has a WordPress site or
+                // serves another app now keeps it.
+                ['domain' => 'third.com', 'entry' => 'index.mjs', 'env' => []],
+                ['domain' => 'blog.com', 'entry' => 'index.mjs', 'env' => []],
+                ['domain' => 'shop.com', 'entry' => 'index.mjs', 'env' => []],
                 // Gone, or not what the panel would accept: left out.
                 ['domain' => 'gone.example', 'entry' => 'index.mjs', 'env' => []],
                 ['domain' => 'tokobudi.com', 'entry' => '../../etc/passwd', 'env' => []],
@@ -192,6 +205,7 @@ class BackupTest extends TestCase
         $app = $this->domain->nodeApp()->sole();
         $this->assertSame([false, NodeAppStatus::Restoring, 'index.mjs', ['APP_KEY' => 'secret']], [$app->enabled, $app->status, $app->entry, $app->env]);
         $this->assertSame([true, 'current.mjs'], [$running->fresh()->enabled, $running->fresh()->entry]);
+        $this->assertSame([null, null, null], [$third->nodeApp()->first(), $blog->nodeApp()->first(), $shop->nodeApp()->first()]);
         $this->assertSame(2, NodeApp::query()->count());
         $this->assertSame(['backup.restore'], Task::query()->pluck('action')->all());
 
@@ -273,14 +287,21 @@ class BackupTest extends TestCase
         $running = $this->pythonApp($second, PythonAppType::Wsgi, 'current:app', null);
         $third = Domain::factory()->for($this->account, 'account')->create(['name' => 'third.com']);
         $this->nodeApp($third, 'index.mjs', null);
+        $blog = Domain::factory()->for($this->account, 'account')->create(['name' => 'blog.com']);
+        WordpressSite::factory()->for($blog)->create();
+        $shop = Domain::factory()->for($this->account, 'account')->create(['name' => 'shop.com']);
+        AppInstallation::factory()->for($shop)->create();
 
         $this->agentAnswers('backup.inspect', ['username' => 'budi', 'name' => 'b.tar.gz'], $this->meta([], [
             'python_apps' => [
                 ['domain' => 'tokobudi.com', 'type' => 'asgi', 'module' => 'main:app', 'env' => [['name' => 'SECRET_KEY', 'value' => 'secret']]],
                 // The app the domain runs now stays as it is.
                 ['domain' => 'second.com', 'type' => 'wsgi', 'module' => 'old:app', 'env' => []],
-                // A domain that runs a Node.js app now keeps it.
+                // A domain that runs a Node.js app, has a WordPress site or
+                // serves another app now keeps it.
                 ['domain' => 'third.com', 'type' => 'wsgi', 'module' => 'app:app', 'env' => []],
+                ['domain' => 'blog.com', 'type' => 'wsgi', 'module' => 'app:app', 'env' => []],
+                ['domain' => 'shop.com', 'type' => 'wsgi', 'module' => 'app:app', 'env' => []],
                 // Gone, or not what the panel would accept: left out.
                 ['domain' => 'gone.example', 'type' => 'wsgi', 'module' => 'app:app', 'env' => []],
                 ['domain' => 'tokobudi.com', 'type' => 'wsgi', 'module' => 'app:app --reload', 'env' => []],
@@ -295,7 +316,7 @@ class BackupTest extends TestCase
         $app = $this->domain->pythonApp()->sole();
         $this->assertSame([false, PythonAppStatus::Restoring, PythonAppType::Asgi, 'main:app', ['SECRET_KEY' => 'secret']], [$app->enabled, $app->status, $app->type, $app->module, $app->env]);
         $this->assertSame('current:app', $running->fresh()->module);
-        $this->assertNull($third->pythonApp()->first());
+        $this->assertSame([null, null, null], [$third->pythonApp()->first(), $blog->pythonApp()->first(), $shop->pythonApp()->first()]);
         $this->assertSame(2, PythonApp::query()->count());
         $this->assertSame(['backup.restore'], Task::query()->pluck('action')->all());
 

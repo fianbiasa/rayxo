@@ -366,8 +366,16 @@ class PythonAppService
                 continue;
             }
 
-            if ($domain->nodeApp()->exists()) {
-                $skipped[] = $what.': '.__('Its domain runs a Node.js app now.');
+            // A domain runs one kind of app: what it serves now stays.
+            $skip = match (true) {
+                $domain->nodeApp()->exists() => $what.': '.__('Its domain runs a Node.js app now.'),
+                $domain->appInstallation()->exists() => $what.': '.__('Its domain serves an app now.'),
+                $domain->wordpressSites()->exists() => $what.': '.__('Its domain has a WordPress site now.'),
+                default => null,
+            };
+
+            if ($skip !== null) {
+                $skipped[] = $skip;
 
                 continue;
             }
