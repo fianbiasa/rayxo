@@ -231,7 +231,9 @@ class AccountBackupRestoreTest extends TestCase
 
         $this->assertSame(['lama_app', 'lama_logs'], PostgresDatabase::query()->where('user_id', $account->id)->orderBy('name')->pluck('name')->all());
         $role = PostgresUser::query()->where('user_id', $account->id)->sole();
-        $this->assertSame(['lama_approle', $password, ['lama_app']], [$role->name, $role->password, $role->databases()->pluck('name')->all()]);
+        $this->assertSame('lama_approle', $role->name);
+        $this->assertSame($password, $role->password);
+        $this->assertSame(['lama_app'], $role->databases()->pluck('name')->all());
 
         // lama_logs had no role to load its dump as: it is made, empty.
         $restoreTask = Task::query()->where('action', 'backup.server_restore')->sole();

@@ -129,7 +129,8 @@ class PostgresBackupTest extends TestCase
         $this->assertSame(['username' => 'budi', 'user' => 'budi_approle', 'password' => $this->backupPassword, 'databases' => ['budi_app']], Task::query()->where('action', 'pg.apply_user')->sole()->payload);
 
         $role = PostgresUser::query()->where('name', 'budi_approle')->sole();
-        $this->assertSame([$this->backupPassword, ['budi_app']], [$role->password, $role->databases()->pluck('name')->all()]);
+        $this->assertSame($this->backupPassword, $role->password);
+        $this->assertSame(['budi_app'], $role->databases()->pluck('name')->all());
 
         $this->assertSame([
             'username' => 'budi', 'name' => 'b.tar.gz', 'files' => false, 'email' => false, 'databases' => [],
@@ -149,7 +150,8 @@ class PostgresBackupTest extends TestCase
             ->assertSessionHasNoErrors();
 
         $role = PostgresUser::query()->where('name', 'budi_approle')->sole();
-        $this->assertSame([$this->newerPassword, ['budi_app']], [$role->password, $role->databases()->pluck('name')->all()]);
+        $this->assertSame($this->newerPassword, $role->password);
+        $this->assertSame(['budi_app'], $role->databases()->pluck('name')->all());
         $this->assertSame([['name' => 'budi_approle', 'password' => $this->newerPassword]], Task::query()->where('action', 'backup.restore')->sole()->payload['postgres_owners']);
     }
 
