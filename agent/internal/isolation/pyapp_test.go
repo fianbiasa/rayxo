@@ -86,11 +86,13 @@ func TestPythonAppsServeTheirDomains(t *testing.T) {
 	waitForWebsite(t, asgiSite.domain)
 
 	flask := pythonApp{
-		site:     site,
-		kind:     "wsgi",
-		module:   "app:app",
-		files:    map[string]string{"requirements.txt": "flask\n", "app.py": flaskApp},
-		greeting: "wsgi-" + randomHex(t, 4),
+		site:   site,
+		kind:   "wsgi",
+		module: "app:app",
+		files:  map[string]string{"requirements.txt": "flask\n", "app.py": flaskApp},
+		// What systemd would change in an unquoted EnvironmentFile value:
+		// quotes, a backslash, a variable, a backtick and spaces at the ends.
+		greeting: " wsgi-" + randomHex(t, 4) + ` "q" 'a' \b $HOME ${PATH} ` + "`id` ",
 	}
 	flask.answer = "flask " + flask.greeting + " master="
 

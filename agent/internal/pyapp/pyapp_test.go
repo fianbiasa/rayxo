@@ -177,8 +177,8 @@ func TestProvisionWritesEnvUnitAndStarts(t *testing.T) {
 	for _, want := range []string{
 		"PYTHONUNBUFFERED=1\n",
 		"WEB_CONCURRENCY=2\n",
-		"DATABASE_URL=postgres://u:p@127.0.0.1/db\n",
-		"SECRET_KEY=secret\n",
+		`DATABASE_URL="postgres://u:p@127.0.0.1/db"` + "\n",
+		`SECRET_KEY="secret"` + "\n",
 		"VIRTUAL_ENV=" + venv + "\n",
 		"PATH=" + venv + "/bin:/usr/local/bin:/usr/bin:/bin\n",
 		"RAYXO_PYTHON_SOCKET=" + socket + "\n",
@@ -495,6 +495,68 @@ func TestRestartRestartsAndWaits(t *testing.T) {
 	}
 }
 
+func TestTheEnvFileKeepsEveryValueAsTyped(t *testing.T) {
+	values := map[string]string{
+		"PLAIN":     "secret",
+		"QUOTES":    `"quoted" and 'single'`,
+		"BACKSLASH": `pa\ss\`,
+		"DOLLAR":    "$HOME ${PATH} $(id)",
+		"BACKTICK":  "`id`",
+		"SPACES":    "  both ends  ",
+		"HASH":      "#not-a-comment=still",
+		"EMPTY":     "",
+	}
+
+	m, _, _ := newManager(t)
+	app := newApp(t, m, TypeWSGI)
+	app.Env = values
+	lines := map[string]string{}
+
+	for _, line := range strings.Split(string(m.renderEnv(app)), "\n") {
+		if key, value, ok := strings.Cut(line, "="); ok && !strings.HasPrefix(line, "#") {
+			lines[key] = value
+		}
+	}
+
+	if got, want := lines["BACKSLASH"], `"pa\\ss\\"`; got != want {
+		t.Errorf("BACKSLASH line = %s, want %s", got, want)
+	}
+
+	for key, want := range values {
+		if got := systemdDoubleQuoted(t, lines[key]); got != want {
+			t.Errorf("%s reaches the app as %q, want %q (line %s)", key, got, want, lines[key])
+		}
+	}
+}
+
+// systemdDoubleQuoted reads a double-quoted EnvironmentFile value the way
+// systemd does (systemd.exec(5)): a backslash before one of "\`$ keeps that
+// character alone, before anything else both stay.
+func systemdDoubleQuoted(t *testing.T, value string) string {
+	t.Helper()
+
+	if len(value) < 2 || value[0] != '"' || value[len(value)-1] != '"' {
+		t.Fatalf("%s is not in double quotes", value)
+	}
+
+	var out strings.Builder
+
+	inner := value[1 : len(value)-1]
+	for i := 0; i < len(inner); i++ {
+		switch {
+		case inner[i] == '\\' && i+1 < len(inner) && strings.ContainsRune("\"\\`$", rune(inner[i+1])):
+			out.WriteByte(inner[i+1])
+			i++
+		case inner[i] == '"':
+			t.Fatalf("%s has an unescaped quote inside", value)
+		default:
+			out.WriteByte(inner[i])
+		}
+	}
+
+	return out.String()
+}
+
 func TestDeprovisionRemovesUnitAndEnv(t *testing.T) {
 	m, rec, _ := newManager(t)
 	app := newApp(t, m, TypeWSGI)
@@ -755,7 +817,7 @@ func TestCheckFindsDriftAndHidesTheAccountsValues(t *testing.T) {
 
 	// Someone changed a secret and the virtualenv by hand.
 	envPath := filepath.Join(m.cfg.ConfDir, "example.com.env")
-	env := strings.Replace(read(t, envPath), "SECRET_KEY=secret", "SECRET_KEY=leaked", 1)
+	env := strings.Replace(read(t, envPath), `SECRET_KEY="secret"`, `SECRET_KEY="leaked"`, 1)
 	env = strings.Replace(env, "VIRTUAL_ENV="+app.WorkDir, "VIRTUAL_ENV=/elsewhere", 1)
 
 	if err := os.WriteFile(envPath, []byte(env), 0o600); err != nil {
