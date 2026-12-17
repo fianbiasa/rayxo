@@ -80,7 +80,7 @@ func TestAccountMethodsLockTheAccount(t *testing.T) {
 	}
 
 	system := newFakeSystem()
-	for name, method := range accountMethods(system, system, system, system.redis(), system.quotaManager(), system.databases(), system.postgres(), system, system.limits()) {
+	for name, method := range accountMethods(system, system, system.nodeapps(), system.pyapps(), system.redis(), system.quotaManager(), system.databases(), system.postgres(), system, system.limits()) {
 		if name == "quota.report" {
 			if method.LockKey != nil {
 				t.Fatal("quota.report only reads, but locks")
@@ -223,10 +223,10 @@ func TestSuspendLocksTheAccount(t *testing.T) {
 		t.Fatalf("unexpected result %s", result)
 	}
 
-	// The Node.js apps and then their Redis are stopped through systemd after
-	// the website shows the suspended page and before the kill: a killed app or
-	// Redis would be restarted.
-	assertCalls(t, system, "lookup budi", "lock budi", "shell budi /usr/sbin/nologin", "web suspend budi", "node stop budi", "redis stop budi", "kill 1001", "db lock budi", "pg lock budi")
+	// The Node.js and Python apps and then their Redis are stopped through
+	// systemd after the website shows the suspended page and before the kill:
+	// a killed app or Redis would be restarted.
+	assertCalls(t, system, "lookup budi", "lock budi", "shell budi /usr/sbin/nologin", "web suspend budi", "node stop budi", "python stop budi", "redis stop budi", "kill 1001", "db lock budi", "pg lock budi")
 }
 
 func TestUnsuspendUnlocksTheAccount(t *testing.T) {
@@ -246,7 +246,7 @@ func TestUnsuspendUnlocksTheAccount(t *testing.T) {
 	// (suspended.inc is gone, or their units would refuse to start) and the
 	// databases they may connect to as they start are unlocked; Redis before
 	// the apps that may connect to it as they start.
-	assertCalls(t, system, "lookup budi", "unlock budi", "web unsuspend budi", "db unlock budi", "pg unlock budi", "redis start budi", "node start budi")
+	assertCalls(t, system, "lookup budi", "unlock budi", "web unsuspend budi", "db unlock budi", "pg unlock budi", "redis start budi", "node start budi", "python start budi")
 }
 
 // When the Node.js apps cannot be stopped (or started again), the method
@@ -282,6 +282,37 @@ func TestNodeAppFailuresOfSuspendAndUnsuspendAreReadable(t *testing.T) {
 	}
 }
 
+// When the Python apps cannot be stopped (or started again), the method fails
+// with a readable message, like the Node.js apps.
+func TestPythonAppFailuresOfSuspendAndUnsuspendAreReadable(t *testing.T) {
+	for method, want := range map[string]struct {
+		message string
+		calls   []string
+	}{
+		"account.suspend": {
+			message: "could not stop the Python apps of budi; the agent log has the details",
+			calls:   []string{"lookup budi", "lock budi", "shell budi /usr/sbin/nologin", "web suspend budi", "node stop budi", "python stop budi"},
+		},
+		"account.unsuspend": {
+			message: "could not start the Python apps of budi; the agent log has the details",
+			calls:   []string{"lookup budi", "unlock budi", "web unsuspend budi", "db unlock budi", "pg unlock budi", "redis start budi", "node start budi", "python start budi"},
+		},
+	} {
+		system := newFakeSystem()
+		system.addAccount("budi", 1001)
+		system.pyFailWith = errors.New("systemctl failed")
+
+		_, err := callAccount(t, system, method, map[string]string{"username": "budi"})
+
+		agentErr := assertCode(t, err, rpc.CodeActionFailed)
+		if agentErr.Message != want.message {
+			t.Fatalf("%s: unexpected message %q", method, agentErr.Message)
+		}
+
+		assertCalls(t, system, want.calls...)
+	}
+}
+
 // When the account's Redis cannot be stopped (or started again), the method
 // fails with a readable message. A suspend goes no further, so it does not
 // look done while Redis could still be restarted after the kill; an unsuspend
@@ -293,7 +324,7 @@ func TestRedisFailuresOfSuspendAndUnsuspendAreReadable(t *testing.T) {
 	}{
 		"account.suspend": {
 			message: "could not stop Redis for budi; the agent log has the details",
-			calls:   []string{"lookup budi", "lock budi", "shell budi /usr/sbin/nologin", "web suspend budi", "node stop budi", "redis stop budi"},
+			calls:   []string{"lookup budi", "lock budi", "shell budi /usr/sbin/nologin", "web suspend budi", "node stop budi", "python stop budi", "redis stop budi"},
 		},
 		"account.unsuspend": {
 			message: "could not start Redis for budi; the agent log has the details",
@@ -342,7 +373,7 @@ func TestDeleteRemovesWebsitesKillsProcessesThenRemovesTheAccount(t *testing.T) 
 	}
 
 	assertCalls(t, system, "lookup budi", "web remove budi", "db remove budi", "pg remove budi", "unlimit budi 1001", "kill 1001",
-		"quotaon -p -u /", "setquota -u -- budi 0 0 0 0 /", "crontab remove budi", "userdel budi")
+		"node remove budi", "python remove budi", "quotaon -p -u /", "setquota -u -- budi 0 0 0 0 /", "crontab remove budi", "userdel budi")
 
 	if _, exists := system.users["budi"]; exists {
 		t.Fatal("the user still exists")
@@ -361,9 +392,50 @@ func TestDeleteOfAMissingAccountSucceeds(t *testing.T) {
 		t.Fatalf("unexpected result %s", result)
 	}
 
-	// Web configuration and databases left behind by the account are still
-	// removed.
-	assertCalls(t, system, "lookup budi", "web remove budi", "db remove budi", "pg remove budi", "unlimit budi 0")
+	// Web configuration, databases and app sockets left behind by the
+	// account are still removed.
+	assertCalls(t, system, "lookup budi", "web remove budi", "db remove budi", "pg remove budi", "unlimit budi 0",
+		"node remove budi", "python remove budi")
+}
+
+// When an app's socket directory cannot be removed, account.delete fails with
+// a readable message before the user is deleted, so a retry finishes it.
+func TestAppSocketFailuresOfDeleteAreReadable(t *testing.T) {
+	before := []string{"lookup budi", "web remove budi", "db remove budi", "pg remove budi", "unlimit budi 1001", "kill 1001", "node remove budi"}
+
+	for app, want := range map[string]struct {
+		fail    func(*fakeSystem)
+		message string
+		calls   []string
+	}{
+		"Node.js": {
+			fail:    func(f *fakeSystem) { f.nodeFailWith = errors.New("unlinkat: device or resource busy") },
+			message: "could not remove the Node.js app sockets of budi; the agent log has the details",
+			calls:   before,
+		},
+		"Python": {
+			fail:    func(f *fakeSystem) { f.pyFailWith = errors.New("unlinkat: device or resource busy") },
+			message: "could not remove the Python app sockets of budi; the agent log has the details",
+			calls:   append(slices.Clone(before), "python remove budi"),
+		},
+	} {
+		system := newFakeSystem()
+		system.addAccount("budi", 1001)
+		want.fail(system)
+
+		_, err := callAccount(t, system, "account.delete", map[string]string{"username": "budi"})
+
+		agentErr := assertCode(t, err, rpc.CodeActionFailed)
+		if agentErr.Message != want.message {
+			t.Fatalf("%s: unexpected message %q", app, agentErr.Message)
+		}
+
+		assertCalls(t, system, want.calls...)
+
+		if _, exists := system.users["budi"]; !exists {
+			t.Fatalf("%s: the user was deleted although its app sockets were not", app)
+		}
+	}
 }
 
 func TestWebFailuresOfAccountMethodsAreReadable(t *testing.T) {
@@ -459,10 +531,9 @@ func callAccount(t *testing.T, system accountSystem, method string, params any) 
 		web = unreachableWeb{t}
 	}
 
-	nodeapps, ok := system.(accountNodeApps)
-	if !ok {
-		nodeapps = unreachableNodeApps{t}
-	}
+	var nodeapps accountApps = unreachableNodeApps{t}
+
+	var pyapps accountApps = unreachablePyApps{t}
 
 	var redis accountRedis = unreachableRedis{t}
 
@@ -477,6 +548,8 @@ func callAccount(t *testing.T, system accountSystem, method string, params any) 
 	var limits accountLimits = unreachableLimits{t}
 
 	if fake, ok := system.(*fakeSystem); ok {
+		nodeapps = fake.nodeapps()
+		pyapps = fake.pyapps()
 		redis = fake.redis()
 		quotas = fake.quotaManager()
 		databases = fake.databases()
@@ -485,7 +558,7 @@ func callAccount(t *testing.T, system accountSystem, method string, params any) 
 		limits = fake.limits()
 	}
 
-	registered, ok := accountMethods(system, web, nodeapps, redis, quotas, databases, postgres, jails, limits)[method]
+	registered, ok := accountMethods(system, web, nodeapps, pyapps, redis, quotas, databases, postgres, jails, limits)[method]
 	if !ok {
 		t.Fatalf("unknown method %s", method)
 	}
@@ -555,6 +628,8 @@ type fakeSystem struct {
 	dbFailWith error
 	// nodeFailWith, when set, is returned by the Node.js app methods.
 	nodeFailWith error
+	// pyFailWith, when set, is returned by the Python app methods.
+	pyFailWith error
 	// redisFailWith, when set, is returned by the Redis methods.
 	redisFailWith error
 
@@ -816,20 +891,34 @@ func (f *fakeSystem) RemoveAccount(_ context.Context, user string) error {
 	return f.recordWeb("web remove %s", user)
 }
 
-func (f *fakeSystem) recordNode(format string, args ...any) error {
-	if err := f.record(format, args...); err != nil {
+// fakeAccountNodeApps records the account methods' calls to the Node.js apps
+// with the other calls of its system.
+type fakeAccountNodeApps struct {
+	f *fakeSystem
+}
+
+func (f *fakeSystem) nodeapps() fakeAccountNodeApps {
+	return fakeAccountNodeApps{f: f}
+}
+
+func (n fakeAccountNodeApps) record(format string, args ...any) error {
+	if err := n.f.record(format, args...); err != nil {
 		return err
 	}
 
-	return f.nodeFailWith
+	return n.f.nodeFailWith
 }
 
-func (f *fakeSystem) StopAccount(_ context.Context, user string) error {
-	return f.recordNode("node stop %s", user)
+func (n fakeAccountNodeApps) StopAccount(_ context.Context, user string) error {
+	return n.record("node stop %s", user)
 }
 
-func (f *fakeSystem) StartAccount(_ context.Context, user string) error {
-	return f.recordNode("node start %s", user)
+func (n fakeAccountNodeApps) StartAccount(_ context.Context, user string) error {
+	return n.record("node start %s", user)
+}
+
+func (n fakeAccountNodeApps) RemoveAccount(_ context.Context, user string) error {
+	return n.record("node remove %s", user)
 }
 
 // unreachableNodeApps fails the test when an account method reaches the
@@ -843,8 +932,54 @@ func (u unreachableNodeApps) fail(user string) error {
 	return nil
 }
 
-func (u unreachableNodeApps) StopAccount(_ context.Context, user string) error  { return u.fail(user) }
-func (u unreachableNodeApps) StartAccount(_ context.Context, user string) error { return u.fail(user) }
+func (u unreachableNodeApps) StopAccount(_ context.Context, user string) error   { return u.fail(user) }
+func (u unreachableNodeApps) StartAccount(_ context.Context, user string) error  { return u.fail(user) }
+func (u unreachableNodeApps) RemoveAccount(_ context.Context, user string) error { return u.fail(user) }
+
+// fakePyApps records the account methods' calls to the Python apps with the
+// other calls of its system.
+type fakePyApps struct {
+	f *fakeSystem
+}
+
+func (f *fakeSystem) pyapps() fakePyApps {
+	return fakePyApps{f: f}
+}
+
+func (p fakePyApps) record(format string, args ...any) error {
+	if err := p.f.record(format, args...); err != nil {
+		return err
+	}
+
+	return p.f.pyFailWith
+}
+
+func (p fakePyApps) StopAccount(_ context.Context, user string) error {
+	return p.record("python stop %s", user)
+}
+
+func (p fakePyApps) StartAccount(_ context.Context, user string) error {
+	return p.record("python start %s", user)
+}
+
+func (p fakePyApps) RemoveAccount(_ context.Context, user string) error {
+	return p.record("python remove %s", user)
+}
+
+// unreachablePyApps fails the test when an account method reaches the
+// Python apps it should not.
+type unreachablePyApps struct{ t *testing.T }
+
+func (u unreachablePyApps) fail(user string) error {
+	u.t.Helper()
+	u.t.Fatalf("unexpected Python app call for %s", user)
+
+	return nil
+}
+
+func (u unreachablePyApps) StopAccount(_ context.Context, user string) error   { return u.fail(user) }
+func (u unreachablePyApps) StartAccount(_ context.Context, user string) error  { return u.fail(user) }
+func (u unreachablePyApps) RemoveAccount(_ context.Context, user string) error { return u.fail(user) }
 
 // fakeRedis records the account methods' calls to the account's Redis with the
 // other calls of its system.

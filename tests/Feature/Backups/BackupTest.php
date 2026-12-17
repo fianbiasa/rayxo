@@ -4,6 +4,8 @@ namespace Tests\Feature\Backups;
 
 use App\Agent\AgentClient;
 use App\Enums\NodeAppStatus;
+use App\Enums\PythonAppStatus;
+use App\Enums\PythonAppType;
 use App\Enums\TaskStatus;
 use App\Events\AgentTaskFinished;
 use App\Jobs\RunAgentTask;
@@ -15,6 +17,7 @@ use App\Models\Mailbox;
 use App\Models\MailDomain;
 use App\Models\NodeApp;
 use App\Models\Package;
+use App\Models\PythonApp;
 use App\Models\Task;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -248,6 +251,67 @@ class BackupTest extends TestCase
         $this->assertSame(0, NodeApp::query()->count());
     }
 
+    public function test_a_backup_holds_each_python_app()
+    {
+        $blog = Domain::factory()->subdomainOf($this->domain)->create(['document_root' => 'domains/tokobudi.com/blog']);
+        $this->pythonApp($this->domain, PythonAppType::Asgi, 'main:app', ['SECRET_KEY' => 'secret']);
+        $this->pythonApp($blog, PythonAppType::Wsgi, 'app:app', null);
+
+        $this->actingAs($this->account)
+            ->post(route('backups.store'), ['files' => true, 'email' => false, 'databases' => false])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame([
+            ['domain' => 'tokobudi.com', 'type' => 'asgi', 'module' => 'main:app', 'env' => [['name' => 'SECRET_KEY', 'value' => 'secret']]],
+            ['domain' => 'blog.tokobudi.com', 'type' => 'wsgi', 'module' => 'app:app', 'env' => []],
+        ], Task::query()->sole()->payload['settings']['python_apps']);
+    }
+
+    public function test_restoring_files_brings_back_a_python_app_and_sets_it_up_once_its_files_are_back()
+    {
+        $second = Domain::factory()->for($this->account, 'account')->create(['name' => 'second.com']);
+        $running = $this->pythonApp($second, PythonAppType::Wsgi, 'current:app', null);
+        $third = Domain::factory()->for($this->account, 'account')->create(['name' => 'third.com']);
+        $this->nodeApp($third, 'index.mjs', null);
+
+        $this->agentAnswers('backup.inspect', ['username' => 'budi', 'name' => 'b.tar.gz'], $this->meta([], [
+            'python_apps' => [
+                ['domain' => 'tokobudi.com', 'type' => 'asgi', 'module' => 'main:app', 'env' => [['name' => 'SECRET_KEY', 'value' => 'secret']]],
+                // The app the domain runs now stays as it is.
+                ['domain' => 'second.com', 'type' => 'wsgi', 'module' => 'old:app', 'env' => []],
+                // A domain that runs a Node.js app now keeps it.
+                ['domain' => 'third.com', 'type' => 'wsgi', 'module' => 'app:app', 'env' => []],
+                // Gone, or not what the panel would accept: left out.
+                ['domain' => 'gone.example', 'type' => 'wsgi', 'module' => 'app:app', 'env' => []],
+                ['domain' => 'tokobudi.com', 'type' => 'wsgi', 'module' => 'app:app --reload', 'env' => []],
+            ],
+        ]));
+
+        $this->actingAs($this->account)
+            ->post(route('backups.restore', 'b.tar.gz'), ['files' => true, 'email' => false, 'databases' => []])
+            ->assertSessionHasNoErrors();
+
+        // The app is back but off: set up before its files, it would fail.
+        $app = $this->domain->pythonApp()->sole();
+        $this->assertSame([false, PythonAppStatus::Restoring, PythonAppType::Asgi, 'main:app', ['SECRET_KEY' => 'secret']], [$app->enabled, $app->status, $app->type, $app->module, $app->env]);
+        $this->assertSame('current:app', $running->fresh()->module);
+        $this->assertNull($third->pythonApp()->first());
+        $this->assertSame(2, PythonApp::query()->count());
+        $this->assertSame(['backup.restore'], Task::query()->pluck('action')->all());
+
+        $restore = Task::query()->sole();
+        $restore->markSucceeded([]);
+        event(new AgentTaskFinished($restore));
+
+        // Set up and started as when it is turned on; its domain follows once
+        // it answers.
+        $this->assertSame([false, PythonAppStatus::Preparing], [$app->fresh()->enabled, $app->fresh()->status]);
+        $this->assertSame(
+            ['username' => 'budi', 'domain' => 'tokobudi.com', 'type' => 'asgi'],
+            Task::query()->where('action', 'pyapp.venv')->sole()->payload,
+        );
+    }
+
     public function test_a_backup_of_another_account_or_a_database_it_does_not_hold_is_not_restored()
     {
         $this->mock(AgentClient::class, function (MockInterface $mock) {
@@ -323,6 +387,18 @@ class BackupTest extends TestCase
         $app = new NodeApp;
         $app->domain()->associate($domain);
         $app->forceFill(['entry' => $entry, 'env' => $env, 'enabled' => true, 'status' => NodeAppStatus::Active])->save();
+
+        return $app;
+    }
+
+    /**
+     * @param  array<string, string>|null  $env
+     */
+    private function pythonApp(Domain $domain, PythonAppType $type, string $module, ?array $env): PythonApp
+    {
+        $app = new PythonApp;
+        $app->domain()->associate($domain);
+        $app->forceFill(['type' => $type, 'module' => $module, 'env' => $env, 'enabled' => true, 'status' => PythonAppStatus::Active])->save();
 
         return $app;
     }

@@ -27,6 +27,7 @@ import (
 	"strings"
 	"text/template"
 
+	"rayxo/agent/internal/envfile"
 	"rayxo/agent/internal/runner"
 	"rayxo/agent/internal/validate"
 )
@@ -281,6 +282,24 @@ func (m *Manager) StartAccount(ctx context.Context, user string) error {
 	return m.systemctl(ctx, append([]string{"start"}, units...)...)
 }
 
+// RemoveAccount removes the account's socket directory, for account.delete,
+// once nothing runs as the account any more. Left behind, it would stay in
+// /run until a reboot, owned by a UID a later account may get. RemoveAll also
+// takes the socket of an app that was killed, and a symlink in the directory
+// only loses the link, never what it points to. An account without one
+// succeeds.
+func (m *Manager) RemoveAccount(_ context.Context, user string) error {
+	if err := validate.Username(user); err != nil {
+		return err
+	}
+
+	if err := os.RemoveAll(m.socketDir(user)); err != nil {
+		return fmt.Errorf("remove %s: %w", m.socketDir(user), err)
+	}
+
+	return nil
+}
+
 // accountUnits returns the units of user's apps: those rayxod wrote in
 // UnitDir (rayxo-nodeapp-<domain>.service) whose service runs as user, in
 // name order. Deprovision removes a unit file, so each one is a live app.
@@ -387,7 +406,8 @@ func (m *Manager) renderUnit(app App) ([]byte, error) {
 // renderEnv writes the systemd EnvironmentFile: the account's own variables
 // first, then NODE_ENV and the socket variables, which the manager controls
 // and which therefore win over any the account set. Keys are sorted so the
-// file only changes when its contents do.
+// file only changes when its contents do, and the account's values go through
+// envfile.Value, so the app gets each exactly as typed.
 //
 // The app must listen on the unix socket, not a TCP port: NITRO_UNIX_SOCKET is
 // Nitro's (Nuxt's) own variable, RAYXO_NODE_SOCKET is the explicit one to pass
@@ -408,7 +428,7 @@ func (m *Manager) renderEnv(app App) []byte {
 	sort.Strings(keys)
 
 	for _, key := range keys {
-		buf.WriteString(key + "=" + app.Env[key] + "\n")
+		buf.WriteString(key + "=" + envfile.Value(app.Env[key]) + "\n")
 	}
 
 	socket := m.socketPath(app.User, app.Domain)

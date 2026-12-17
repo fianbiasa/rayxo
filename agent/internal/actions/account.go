@@ -82,13 +82,15 @@ type accountWeb interface {
 	RemoveAccount(ctx context.Context, user string) error
 }
 
-// accountNodeApps is what the account actions need from the Node.js apps:
-// stopping an account's apps when it is suspended, before its processes are
-// killed, and starting them again when it is unsuspended. *nodeapp.Manager
-// implements it.
-type accountNodeApps interface {
+// accountApps is what the account actions need from the Node.js apps and
+// from the Python apps: stopping an account's apps when it is suspended,
+// before its processes are killed, starting them again when it is
+// unsuspended, and removing their socket directory when it is deleted.
+// *nodeapp.Manager and *pyapp.Manager implement it.
+type accountApps interface {
 	StopAccount(ctx context.Context, user string) error
 	StartAccount(ctx context.Context, user string) error
+	RemoveAccount(ctx context.Context, user string) error
 }
 
 // accountRedis is what the account actions need from the account's own Redis:
@@ -154,7 +156,8 @@ type accountInfo struct {
 type accountActions struct {
 	system    accountSystem
 	web       accountWeb
-	nodeapps  accountNodeApps
+	nodeapps  accountApps
+	pyapps    accountApps
 	redis     accountRedis
 	quotas    accountQuota
 	databases accountDatabases
@@ -166,8 +169,8 @@ type accountActions struct {
 // accountMethods returns the account.* and quota.* methods by name. Calls
 // for the same username run one at a time; quota.report only reads and
 // locks nothing.
-func accountMethods(system accountSystem, web accountWeb, nodeapps accountNodeApps, redis accountRedis, quotas accountQuota, databases, postgres accountDatabases, jails accountJails, limits accountLimits) map[string]rpc.Method {
-	accounts := accountActions{system: system, web: web, nodeapps: nodeapps, redis: redis, quotas: quotas, databases: databases, postgres: postgres, jails: jails, limits: limits}
+func accountMethods(system accountSystem, web accountWeb, nodeapps, pyapps accountApps, redis accountRedis, quotas accountQuota, databases, postgres accountDatabases, jails accountJails, limits accountLimits) map[string]rpc.Method {
+	accounts := accountActions{system: system, web: web, nodeapps: nodeapps, pyapps: pyapps, redis: redis, quotas: quotas, databases: databases, postgres: postgres, jails: jails, limits: limits}
 
 	return map[string]rpc.Method{
 		"account.create":       {Handler: accounts.create, LockKey: accountLockKey},
@@ -302,12 +305,16 @@ func (a accountActions) suspend(ctx context.Context, raw json.RawMessage) (any, 
 		return nil, webError(err, "account "+user.Name)
 	}
 
-	// Stop the Node.js apps and then the Redis they may use through systemd
-	// before the kill below: a killed app or Redis would only be restarted
-	// (Restart=on-failure). Now that the account's suspended.inc exists, they
-	// do not start again until it is unsuspended.
+	// Stop the Node.js and Python apps and then the Redis they may use
+	// through systemd before the kill below: a killed app or Redis would only
+	// be restarted (Restart=on-failure). Now that the account's suspended.inc
+	// exists, they do not start again until it is unsuspended.
 	if err := a.nodeapps.StopAccount(ctx, user.Name); err != nil {
 		return nil, nodeappError(err, "stop the Node.js apps of "+user.Name)
+	}
+
+	if err := a.pyapps.StopAccount(ctx, user.Name); err != nil {
+		return nil, pyappError(err, "stop the Python apps of "+user.Name)
 	}
 
 	if err := a.redis.Stop(ctx, user.Name); err != nil {
@@ -333,7 +340,7 @@ func (a accountActions) suspend(ctx context.Context, raw json.RawMessage) (any, 
 }
 
 // unsuspend unlocks the account's password, serves its websites again and
-// starts its PHP, its Redis and its Node.js apps.
+// starts its PHP, its Redis and its Node.js and Python apps.
 func (a accountActions) unsuspend(ctx context.Context, raw json.RawMessage) (any, error) {
 	user, err := a.existingAccount(ctx, raw)
 	if err != nil {
@@ -356,16 +363,20 @@ func (a accountActions) unsuspend(ctx context.Context, raw json.RawMessage) (any
 		return nil, postgresError(err, "unlock the PostgreSQL roles of "+user.Name)
 	}
 
-	// Redis and then the Node.js apps last: they may start only now that
-	// suspended.inc is gone, an app that connects to its database or its Redis
-	// as it starts finds them ready, and one that does not start leaves the
-	// rest of the account unsuspended.
+	// Redis and then the Node.js and Python apps last: they may start only
+	// now that suspended.inc is gone, an app that connects to its database or
+	// its Redis as it starts finds them ready, and one that does not start
+	// leaves the rest of the account unsuspended.
 	if err := a.redis.Start(ctx, user.Name); err != nil {
 		return nil, redisError(err, "start Redis for "+user.Name)
 	}
 
 	if err := a.nodeapps.StartAccount(ctx, user.Name); err != nil {
 		return nil, nodeappError(err, "start the Node.js apps of "+user.Name)
+	}
+
+	if err := a.pyapps.StartAccount(ctx, user.Name); err != nil {
+		return nil, pyappError(err, "start the Python apps of "+user.Name)
 	}
 
 	return struct{}{}, nil
@@ -417,11 +428,22 @@ func (a accountActions) remove(ctx context.Context, raw json.RawMessage) (any, e
 	}
 
 	if !found {
+		// With the user gone, what its apps left in /run goes all the same.
+		if err := a.removeAppSockets(ctx, params.Username); err != nil {
+			return nil, err
+		}
+
 		return struct{}{}, nil
 	}
 
 	if err := a.system.KillProcesses(ctx, user.UID); err != nil {
 		return nil, systemError(err)
+	}
+
+	// With every process of the account gone, nothing listens on its apps'
+	// sockets any more, and nothing makes their directories again.
+	if err := a.removeAppSockets(ctx, params.Username); err != nil {
+		return nil, err
 	}
 
 	// Quota limits belong to the UID, not the user: without this, the next
@@ -439,6 +461,21 @@ func (a accountActions) remove(ctx context.Context, raw json.RawMessage) (any, e
 	}
 
 	return struct{}{}, nil
+}
+
+// removeAppSockets removes the socket directories of the account's Node.js
+// and Python apps, for account.delete. The apps themselves are gone by then:
+// the panel deletes the account's domains first.
+func (a accountActions) removeAppSockets(ctx context.Context, user string) error {
+	if err := a.nodeapps.RemoveAccount(ctx, user); err != nil {
+		return nodeappError(err, "remove the Node.js app sockets of "+user)
+	}
+
+	if err := a.pyapps.RemoveAccount(ctx, user); err != nil {
+		return pyappError(err, "remove the Python app sockets of "+user)
+	}
+
+	return nil
 }
 
 // existingAccount decodes params and returns the rayxo account they

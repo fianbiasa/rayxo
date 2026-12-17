@@ -1384,6 +1384,15 @@ DEBCONF
         quietly "${apt[@]}" install nodejs
     fi
 
+    # Python for accounts that run a Python app (the agent's pyapp.* services
+    # run gunicorn from the account's own virtualenv): python3-venv makes the
+    # virtualenvs, with pip inside them; python3-pip is pip for the server's
+    # own Python; python3-dev holds the headers a package builds against. No C
+    # compiler (build-essential, which python3-pip recommends): most packages
+    # come as ready-built wheels, and an admin who needs one compiled installs
+    # build-essential.
+    quietly "${apt[@]}" install --no-install-recommends python3-venv python3-pip python3-dev
+
     # GoAccess makes the visitor reports of websites (the agent's stats.report).
     quietly "${apt[@]}" install --no-install-recommends goaccess
 

@@ -366,6 +366,10 @@ type Site struct {
 	// nodeapp package manages; such a domain gets no PHP pool and no Apache
 	// vhost.
 	NodeApp bool
+	// PythonApp serves the domain the same way from the account's Python app
+	// (gunicorn) on its unix socket, which the pyapp package manages. A domain
+	// runs one kind of app at most.
+	PythonApp bool
 	// ModSecurity overrides the global ModSecurity (WAF) engine state for the
 	// site; empty inherits the server-wide default.
 	ModSecurity ModSecurityMode
@@ -406,6 +410,10 @@ func (m ModSecurityMode) EngineDirective() string {
 	}
 }
 
+// app reports whether the site is served by an app of the account, a Node.js
+// or a Python app, rather than by Apache and PHP.
+func (s Site) app() bool { return s.NodeApp || s.PythonApp }
+
 // kind returns the Kind of the site, KindDomain when it is not set.
 func (s Site) kind() Kind {
 	if s.Kind == "" {
@@ -429,6 +437,10 @@ func (s Site) Validate() error {
 
 	if s.CustomCertificate && !s.SSL {
 		return errors.New("a custom certificate needs SSL")
+	}
+
+	if s.NodeApp && s.PythonApp {
+		return errors.New("a domain runs a Node.js app or a Python app, not both")
 	}
 
 	if s.CertificateDomain != "" {
@@ -608,7 +620,7 @@ func (m *Manager) ApplyDomain(ctx context.Context, site Site) (string, error) {
 		return "", err
 	}
 
-	if site.Kind != KindForward && !site.NoPHP && !site.NodeApp {
+	if site.Kind != KindForward && !site.NoPHP && !site.app() {
 		if err := m.applyPool(ctx, site); err != nil {
 			return "", err
 		}
@@ -1062,7 +1074,7 @@ func (m *Manager) applyVhosts(ctx context.Context, site Site) error {
 
 	var apache []byte
 
-	if site.kind() != KindForward && !site.NodeApp {
+	if site.kind() != KindForward && !site.app() {
 		apache, err = render("apache-vhost.conf.tmpl", data)
 		if err != nil {
 			return err

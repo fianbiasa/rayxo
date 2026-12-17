@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"rayxo/agent/internal/fpmpool"
+	"rayxo/agent/internal/pyapp"
 	"regexp"
 	"strings"
 	"text/template"
@@ -98,10 +99,12 @@ type siteData struct {
 	CGI bool
 	// Suspended answers every request with the unavailable page.
 	Suspended bool
-	// NodeApp reverse-proxies the domain to the account's Node.js app instead
-	// of to Apache; NodeProxyTo is that app's localhost address.
-	NodeApp     bool
-	NodeProxyTo string
+	// App reverse-proxies the domain to the account's Node.js or Python app
+	// instead of to Apache; AppProxyTo is that app's unix socket address.
+	// AppMaxBodySize is the largest request body Nginx passes to the app.
+	App            bool
+	AppProxyTo     string
+	AppMaxBodySize string
 	// ModSecEngine is the SecRuleEngine value for a per-site WAF override
 	// ("Off", "DetectionOnly" or "On"); empty inherits the server-wide
 	// default, so the vhost emits no override.
@@ -259,8 +262,9 @@ func (m *Manager) siteData(site Site) siteData {
 		PHPPattern:        phpPattern(site.PHPExtensions),
 		CGI:               site.CGI,
 		Suspended:         site.Suspended,
-		NodeApp:           site.NodeApp,
-		NodeProxyTo:       nodeProxyTo(site),
+		App:               site.app(),
+		AppProxyTo:        appProxyTo(site),
+		AppMaxBodySize:    appMaxBodySize(site),
 		ModSecEngine:      site.ModSecurity.EngineDirective(),
 		ModSecAuditLog:    filepath.Join(m.cfg.LogDir, site.Domain+".modsec_audit.log"),
 		CustomNginx:       m.cfg.CustomNginx,
@@ -268,24 +272,40 @@ func (m *Manager) siteData(site Site) siteData {
 	}
 }
 
-// nodeProxyTo is the address of the domain's Node.js app, or "" when the domain
-// is not in Node app mode. The app listens on a per-account unix socket, not a
+// appProxyTo is the address of the domain's Node.js or Python app, or "" when
+// the domain runs no app. The app listens on a per-account unix socket, not a
 // loopback TCP port, so no other tenant can reach it; the path matches the one
-// the nodeapp package points the app at (socketRoot/<user>/<domain>.sock). An
-// alias has no app of its own: it shows the website of its parent, so it
-// proxies to the parent's app. The trailing colon ends the socket path in
-// Nginx's http://unix:<path>: syntax.
-func nodeProxyTo(site Site) string {
-	if !site.NodeApp {
-		return ""
-	}
-
+// the nodeapp package points a Node.js app at (socketRoot/<user>/<domain>.sock)
+// and the one pyapp.SocketPath gives a Python app. An alias has no app of its
+// own: it shows the website of its parent, so it proxies to the parent's app.
+// The trailing colon ends the socket path in Nginx's http://unix:<path>:
+// syntax.
+func appProxyTo(site Site) string {
 	app := site.Domain
 	if site.kind() == KindAlias {
 		app = site.Parent
 	}
 
-	return "http://unix:" + nodeSocketRoot + "/" + site.User + "/" + app + ".sock:"
+	switch {
+	case site.NodeApp:
+		return "http://unix:" + nodeSocketRoot + "/" + site.User + "/" + app + ".sock:"
+	case site.PythonApp:
+		return "http://unix:" + pyapp.SocketPath(pyapp.SocketRoot, site.User, app) + ":"
+	default:
+		return ""
+	}
+}
+
+// appMaxBodySize is the largest request body Nginx passes to the domain's
+// Node.js or Python app: that of a PHP website (256 MB, or its POST limit
+// when larger), as Nginx's own 1 MB would refuse an upload before it reached
+// the app.
+func appMaxBodySize(site Site) string {
+	if !site.NodeApp && !site.PythonApp {
+		return ""
+	}
+
+	return clientMaxBodySize(site.PHPSettings)
 }
 
 // sitePoolData returns the pool of site: named after its domain, with a

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Concerns\AppEnvironmentInput;
 use Illuminate\Contracts\Validation\ValidationRule;
 
 /**
@@ -11,6 +12,8 @@ use Illuminate\Contracts\Validation\ValidationRule;
  */
 class NodeAppRequest extends WebsiteSettingsRequest
 {
+    use AppEnvironmentInput;
+
     /**
      * The most environment variables one app may set.
      */
@@ -100,7 +103,7 @@ class NodeAppRequest extends WebsiteSettingsRequest
     {
         $this->merge([
             'entry' => is_string($this->input('entry')) ? trim($this->input('entry')) : $this->input('entry'),
-            'env' => is_array($this->input('env')) ? array_values($this->input('env')) : [],
+            'env' => $this->envInput(),
         ]);
     }
 }

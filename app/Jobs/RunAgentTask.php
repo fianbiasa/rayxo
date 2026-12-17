@@ -51,17 +51,21 @@ class RunAgentTask implements ShouldQueue
         'wordpress.push' => 3 * 3600,
         // Composer downloads the app and its packages.
         'app.install' => 30 * 60,
+        // pip downloads and installs a Python app's packages: a little longer
+        // than the agent's own 30 minutes, so its "took too long" arrives.
+        'pyapp.venv' => 35 * 60,
     ];
 
     /**
      * Tasks that need the ones queued for the account before them done
      * first: a restore fills the databases and mailboxes queued before it,
-     * an install needs the database and user queued just before it, and a
-     * staging copy its subdomain too.
+     * an install needs the database and user queued just before it, a
+     * staging copy its subdomain too, and a Python app's virtualenv the
+     * folder its website's set-up makes.
      *
      * @var list<string>
      */
-    public const WAITS_FOR_EARLIER_TASKS = ['backup.server_restore', 'wordpress.install', 'wordpress.clone', 'app.install'];
+    public const WAITS_FOR_EARLIER_TASKS = ['backup.server_restore', 'wordpress.install', 'wordpress.clone', 'app.install', 'pyapp.venv'];
 
     /**
      * Tasks that run on the backups queue, with the automatic backups,

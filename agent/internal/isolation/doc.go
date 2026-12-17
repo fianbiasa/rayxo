@@ -16,7 +16,12 @@
 // ionCube's real archive of the loader this RAYXO version pins and proves
 // that it installs nothing when checked against a SHA-256 it does not have,
 // and that, turned on through the agent, it runs in every PHP it is made for.
-// Build it with "make isolation" and run it as root on the server:
+// A seventh runs a Flask and a FastAPI app as an account and proves that each
+// answers on its domain with its own variable, restarts, stops while the
+// account is suspended, and gives its domain back to PHP when turned off,
+// that pip works in the account's SSH jail, and that deleting the account
+// leaves no socket folder in /run. Build it with "make isolation"
+// and run it as root on the server:
 //
 //	./isolation.test -test.v
 package isolation

@@ -24,6 +24,7 @@ import (
 	"rayxo/agent/internal/panelport"
 	"rayxo/agent/internal/postgres"
 	"rayxo/agent/internal/procmon"
+	"rayxo/agent/internal/pyapp"
 	"rayxo/agent/internal/quota"
 	"rayxo/agent/internal/reconfigure"
 	"rayxo/agent/internal/redis"
@@ -69,9 +70,10 @@ func Register(registry *rpc.Registry, config Config) {
 	jails := jail.New(jail.DefaultConfig())
 	limits := cgroup.New(cgroup.Config{UnitDir: "/etc/systemd/system", Root: "/sys/fs/cgroup", Run: runner.Run})
 	nodeapps := nodeapp.New(nodeapp.DefaultConfig())
+	pyapps := pyapp.New(pyapp.DefaultConfig())
 	caches := redis.New(redis.DefaultConfig())
 
-	for name, method := range accountMethods(sysuser.System{}, web, nodeapps, caches, quotas, databases, postgresdbs, jails, limits) {
+	for name, method := range accountMethods(sysuser.System{}, web, nodeapps, pyapps, caches, quotas, databases, postgresdbs, jails, limits) {
 		registry.Register(name, method)
 	}
 
@@ -145,6 +147,10 @@ func Register(registry *rpc.Registry, config Config) {
 	}
 
 	for name, method := range nodeappMethods(sysuser.System{}, nodeapps) {
+		registry.Register(name, method)
+	}
+
+	for name, method := range pyappMethods(sysuser.System{}, pyapps) {
 		registry.Register(name, method)
 	}
 

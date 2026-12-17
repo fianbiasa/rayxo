@@ -87,7 +87,8 @@ func New(cfg Config) *Manager {
 
 // Folders of the server's /etc a jail sees, read-only: what the shell,
 // TLS, the MariaDB client and editors need, and nothing that names other
-// accounts. PHP's command line settings are added per version.
+// accounts. PHP's command line settings are added per version, and so are
+// Python's.
 var etcFolders = []string{
 	"alternatives", "ssl", "ca-certificates", "mysql", "profile.d", "ld.so.conf.d",
 	"bash_completion.d", "terminfo", "vim",
@@ -281,6 +282,15 @@ func (m *Manager) mounts(account Account) []Mount {
 			for _, part := range []string{"cli", "mods-available"} {
 				folders = append(folders, filepath.Join("php", version.Name(), part))
 			}
+		}
+	}
+
+	// Python's own settings (/etc/python3 and /etc/python3.<minor>, with the
+	// sitecustomize.py every python3 imports as it starts), so python3 -m venv
+	// and pip work over SSH the way they do for the account's Python apps.
+	if pythons, err := filepath.Glob(filepath.Join(etc, "python3*")); err == nil {
+		for _, python := range pythons {
+			folders = append(folders, filepath.Base(python))
 		}
 	}
 

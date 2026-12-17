@@ -574,6 +574,10 @@ function kindLabel(kind: string): string {
             return t('Node.js (environment)');
         case 'node-unit':
             return t('Node.js (service)');
+        case 'python-env':
+            return t('Python (environment)');
+        case 'python-unit':
+            return t('Python (service)');
         case 'dns-zone':
             return t('DNS zone');
         case 'mail-sieve':

@@ -13,9 +13,12 @@
 #    programs with it, that the WAF lets WordPress's block editor save
 #    while it still refuses an attack, and that the scheduled ClamAV scan
 #    skips sockets but still finds a virus and still fails when clamd
-#    hangs up mid-scan, and that the ionCube Loader is installed only from
+#    hangs up mid-scan, that the ionCube Loader is installed only from
 #    ionCube's archive whose SHA-256 the agent carries, and then runs in
-#    every PHP it is made for.
+#    every PHP it is made for, and that a Flask and a FastAPI app serve
+#    their domains, restart, stop while their account is suspended and
+#    give the domain back to PHP, with pip working in the account's SSH
+#    jail.
 #
 # To test by hand, use a fresh test VPS with --ssh (below). Without --ssh the
 # server is a new virtual machine made with Lima (https://lima-vm.io), as the
@@ -267,10 +270,12 @@ password="Vm!7$(openssl rand -hex 12)"
 printf '%s' "$password" | as_root bash "$remote_dir/check.sh" "$server_hostname" "$PANEL_PORT" "$verify_tls" ||
     die "the admin could not sign in, or the dashboard has no information from the agent"
 
-step "Isolation test: accounts cannot read each other's files; proc_open only where turned on; the WAF lets WordPress save; the ClamAV scan skips sockets, not a clamd that hangs up; the ionCube Loader only from the archive RAYXO trusts"
+step "Isolation test: accounts cannot read each other's files; proc_open only where turned on; the WAF lets WordPress save; the ClamAV scan skips sockets, not a clamd that hangs up; the ionCube Loader only from the archive RAYXO trusts; Python apps serve, restart and stop while suspended"
 # All of its output, so the log shows every test's verdict and what it saw.
-as_root "$remote_dir/isolation.test" -test.v 2>&1 ||
-    die "the isolation, proc_open, WAF, ClamAV or ionCube test failed"
+# Longer than go test's own 10 minutes: the Python apps' virtualenvs download
+# their packages from PyPI.
+as_root "$remote_dir/isolation.test" -test.v -test.timeout 30m 2>&1 ||
+    die "the isolation, proc_open, WAF, ClamAV, ionCube or Python app test failed"
 
 # A migrated app on SQLite (Laravel's default database) needs the pdo_sqlite
 # driver; without php<ver>-sqlite3 it fails with "could not find driver".
@@ -358,6 +363,26 @@ grep -q "map \$http_upgrade \$connection_upgrade" /etc/nginx/conf.d/rayxo-sites.
     || { echo "the \$connection_upgrade map is missing from rayxo-sites.conf"; exit 1; }
 echo "    node $(node --version); connection_upgrade map present"
 ' || die "Node.js is not set up as expected"
+
+# Python is installed for accounts' Python apps: python3 -m venv makes a
+# virtualenv with pip in it. No C compiler comes along: build-essential, which
+# python3-pip recommends, is left out on purpose.
+step "Python makes a virtualenv with pip, without a C compiler"
+as_root bash -c '
+set -e
+for package in python3-venv python3-pip python3-dev; do
+    dpkg-query -W -f="\${Status}" "$package" 2>/dev/null | grep -q "ok installed" || { echo "$package is not installed"; exit 1; }
+done
+if dpkg-query -W -f="\${Status}" build-essential 2>/dev/null | grep -q "ok installed"; then
+    echo "build-essential is installed, but RAYXO leaves the C compiler out"
+    exit 1
+fi
+dir=$(mktemp -d)
+trap "rm -rf \"$dir\"" EXIT
+/usr/bin/python3 -m venv "$dir/venv" || { echo "python3 -m venv failed"; exit 1; }
+pip=$("$dir/venv/bin/python3" -m pip --version) || { echo "the virtualenv has no pip"; exit 1; }
+echo "    $(/usr/bin/python3 --version); in a virtualenv: ${pip%% from *}"
+' || die "Python is not set up as expected"
 
 # Composer is installed for accounts in /usr/local/bin, which every account's
 # jail mounts read-only. It is run as an account runs it, by its own name, so

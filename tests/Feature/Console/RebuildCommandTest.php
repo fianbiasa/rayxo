@@ -37,7 +37,7 @@ class RebuildCommandTest extends TestCase
         User::factory()->admin()->create();
 
         $this->artisan('rayxo:rebuild')
-            ->expectsOutputToContain('Queued: 2 websites, 0 Node.js apps, 2 disk quotas, 2 crontabs, 2 FTP folders, 2 DNS zones, 0 mail domains.')
+            ->expectsOutputToContain('Queued: 2 websites, 0 Node.js apps, 0 Python apps, 2 disk quotas, 2 crontabs, 2 FTP folders, 2 DNS zones, 0 mail domains.')
             ->assertSuccessful();
 
         $this->assertEqualsCanonicalizing(

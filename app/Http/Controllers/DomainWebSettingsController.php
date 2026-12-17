@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Enums\DomainType;
 use App\Enums\ModSecurityMode;
 use App\Enums\PointerMode;
+use App\Enums\PythonAppType;
 use App\Http\Requests\NodeAppRequest;
+use App\Http\Requests\PythonAppRequest;
 use App\Http\Requests\SaveErrorPageRequest;
 use App\Http\Requests\StoreProtectedDirectoryRequest;
 use App\Http\Requests\StoreProtectedLoginRequest;
@@ -106,6 +108,7 @@ class DomainWebSettingsController extends Controller
                 'global' => $this->serverSettings->waf()['mode'],
             ],
             'node_app' => $this->nodeAppProps($domain),
+            'python_app' => $this->pythonAppProps($domain),
             'options' => [
                 'error_page_statuses' => WebSettings::ERROR_PAGE_STATUSES,
                 'static_extensions' => WebSettings::STATIC_EXTENSIONS,
@@ -115,6 +118,7 @@ class DomainWebSettingsController extends Controller
                 'max_mime_types' => WebSettings::MAX_MIME_TYPES,
                 'max_php_extensions' => WebSettings::MAX_PHP_EXTENSIONS,
                 'max_node_env' => NodeAppRequest::MAX_ENV,
+                'max_python_env' => PythonAppRequest::MAX_ENV,
             ],
         ]);
     }
@@ -143,6 +147,36 @@ class DomainWebSettingsController extends Controller
             'enabled' => $app->enabled,
             'status' => $app->status->value,
             'entry' => $app->entry,
+            'env' => $env,
+        ];
+    }
+
+    /**
+     * The domain's Python app for the page: whether the domain is pointed at
+     * it, its status, type, app object and environment (as name/value pairs
+     * the UI edits).
+     *
+     * @return array{enabled: bool, status: string|null, type: string, module: string, env: list<array{name: string, value: string}>}
+     */
+    private function pythonAppProps(Domain $domain): array
+    {
+        $app = $domain->pythonApp;
+
+        if ($app === null) {
+            return ['enabled' => false, 'status' => null, 'type' => PythonAppType::Wsgi->value, 'module' => '', 'env' => []];
+        }
+
+        $env = [];
+
+        foreach ($app->env ?? [] as $name => $value) {
+            $env[] = ['name' => $name, 'value' => $value];
+        }
+
+        return [
+            'enabled' => $app->enabled,
+            'status' => $app->status->value,
+            'type' => $app->type->value,
+            'module' => $app->module,
             'env' => $env,
         ];
     }

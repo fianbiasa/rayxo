@@ -394,7 +394,7 @@ function InstallForm({
                         />
                         <p className="text-xs text-muted-foreground">
                             {t(
-                                'Only domains that run PHP and show nothing else yet (no WordPress site, Node.js app or other app).',
+                                'Only domains that run PHP and show nothing else yet (no WordPress site, Node.js or Python app, or other app).',
                             )}
                         </p>
                         <InputError message={errors.domain_id} />

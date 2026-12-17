@@ -257,6 +257,19 @@ class NodeAppManagementTest extends TestCase
         $this->assertDatabaseHas('tasks', ['action' => 'nodeapp.provision']);
     }
 
+    public function test_a_variable_may_be_empty()
+    {
+        $this->actingAs($this->account)
+            ->post(route('domains.node-app.store', $this->domain), [
+                'entry' => 'index.mjs',
+                'env' => [['name' => 'SENTRY_DSN', 'value' => ''], ['name' => 'APP_KEY', 'value' => 'secret']],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(['SENTRY_DSN' => '', 'APP_KEY' => 'secret'], $this->domain->nodeApp()->sole()->env);
+        $this->assertSame(['SENTRY_DSN' => '', 'APP_KEY' => 'secret'], Task::query()->where('action', 'nodeapp.provision')->sole()->payload['env']);
+    }
+
     public function test_disabling_queues_deprovision_and_reapply_and_removes_the_record()
     {
         $this->enableApp();

@@ -272,6 +272,16 @@ class Domain extends Model
     }
 
     /**
+     * The Python app this domain runs instead of PHP, if any.
+     *
+     * @return HasOne<PythonApp, $this>
+     */
+    public function pythonApp(): HasOne
+    {
+        return $this->hasOne(PythonApp::class);
+    }
+
+    /**
      * The app (Laravel and the like) RAYXO made in this domain's folder, if
      * any; the domain is served from its public folder.
      *

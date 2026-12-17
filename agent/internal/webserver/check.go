@@ -25,7 +25,7 @@ func (m *Manager) CheckDomain(site Site) (drift.Report, error) {
 
 	report.Add(drift.CompareFile("nginx-vhost", m.nginxVhost(site.User, site.Domain), nginx))
 
-	if site.Kind != KindForward && !site.NodeApp {
+	if site.Kind != KindForward && !site.app() {
 		apache, err := render("apache-vhost.conf.tmpl", data)
 		if err != nil {
 			return drift.Report{}, err
@@ -48,7 +48,7 @@ func (m *Manager) CheckDomain(site Site) (drift.Report, error) {
 		}
 	}
 
-	if site.Kind != KindForward && !site.NoPHP && !site.NodeApp {
+	if site.Kind != KindForward && !site.NoPHP && !site.app() {
 		section, err := render("php-fpm-site.conf.tmpl", m.sitePoolData(site))
 		if err != nil {
 			return drift.Report{}, err
