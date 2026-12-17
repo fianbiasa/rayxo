@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
@@ -259,6 +260,36 @@ class Domain extends Model
     public function mailDomain(): HasOne
     {
         return $this->hasOne(MailDomain::class);
+    }
+
+    /**
+     * The domain's email accounts, through its mail settings.
+     *
+     * @return HasManyThrough<Mailbox, MailDomain, $this>
+     */
+    public function mailboxes(): HasManyThrough
+    {
+        return $this->hasManyThrough(Mailbox::class, MailDomain::class);
+    }
+
+    /**
+     * The domain's email forwarders, through its mail settings.
+     *
+     * @return HasManyThrough<MailForwarder, MailDomain, $this>
+     */
+    public function mailForwarders(): HasManyThrough
+    {
+        return $this->hasManyThrough(MailForwarder::class, MailDomain::class);
+    }
+
+    /**
+     * The FTP accounts whose login ends in @<domain>.
+     *
+     * @return HasMany<FtpAccount, $this>
+     */
+    public function ftpAccounts(): HasMany
+    {
+        return $this->hasMany(FtpAccount::class);
     }
 
     /**

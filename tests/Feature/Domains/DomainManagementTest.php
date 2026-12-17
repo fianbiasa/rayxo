@@ -5,9 +5,16 @@ namespace Tests\Feature\Domains;
 use App\Enums\DomainStatus;
 use App\Jobs\RunAgentTask;
 use App\Models\AuditLog;
+use App\Models\DnsZone;
 use App\Models\Domain;
+use App\Models\FtpAccount;
+use App\Models\Mailbox;
+use App\Models\MailDomain;
+use App\Models\MailForwarder;
+use App\Models\NodeApp;
 use App\Models\Task;
 use App\Models\User;
+use App\Models\WordpressSite;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -65,6 +72,31 @@ class DomainManagementTest extends TestCase
                     ->where('is_primary', false)
                     ->where('status', 'active')
                     ->etc()));
+    }
+
+    public function test_the_page_says_what_deleting_a_website_takes_with_it()
+    {
+        $account = User::factory()->create();
+        $domain = Domain::factory()->for($account, 'account')->primary()->create(['name' => 'example.com']);
+        $blog = Domain::factory()->for($account, 'account')->subdomainOf($domain)->create();
+        DnsZone::factory()->create(['user_id' => $account->id, 'domain_id' => $domain->id, 'name' => 'example.com']);
+        $mailDomain = MailDomain::factory()->for($domain)->create();
+        Mailbox::factory()->for($mailDomain)->count(2)->create();
+        MailForwarder::factory()->for($mailDomain)->create();
+        Mailbox::factory()->for(MailDomain::factory()->for($blog))->create();
+        FtpAccount::factory()->create(['user_id' => $account->id, 'domain_id' => $domain->id]);
+        WordpressSite::factory()->for($domain)->create();
+        NodeApp::query()->forceCreate(['domain_id' => $blog->id, 'entry' => 'server.js']);
+
+        $this->actingAs($account)
+            ->get(route('domains.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('domains/index')
+                ->where('domains.0.name', 'example.com')
+                ->where('domains.0.deleted_with', ['dns_zone' => true, 'mailboxes' => 3, 'forwarders' => 1, 'ftp_accounts' => 1, 'apps' => 1, 'site_entries' => 1])
+                ->where('domains.1.name', 'blog.example.com')
+                ->where('domains.1.deleted_with', ['dns_zone' => false, 'mailboxes' => 1, 'forwarders' => 0, 'ftp_accounts' => 0, 'apps' => 1, 'site_entries' => 0]));
     }
 
     public function test_accounts_can_add_a_domain_that_the_agent_then_sets_up()
