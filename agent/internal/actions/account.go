@@ -84,11 +84,13 @@ type accountWeb interface {
 
 // accountApps is what the account actions need from the Node.js apps and
 // from the Python apps: stopping an account's apps when it is suspended,
-// before its processes are killed, and starting them again when it is
-// unsuspended. *nodeapp.Manager and *pyapp.Manager implement it.
+// before its processes are killed, starting them again when it is
+// unsuspended, and removing their socket directory when it is deleted.
+// *nodeapp.Manager and *pyapp.Manager implement it.
 type accountApps interface {
 	StopAccount(ctx context.Context, user string) error
 	StartAccount(ctx context.Context, user string) error
+	RemoveAccount(ctx context.Context, user string) error
 }
 
 // accountRedis is what the account actions need from the account's own Redis:
@@ -426,11 +428,22 @@ func (a accountActions) remove(ctx context.Context, raw json.RawMessage) (any, e
 	}
 
 	if !found {
+		// With the user gone, what its apps left in /run goes all the same.
+		if err := a.removeAppSockets(ctx, params.Username); err != nil {
+			return nil, err
+		}
+
 		return struct{}{}, nil
 	}
 
 	if err := a.system.KillProcesses(ctx, user.UID); err != nil {
 		return nil, systemError(err)
+	}
+
+	// With every process of the account gone, nothing listens on its apps'
+	// sockets any more, and nothing makes their directories again.
+	if err := a.removeAppSockets(ctx, params.Username); err != nil {
+		return nil, err
 	}
 
 	// Quota limits belong to the UID, not the user: without this, the next
@@ -448,6 +461,21 @@ func (a accountActions) remove(ctx context.Context, raw json.RawMessage) (any, e
 	}
 
 	return struct{}{}, nil
+}
+
+// removeAppSockets removes the socket directories of the account's Node.js
+// and Python apps, for account.delete. The apps themselves are gone by then:
+// the panel deletes the account's domains first.
+func (a accountActions) removeAppSockets(ctx context.Context, user string) error {
+	if err := a.nodeapps.RemoveAccount(ctx, user); err != nil {
+		return nodeappError(err, "remove the Node.js app sockets of "+user)
+	}
+
+	if err := a.pyapps.RemoveAccount(ctx, user); err != nil {
+		return pyappError(err, "remove the Python app sockets of "+user)
+	}
+
+	return nil
 }
 
 // existingAccount decodes params and returns the rayxo account they

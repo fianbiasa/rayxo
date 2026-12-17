@@ -163,6 +163,58 @@ func TestProvisionIsIdempotent(t *testing.T) {
 	}
 }
 
+// TestRemoveAccountRemovesItsSocketDirectory removes the account's socket
+// directory with what a killed app left in it, and nothing of another
+// account's or of where a symlink in it points.
+func TestRemoveAccountRemovesItsSocketDirectory(t *testing.T) {
+	m, _ := newManager(t)
+	m.cfg.SocketRoot = t.TempDir()
+
+	mine := filepath.Join(m.cfg.SocketRoot, "budi")
+	other := filepath.Join(m.cfg.SocketRoot, "siti")
+	elsewhere := t.TempDir()
+
+	for _, dir := range []string{mine, other} {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := os.WriteFile(filepath.Join(mine, "example.com.sock"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(elsewhere, "keep"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(elsewhere, filepath.Join(mine, "link")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.RemoveAccount(context.Background(), "budi"); err != nil {
+		t.Fatalf("RemoveAccount: %v", err)
+	}
+
+	if _, err := os.Lstat(mine); !os.IsNotExist(err) {
+		t.Errorf("%s is still there (%v)", mine, err)
+	}
+
+	for _, kept := range []string{other, filepath.Join(elsewhere, "keep")} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("%s should stay: %v", kept, err)
+		}
+	}
+
+	if err := m.RemoveAccount(context.Background(), "budi"); err != nil {
+		t.Errorf("RemoveAccount without a directory: %v", err)
+	}
+
+	if err := m.RemoveAccount(context.Background(), "../etc"); err == nil {
+		t.Error("RemoveAccount took a path for a username")
+	}
+}
+
 // TestTheEnvFileQuotesOnlyValuesSystemdWouldChange checks that the account's
 // values go through envfile.Value, whose tests prove that systemd reads every
 // value back unchanged. Raw, a value ending in a backslash would swallow the

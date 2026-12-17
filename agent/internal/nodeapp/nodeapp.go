@@ -282,6 +282,24 @@ func (m *Manager) StartAccount(ctx context.Context, user string) error {
 	return m.systemctl(ctx, append([]string{"start"}, units...)...)
 }
 
+// RemoveAccount removes the account's socket directory, for account.delete,
+// once nothing runs as the account any more. Left behind, it would stay in
+// /run until a reboot, owned by a UID a later account may get. RemoveAll also
+// takes the socket of an app that was killed, and a symlink in the directory
+// only loses the link, never what it points to. An account without one
+// succeeds.
+func (m *Manager) RemoveAccount(_ context.Context, user string) error {
+	if err := validate.Username(user); err != nil {
+		return err
+	}
+
+	if err := os.RemoveAll(m.socketDir(user)); err != nil {
+		return fmt.Errorf("remove %s: %w", m.socketDir(user), err)
+	}
+
+	return nil
+}
+
 // accountUnits returns the units of user's apps: those rayxod wrote in
 // UnitDir (rayxo-nodeapp-<domain>.service) whose service runs as user, in
 // name order. Deprovision removes a unit file, so each one is a live app.

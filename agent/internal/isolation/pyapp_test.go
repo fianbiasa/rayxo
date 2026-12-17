@@ -62,14 +62,25 @@ type pythonApp struct {
 // with the variable it was given, that a restart starts a new gunicorn, that a
 // suspended account's apps stop and its domains answer 503 until it is
 // unsuspended, that the account can make a virtualenv and use pip in its SSH
-// jail, and that turning an app off gives the domain back to PHP.
+// jail, that turning an app off gives the domain back to PHP, and that
+// deleting the account leaves no socket folder in /run.
 func TestPythonAppsServeTheirDomains(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("runs as root on a RAYXO server")
 	}
 
 	version := newestPHP(t)
-	site := createAccount(t, "py"+randomHex(t, 3), version)
+	username := "py" + randomHex(t, 3)
+
+	// Runs after the account.delete that createAccount registers (cleanups run
+	// last first), once the apps are gone too, as the panel deletes them.
+	t.Cleanup(func() {
+		if _, err := os.Lstat("/run/rayxo-pyapp/" + username); !os.IsNotExist(err) {
+			t.Errorf("/run/rayxo-pyapp/%s is still there after the account was deleted (%v)", username, err)
+		}
+	})
+
+	site := createAccount(t, username, version)
 
 	// The ASGI app gets a website of its own; deleting the account removes it.
 	asgiSite := site

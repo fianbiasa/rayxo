@@ -80,7 +80,7 @@ func TestAccountMethodsLockTheAccount(t *testing.T) {
 	}
 
 	system := newFakeSystem()
-	for name, method := range accountMethods(system, system, system, system.pyapps(), system.redis(), system.quotaManager(), system.databases(), system.postgres(), system, system.limits()) {
+	for name, method := range accountMethods(system, system, system.nodeapps(), system.pyapps(), system.redis(), system.quotaManager(), system.databases(), system.postgres(), system, system.limits()) {
 		if name == "quota.report" {
 			if method.LockKey != nil {
 				t.Fatal("quota.report only reads, but locks")
@@ -373,7 +373,7 @@ func TestDeleteRemovesWebsitesKillsProcessesThenRemovesTheAccount(t *testing.T) 
 	}
 
 	assertCalls(t, system, "lookup budi", "web remove budi", "db remove budi", "pg remove budi", "unlimit budi 1001", "kill 1001",
-		"quotaon -p -u /", "setquota -u -- budi 0 0 0 0 /", "crontab remove budi", "userdel budi")
+		"node remove budi", "python remove budi", "quotaon -p -u /", "setquota -u -- budi 0 0 0 0 /", "crontab remove budi", "userdel budi")
 
 	if _, exists := system.users["budi"]; exists {
 		t.Fatal("the user still exists")
@@ -392,9 +392,50 @@ func TestDeleteOfAMissingAccountSucceeds(t *testing.T) {
 		t.Fatalf("unexpected result %s", result)
 	}
 
-	// Web configuration and databases left behind by the account are still
-	// removed.
-	assertCalls(t, system, "lookup budi", "web remove budi", "db remove budi", "pg remove budi", "unlimit budi 0")
+	// Web configuration, databases and app sockets left behind by the
+	// account are still removed.
+	assertCalls(t, system, "lookup budi", "web remove budi", "db remove budi", "pg remove budi", "unlimit budi 0",
+		"node remove budi", "python remove budi")
+}
+
+// When an app's socket directory cannot be removed, account.delete fails with
+// a readable message before the user is deleted, so a retry finishes it.
+func TestAppSocketFailuresOfDeleteAreReadable(t *testing.T) {
+	before := []string{"lookup budi", "web remove budi", "db remove budi", "pg remove budi", "unlimit budi 1001", "kill 1001", "node remove budi"}
+
+	for app, want := range map[string]struct {
+		fail    func(*fakeSystem)
+		message string
+		calls   []string
+	}{
+		"Node.js": {
+			fail:    func(f *fakeSystem) { f.nodeFailWith = errors.New("unlinkat: device or resource busy") },
+			message: "could not remove the Node.js app sockets of budi; the agent log has the details",
+			calls:   before,
+		},
+		"Python": {
+			fail:    func(f *fakeSystem) { f.pyFailWith = errors.New("unlinkat: device or resource busy") },
+			message: "could not remove the Python app sockets of budi; the agent log has the details",
+			calls:   append(slices.Clone(before), "python remove budi"),
+		},
+	} {
+		system := newFakeSystem()
+		system.addAccount("budi", 1001)
+		want.fail(system)
+
+		_, err := callAccount(t, system, "account.delete", map[string]string{"username": "budi"})
+
+		agentErr := assertCode(t, err, rpc.CodeActionFailed)
+		if agentErr.Message != want.message {
+			t.Fatalf("%s: unexpected message %q", app, agentErr.Message)
+		}
+
+		assertCalls(t, system, want.calls...)
+
+		if _, exists := system.users["budi"]; !exists {
+			t.Fatalf("%s: the user was deleted although its app sockets were not", app)
+		}
+	}
 }
 
 func TestWebFailuresOfAccountMethodsAreReadable(t *testing.T) {
@@ -490,10 +531,7 @@ func callAccount(t *testing.T, system accountSystem, method string, params any) 
 		web = unreachableWeb{t}
 	}
 
-	nodeapps, ok := system.(accountApps)
-	if !ok {
-		nodeapps = unreachableNodeApps{t}
-	}
+	var nodeapps accountApps = unreachableNodeApps{t}
 
 	var pyapps accountApps = unreachablePyApps{t}
 
@@ -510,6 +548,7 @@ func callAccount(t *testing.T, system accountSystem, method string, params any) 
 	var limits accountLimits = unreachableLimits{t}
 
 	if fake, ok := system.(*fakeSystem); ok {
+		nodeapps = fake.nodeapps()
 		pyapps = fake.pyapps()
 		redis = fake.redis()
 		quotas = fake.quotaManager()
@@ -852,20 +891,34 @@ func (f *fakeSystem) RemoveAccount(_ context.Context, user string) error {
 	return f.recordWeb("web remove %s", user)
 }
 
-func (f *fakeSystem) recordNode(format string, args ...any) error {
-	if err := f.record(format, args...); err != nil {
+// fakeAccountNodeApps records the account methods' calls to the Node.js apps
+// with the other calls of its system.
+type fakeAccountNodeApps struct {
+	f *fakeSystem
+}
+
+func (f *fakeSystem) nodeapps() fakeAccountNodeApps {
+	return fakeAccountNodeApps{f: f}
+}
+
+func (n fakeAccountNodeApps) record(format string, args ...any) error {
+	if err := n.f.record(format, args...); err != nil {
 		return err
 	}
 
-	return f.nodeFailWith
+	return n.f.nodeFailWith
 }
 
-func (f *fakeSystem) StopAccount(_ context.Context, user string) error {
-	return f.recordNode("node stop %s", user)
+func (n fakeAccountNodeApps) StopAccount(_ context.Context, user string) error {
+	return n.record("node stop %s", user)
 }
 
-func (f *fakeSystem) StartAccount(_ context.Context, user string) error {
-	return f.recordNode("node start %s", user)
+func (n fakeAccountNodeApps) StartAccount(_ context.Context, user string) error {
+	return n.record("node start %s", user)
+}
+
+func (n fakeAccountNodeApps) RemoveAccount(_ context.Context, user string) error {
+	return n.record("node remove %s", user)
 }
 
 // unreachableNodeApps fails the test when an account method reaches the
@@ -879,8 +932,9 @@ func (u unreachableNodeApps) fail(user string) error {
 	return nil
 }
 
-func (u unreachableNodeApps) StopAccount(_ context.Context, user string) error  { return u.fail(user) }
-func (u unreachableNodeApps) StartAccount(_ context.Context, user string) error { return u.fail(user) }
+func (u unreachableNodeApps) StopAccount(_ context.Context, user string) error   { return u.fail(user) }
+func (u unreachableNodeApps) StartAccount(_ context.Context, user string) error  { return u.fail(user) }
+func (u unreachableNodeApps) RemoveAccount(_ context.Context, user string) error { return u.fail(user) }
 
 // fakePyApps records the account methods' calls to the Python apps with the
 // other calls of its system.
@@ -908,6 +962,10 @@ func (p fakePyApps) StartAccount(_ context.Context, user string) error {
 	return p.record("python start %s", user)
 }
 
+func (p fakePyApps) RemoveAccount(_ context.Context, user string) error {
+	return p.record("python remove %s", user)
+}
+
 // unreachablePyApps fails the test when an account method reaches the
 // Python apps it should not.
 type unreachablePyApps struct{ t *testing.T }
@@ -919,8 +977,9 @@ func (u unreachablePyApps) fail(user string) error {
 	return nil
 }
 
-func (u unreachablePyApps) StopAccount(_ context.Context, user string) error  { return u.fail(user) }
-func (u unreachablePyApps) StartAccount(_ context.Context, user string) error { return u.fail(user) }
+func (u unreachablePyApps) StopAccount(_ context.Context, user string) error   { return u.fail(user) }
+func (u unreachablePyApps) StartAccount(_ context.Context, user string) error  { return u.fail(user) }
+func (u unreachablePyApps) RemoveAccount(_ context.Context, user string) error { return u.fail(user) }
 
 // fakeRedis records the account methods' calls to the account's Redis with the
 // other calls of its system.
