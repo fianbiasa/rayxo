@@ -30,6 +30,7 @@ class DriftService
         'account.check_slice' => 'account.set_quota',
         'redis.check' => 'redis.provision',
         'nodeapp.check' => 'nodeapp.provision',
+        'pyapp.check' => 'pyapp.provision',
         'panel.check_login_domain' => 'panel.add_login_domain',
     ];
 
@@ -42,6 +43,7 @@ class DriftService
         private QuotaService $quotas,
         private RedisService $redis,
         private NodeAppService $nodeApps,
+        private PythonAppService $pythonApps,
         private BrandingService $branding,
         private AuditLogger $audit,
     ) {}
@@ -67,6 +69,7 @@ class DriftService
         $queued += $this->quotas->checkAll($actor);
         $queued += $this->redis->checkAll($actor);
         $queued += $this->nodeApps->checkAll($actor);
+        $queued += $this->pythonApps->checkAll($actor);
         $queued += $this->branding->checkAll($actor);
 
         Setting::query()->updateOrCreate(['key' => self::LAST_SCAN], ['value' => now()->toIso8601ZuluString('microsecond')]);

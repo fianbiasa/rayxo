@@ -6,6 +6,7 @@ use App\Agent\AgentClient;
 use App\Enums\AccountStatus;
 use App\Enums\DomainType;
 use App\Enums\NodeAppStatus;
+use App\Enums\PythonAppStatus;
 use App\Enums\ServerBackupStatus;
 use App\Enums\TaskStatus;
 use App\Events\AgentTaskFinished;
@@ -19,6 +20,7 @@ use App\Models\Domain;
 use App\Models\NodeApp;
 use App\Models\NotificationChannel;
 use App\Models\Package;
+use App\Models\PythonApp;
 use App\Models\ServerBackup;
 use App\Models\Task;
 use App\Models\User;
@@ -258,6 +260,43 @@ class AccountBackupRestoreTest extends TestCase
         // A later restore task of the account starts nothing again.
         event(new AgentTaskFinished($restored));
         $this->assertSame(2, Task::query()->where('action', 'nodeapp.provision')->count());
+    }
+
+    public function test_a_deleted_account_gets_its_python_apps_back_once_its_files_are_restored()
+    {
+        $backup = ServerBackup::factory()->create(['user_id' => null, 'owner_id' => $this->admin->id, 'username' => 'lama', 'size_bytes' => 5000]);
+        $settings = $this->settings(Hash::make('Old-Password-123'));
+        $settings['python_apps'] = [
+            ['domain' => 'lama.example', 'type' => 'wsgi', 'module' => 'app:app', 'env' => [['name' => 'SECRET_KEY', 'value' => 'secret']]],
+            ['domain' => 'gone.example', 'type' => 'wsgi', 'module' => 'app:app', 'env' => []],
+        ];
+        $this->answers['backup.server_inspect'] = $this->meta($settings);
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.backups.restore-account', $backup))
+            ->assertSessionHasNoErrors();
+
+        $created = Task::query()->sole();
+        $created->markSucceeded(['uid' => 1500, 'gid' => 1500]);
+        event(new AgentTaskFinished($created));
+
+        // The app is back but waits for its files; the one whose domain did
+        // not come back is reported.
+        $app = PythonApp::query()->with('domain')->sole();
+        $this->assertSame(['lama.example', false, PythonAppStatus::Restoring], [$app->domain->name, $app->enabled, $app->status]);
+        $this->assertContains('The Python app of gone.example: Its domain did not come back.', AccountRestore::query()->sole()->skipped);
+        $this->assertSame(0, Task::query()->where('action', 'pyapp.venv')->count());
+
+        $restored = Task::query()->where('action', 'backup.server_restore')->sole();
+        $restored->markSucceeded([]);
+        event(new AgentTaskFinished($restored));
+
+        $this->assertSame(PythonAppStatus::Preparing, $app->fresh()->status);
+        $this->assertSame(['username' => 'lama', 'domain' => 'lama.example', 'type' => 'wsgi'], Task::query()->where('action', 'pyapp.venv')->sole()->payload);
+
+        // A later restore task of the account sets nothing up again.
+        event(new AgentTaskFinished($restored));
+        $this->assertSame(1, Task::query()->where('action', 'pyapp.venv')->count());
     }
 
     public function test_the_websites_of_a_deleted_account_made_again_get_their_files_without_a_default_page()

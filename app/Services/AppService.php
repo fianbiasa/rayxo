@@ -209,8 +209,8 @@ class AppService
 
     /**
      * The account's domains an app can be installed for: active domains and
-     * subdomains that run PHP and serve nothing else yet (no app, Node.js
-     * app or WordPress site).
+     * subdomains that run PHP and serve nothing else yet (no app, Node.js or
+     * Python app, or WordPress site).
      *
      * @return Collection<int, Domain>
      */
@@ -222,6 +222,7 @@ class AppService
             ->where('php_enabled', true)
             ->whereDoesntHave('appInstallation')
             ->whereDoesntHave('nodeApp')
+            ->whereDoesntHave('pythonApp')
             ->whereDoesntHave('wordpressSites')
             ->orderBy('name')
             ->get();
@@ -251,6 +252,7 @@ class AppService
             $domain->status !== DomainStatus::Active => __('This domain is still being set up or is already being deleted.'),
             $domain->appInstallation()->exists() => __('This domain serves an app already.'),
             $domain->nodeApp()->exists() => __('This domain runs a Node.js app; turn the app off before installing another.'),
+            $domain->pythonApp()->exists() => __('This domain runs a Python app; turn the app off before installing another.'),
             $domain->wordpressSites()->exists() => __('This domain has a WordPress site, which the app would take the place of.'),
             ! $domain->php_enabled => __('Turn PHP on for this domain before installing an app.'),
             default => null,

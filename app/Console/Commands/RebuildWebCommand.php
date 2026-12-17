@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Services\DomainService;
 use App\Services\NodeAppService;
 use App\Services\PhpVersionService;
+use App\Services\PythonAppService;
 use Illuminate\Console\Command;
 
 /**
@@ -26,7 +27,7 @@ class RebuildWebCommand extends Command
      */
     protected $description = 'Queue the web server configuration of every active website again, e.g. after an upgrade';
 
-    public function handle(DomainService $domains, PhpVersionService $phpVersions, NodeAppService $nodeApps): int
+    public function handle(DomainService $domains, PhpVersionService $phpVersions, NodeAppService $nodeApps, PythonAppService $pythonApps): int
     {
         $phpVersions->forget();
 
@@ -35,6 +36,7 @@ class RebuildWebCommand extends Command
         // socket. An upgrade that changed how apps are served (e.g. a TCP port to
         // a unix socket) would otherwise leave the socket missing.
         $nodeApps = $nodeApps->reapplyAll();
+        $pythonApps = $pythonApps->reapplyAll();
 
         $queued = $domains->reapplyAll();
 
@@ -46,6 +48,12 @@ class RebuildWebCommand extends Command
             $this->components->info($nodeApps === 1
                 ? '1 Node.js app queued for re-provisioning.'
                 : "{$nodeApps} Node.js apps queued for re-provisioning.");
+        }
+
+        if ($pythonApps > 0) {
+            $this->components->info($pythonApps === 1
+                ? '1 Python app queued for re-provisioning.'
+                : "{$pythonApps} Python apps queued for re-provisioning.");
         }
 
         return self::SUCCESS;

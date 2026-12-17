@@ -7,6 +7,7 @@ use App\Enums\DomainStatus;
 use App\Enums\DomainType;
 use App\Enums\NodeAppStatus;
 use App\Enums\PointerMode;
+use App\Enums\PythonAppStatus;
 use App\Enums\Role;
 use App\Enums\SslSource;
 use App\Enums\SslStatus;
@@ -545,6 +546,18 @@ class DomainService
                 $app->setRelation('domain', $domain);
                 $app->forceFill(['status' => NodeAppStatus::Pending])->save();
                 $this->tasks->dispatch('nodeapp.provision', $app->toAgentParams(), $account, $actor);
+            }
+
+            // A Python app runs from the document root too, with its
+            // virtualenv in it: the new folder gets one first, then the app
+            // starts again from there (PythonAppService queues that once the
+            // virtualenv is set up).
+            $pythonApp = $domain->pythonApp;
+
+            if ($pythonApp !== null && $pythonApp->enabled) {
+                $pythonApp->setRelation('domain', $domain);
+                $pythonApp->forceFill(['status' => PythonAppStatus::Preparing])->save();
+                $this->tasks->dispatch('pyapp.venv', $pythonApp->toVenvParams(), $account, $actor);
             }
 
             $domain->children()
@@ -1156,19 +1169,23 @@ class DomainService
             }
         }
 
-        // A domain running a Node.js app is reverse-proxied straight to the
-        // app instead of to Apache/PHP; the agent then writes no PHP pool and
-        // no Apache vhost. An alias of such a domain proxies to the same app;
-        // a redirecting pointer serves nothing of its own.
-        $nodeAppHost = match (true) {
+        // A domain running a Node.js or Python app is reverse-proxied
+        // straight to the app instead of to Apache/PHP; the agent then writes
+        // no PHP pool and no Apache vhost. An alias of such a domain proxies
+        // to the same app; a redirecting pointer serves nothing of its own. A
+        // Python app is enabled only once it started (see PythonAppService).
+        $appHost = match (true) {
             $domain->type === DomainType::Pointer => $domain->pointer_mode === PointerMode::Alias ? $domain->parent : null,
             default => $domain,
         };
 
-        $nodeApp = $nodeAppHost?->nodeApp;
+        $nodeApp = $appHost?->nodeApp;
+        $pythonApp = $appHost?->pythonApp;
 
         if ($nodeApp !== null && $nodeApp->enabled && $domain->pointer_mode !== PointerMode::Redirect) {
             $params['node_app'] = true;
+        } elseif ($pythonApp !== null && $pythonApp->enabled && $domain->pointer_mode !== PointerMode::Redirect) {
+            $params['python_app'] = true;
         }
 
         // An account with addresses of its own is served there only.
@@ -1188,10 +1205,17 @@ class DomainService
      */
     private function dispatchRemove(Domain $domain, User $account, ?User $actor): void
     {
-        // Stop the domain's Node.js app (if any) before its vhost goes, so no
-        // request reaches an app that is about to go.
+        // Stop the domain's Node.js or Python app (if any) before its vhost
+        // goes, so no request reaches an app that is about to go.
         if ($domain->nodeApp()->exists()) {
             $this->tasks->dispatch('nodeapp.deprovision', [
+                'username' => $account->username,
+                'domain' => $domain->name,
+            ], $account, $actor);
+        }
+
+        if ($domain->pythonApp()->exists()) {
+            $this->tasks->dispatch('pyapp.deprovision', [
                 'username' => $account->username,
                 'domain' => $domain->name,
             ], $account, $actor);

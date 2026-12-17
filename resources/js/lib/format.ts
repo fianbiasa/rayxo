@@ -56,6 +56,11 @@ export const auditActionLabels: Record<string, TranslationKey> = {
     'nodeapp.disabled': tk('Node.js app turned off'),
     'nodeapp.env_changed': tk('Node.js app updated'),
     'nodeapp.restarted': tk('Node.js app restarted'),
+    'pythonapp.enabled': tk('Python app turned on'),
+    'pythonapp.disabled': tk('Python app turned off'),
+    'pythonapp.updated': tk('Python app updated'),
+    'pythonapp.restarted': tk('Python app restarted'),
+    'pythonapp.packages_installed': tk('Python app packages installed'),
     'wordpress.installed': tk('WordPress installed'),
     'wordpress.updated': tk('WordPress site updated'),
     'wordpress.password_reset': tk('WordPress admin password changed'),
@@ -388,6 +393,11 @@ export const taskActionLabels: Record<string, TranslationKey> = {
     'wordpress.push': tk('Push a WordPress staging copy to live'),
     'app.install': tk('Install an app'),
     'app.delete': tk('Delete an app'),
+    'pyapp.venv': tk("Install the Python app's packages"),
+    'pyapp.provision': tk('Start the Python app'),
+    'pyapp.restart': tk('Restart the Python app'),
+    'pyapp.deprovision': tk('Stop the Python app'),
+    'pyapp.check': tk('Check the Python app'),
 };
 
 /** A task's agent method in words, or the method when it has no label. */

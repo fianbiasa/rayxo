@@ -55,6 +55,7 @@ class BackupService
         private DatabaseService $databases,
         private MailService $mail,
         private NodeAppService $nodeApps,
+        private PythonAppService $pythonApps,
     ) {}
 
     /**
@@ -229,10 +230,11 @@ class BackupService
         DB::transaction(function () use ($account, $name, $files, $email, $databases, $backup, $actor): void {
             [$files, $email] = $this->prepareRestore($account, $backup, $files, $email, $databases, $actor);
 
-            // Node.js apps the account turned off since come back with their
-            // files; they are turned on once the restore is done.
+            // Node.js and Python apps the account turned off since come back
+            // with their files; they are turned on once the restore is done.
             if ($files) {
                 $this->nodeApps->bringBack($account, $backup['settings']);
+                $this->pythonApps->bringBack($account, $backup['settings']);
             }
 
             $this->tasks->dispatch('backup.restore', [
@@ -376,6 +378,9 @@ class BackupService
             // Each Node.js app's entry and environment, so a restore runs it
             // again.
             'node_apps' => $this->nodeApps->backupSettings($account),
+            // Each Python app's type, app object and environment, so a
+            // restore sets it up and runs it again.
+            'python_apps' => $this->pythonApps->backupSettings($account),
             'databases' => $this->activeDatabases($account),
             'database_users' => $account->databaseUsers()->with('databases')->orderBy('name')->get()->map(fn (DatabaseUser $user): array => [
                 'name' => $user->name,

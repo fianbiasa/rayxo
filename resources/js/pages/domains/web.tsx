@@ -8,7 +8,7 @@ import {
     Trash2,
     UserPlus,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useEffect, useState } from 'react';
 import { GeneratedPasswordInput } from '@/components/generated-password-input';
 import InputError from '@/components/input-error';
@@ -54,6 +54,13 @@ import {
     store as enableNodeApp,
     update as updateNodeApp,
 } from '@/routes/domains/node-app';
+import {
+    destroy as disablePythonApp,
+    packages as installPythonPackages,
+    restart as restartPythonApp,
+    store as enablePythonApp,
+    update as updatePythonApp,
+} from '@/routes/domains/python-app';
 import { update as updateHotlink } from '@/routes/domains/hotlink';
 import { update as updateMimeTypes } from '@/routes/domains/mime-types';
 import { update as updatePhpExtensions } from '@/routes/domains/php-extensions';
@@ -95,6 +102,14 @@ type NodeApp = {
     env: EnvVar[];
 };
 
+type PythonApp = {
+    enabled: boolean;
+    status: 'preparing' | 'pending' | 'active' | 'failed' | 'restoring' | null;
+    type: 'wsgi' | 'asgi';
+    module: string;
+    env: EnvVar[];
+};
+
 type Props = {
     domain: {
         id: number;
@@ -118,6 +133,7 @@ type Props = {
         global: 'off' | 'detection' | 'on';
     };
     node_app: NodeApp;
+    python_app: PythonApp;
     limits: {
         bandwidth_limit_mb: number | null;
         disk_limit_mb: number | null;
@@ -135,6 +151,7 @@ type Props = {
         max_mime_types: number;
         max_php_extensions: number;
         max_node_env: number;
+        max_python_env: number;
     };
 };
 
@@ -192,23 +209,27 @@ export default function DomainWebSettings({
     proc_open,
     modsecurity,
     node_app,
+    python_app,
     limits,
     options,
 }: Props) {
     const isBusy = domain.status === 'pending';
+    // Setting up a Python app takes a while: the page follows it.
+    const pythonAppBusy =
+        python_app.status === 'preparing' || python_app.status === 'pending';
     const { start, stop } = usePoll(
         3000,
-        { only: ['domain'] },
+        { only: ['domain', 'python_app'] },
         { autoStart: false },
     );
 
     useEffect(() => {
-        if (isBusy) {
+        if (isBusy || pythonAppBusy) {
             start();
         } else {
             stop();
         }
-    }, [isBusy, start, stop]);
+    }, [isBusy, pythonAppBusy, start, stop]);
 
     const domainName = (
         <span className="font-semibold text-foreground">
@@ -334,7 +355,16 @@ export default function DomainWebSettings({
                 key={`${node_app.enabled}-${node_app.entry}-${node_app.env.length}`}
                 domain={domain}
                 nodeApp={node_app}
+                otherApp={python_app.status !== null}
                 maxEnv={options.max_node_env}
+            />
+
+            <PythonAppPanel
+                key={`${python_app.enabled}-${python_app.type}-${python_app.module}-${python_app.env.length}`}
+                domain={domain}
+                pythonApp={python_app}
+                otherApp={node_app.status !== null}
+                maxEnv={options.max_python_env}
             />
         </>
     );
@@ -1696,21 +1726,16 @@ function ModSecurityPanel({
 function NodeAppPanel({
     domain,
     nodeApp,
+    otherApp,
     maxEnv,
 }: {
     domain: Props['domain'];
     nodeApp: NodeApp;
+    otherApp: boolean;
     maxEnv: number;
 }) {
     const [entry, setEntry] = useState(nodeApp.entry);
     const [rows, setRows] = useState<EnvVar[]>(nodeApp.env);
-
-    const setRow = (index: number, row: Partial<EnvVar>) =>
-        setRows((current) =>
-            current.map((value, i) =>
-                i === index ? { ...value, ...row } : value,
-            ),
-        );
 
     // A restore brought the app back; it is turned on once its files are.
     const restoring = nodeApp.status === 'restoring';
@@ -1735,14 +1760,26 @@ function NodeAppPanel({
               ? 'failed'
               : 'pending';
 
+    const description = t(
+        'Run a Node.js app (Nuxt, Next, Express and more) for :domain. Build the app yourself over SSH, then RAYXO runs the build as a service and points the domain to the app. While Node.js is on, this domain no longer uses PHP/Apache.',
+        { domain: domain.display_name },
+    );
+
+    // A domain runs one kind of app.
+    if (otherApp && nodeApp.status === null) {
+        return (
+            <Panel title={t('Node.js app')} description={description}>
+                <p className="text-sm text-muted-foreground">
+                    {t(
+                        'This domain runs a Python app. Turn it off to run a Node.js app here.',
+                    )}
+                </p>
+            </Panel>
+        );
+    }
+
     return (
-        <Panel
-            title={t('Node.js app')}
-            description={t(
-                'Run a Node.js app (Nuxt, Next, Express and more) for :domain. Build the app yourself over SSH, then RAYXO runs the build as a service and points the domain to the app. While Node.js is on, this domain no longer uses PHP/Apache.',
-                { domain: domain.display_name },
-            )}
-        >
+        <Panel title={t('Node.js app')} description={description}>
             <div className="grid gap-5">
                 <div className="flex flex-wrap items-center gap-3">
                     <StatusBadge status={statusTone} label={statusLabel} />
@@ -1790,160 +1827,408 @@ function NodeAppPanel({
                     transform={() => ({ entry, env: rows })}
                     className="grid gap-4"
                 >
-                    {({ processing, errors }) => {
-                        const fieldErrors = errors as Record<string, string>;
+                    {({ processing, errors }) => (
+                        <>
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="node-entry">
+                                    {t('Entry file')}
+                                </Label>
+                                <Input
+                                    id="node-entry"
+                                    value={entry}
+                                    onChange={(event) =>
+                                        setEntry(event.target.value)
+                                    }
+                                    placeholder=".output/server/index.mjs"
+                                    className="font-mono"
+                                    aria-invalid={
+                                        errors.entry ? true : undefined
+                                    }
+                                />
+                                <p className="text-xs text-muted-foreground">
+                                    {t(
+                                        'Path to the file that node runs, relative to :folder.',
+                                        { folder: domain.document_root },
+                                    )}
+                                </p>
+                                <InputError message={errors.entry} />
+                            </div>
 
-                        return (
-                            <>
-                                <div className="grid gap-1.5">
-                                    <Label htmlFor="node-entry">
-                                        {t('Entry file')}
+                            <EnvVarsField
+                                rows={rows}
+                                setRows={setRows}
+                                errors={errors as Record<string, string>}
+                                max={maxEnv}
+                                namePlaceholder="DATABASE_URL"
+                                emptyHint={t(
+                                    'None yet. RAYXO always sets NODE_ENV, and sets PORT, NITRO_UNIX_SOCKET and RAYXO_NODE_SOCKET to the unix socket the app listens on.',
+                                )}
+                            />
+
+                            <InputError message={errors.node_app} />
+
+                            <div>
+                                <Button disabled={processing}>
+                                    {processing && <Spinner />}
+                                    {nodeApp.enabled
+                                        ? t('Save & apply')
+                                        : t('Turn on Node.js')}
+                                </Button>
+                            </div>
+                        </>
+                    )}
+                </Form>
+            </div>
+        </Panel>
+    );
+}
+
+function PythonAppPanel({
+    domain,
+    pythonApp,
+    otherApp,
+    maxEnv,
+}: {
+    domain: Props['domain'];
+    pythonApp: PythonApp;
+    otherApp: boolean;
+    maxEnv: number;
+}) {
+    const [type, setType] = useState(pythonApp.type);
+    const [appObject, setAppObject] = useState(pythonApp.module);
+    const [rows, setRows] = useState<EnvVar[]>(pythonApp.env);
+
+    const exists = pythonApp.status !== null;
+    // The agent is setting the app up or starting it, or it waits for its
+    // restore: no other change of it until it is done.
+    const busy =
+        pythonApp.status === 'preparing' ||
+        pythonApp.status === 'pending' ||
+        pythonApp.status === 'restoring';
+
+    const statusLabel =
+        pythonApp.status === 'restoring'
+            ? t('Waiting for the restore')
+            : pythonApp.status === 'preparing'
+              ? t('Installing packages')
+              : pythonApp.status === 'pending'
+                ? t('Starting')
+                : pythonApp.status === 'failed'
+                  ? t('Failed')
+                  : pythonApp.enabled
+                    ? t('On')
+                    : t('Off');
+
+    const statusTone = busy
+        ? 'pending'
+        : pythonApp.status === 'failed'
+          ? 'failed'
+          : pythonApp.enabled
+            ? 'active'
+            : 'neutral';
+
+    const types: { value: PythonApp['type']; label: string }[] = [
+        { value: 'wsgi', label: t('WSGI (Flask, Django)') },
+        { value: 'asgi', label: t('ASGI (FastAPI, Starlette)') },
+    ];
+
+    const description = t(
+        'Run a Python app (Flask, Django, FastAPI and more) for :domain. Upload the app with its requirements.txt to :folder; RAYXO makes a virtualenv in .venv there, installs the requirements with gunicorn, runs the app as a service and points the domain to it once it answers. While Python is on, this domain no longer uses PHP/Apache.',
+        { domain: domain.display_name, folder: domain.document_root },
+    );
+
+    // A domain runs one kind of app.
+    if (otherApp && !exists) {
+        return (
+            <Panel title={t('Python app')} description={description}>
+                <p className="text-sm text-muted-foreground">
+                    {t(
+                        'This domain runs a Node.js app. Turn it off to run a Python app here.',
+                    )}
+                </p>
+            </Panel>
+        );
+    }
+
+    return (
+        <Panel title={t('Python app')} description={description}>
+            <div className="grid gap-5">
+                <div className="flex flex-wrap items-center gap-3">
+                    <StatusBadge status={statusTone} label={statusLabel} />
+                    {exists && (
+                        <div className="ml-auto flex flex-wrap gap-2">
+                            {pythonApp.enabled && (
+                                <>
+                                    <Form
+                                        {...restartPythonApp.form(domain.id)}
+                                        options={{ preserveScroll: true }}
+                                    >
+                                        {({ processing }) => (
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                disabled={processing || busy}
+                                            >
+                                                {processing && <Spinner />}
+                                                {t('Restart')}
+                                            </Button>
+                                        )}
+                                    </Form>
+                                    <Form
+                                        {...installPythonPackages.form(
+                                            domain.id,
+                                        )}
+                                        options={{ preserveScroll: true }}
+                                    >
+                                        {({ processing }) => (
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                disabled={processing || busy}
+                                            >
+                                                {processing && <Spinner />}
+                                                {t('Install packages')}
+                                            </Button>
+                                        )}
+                                    </Form>
+                                </>
+                            )}
+                            <Form
+                                {...disablePythonApp.form(domain.id)}
+                                options={{ preserveScroll: true }}
+                            >
+                                {({ processing }) => (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        disabled={processing}
+                                    >
+                                        {processing && <Spinner />}
+                                        {t('Turn off')}
+                                    </Button>
+                                )}
+                            </Form>
+                        </div>
+                    )}
+                </div>
+
+                {(pythonApp.status === 'preparing' ||
+                    pythonApp.status === 'pending') && (
+                    <p className="text-sm text-muted-foreground">
+                        {t(
+                            'RAYXO is setting up the app; installing its packages may take a few minutes. This page follows along by itself.',
+                        )}
+                    </p>
+                )}
+
+                <Form
+                    {...(pythonApp.enabled
+                        ? updatePythonApp.form(domain.id)
+                        : enablePythonApp.form(domain.id))}
+                    options={{ preserveScroll: true }}
+                    transform={() => ({ type, module: appObject, env: rows })}
+                    className="grid gap-4"
+                >
+                    {({ processing, errors }) => (
+                        <>
+                            <div className="grid gap-4 md:grid-cols-[18rem_1fr]">
+                                <div className="grid content-start gap-1.5">
+                                    <Label htmlFor="python-type">
+                                        {t('App type')}
+                                    </Label>
+                                    <Select
+                                        value={type}
+                                        onValueChange={(value) =>
+                                            setType(value as PythonApp['type'])
+                                        }
+                                    >
+                                        <SelectTrigger
+                                            id="python-type"
+                                            aria-invalid={
+                                                errors.type ? true : undefined
+                                            }
+                                            className="w-full rounded-xl bg-card px-3.5 data-[size=default]:h-11"
+                                        >
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent className="rounded-xl">
+                                            {types.map((option) => (
+                                                <SelectItem
+                                                    key={option.value}
+                                                    value={option.value}
+                                                >
+                                                    {option.label}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                    <InputError message={errors.type} />
+                                </div>
+                                <div className="grid content-start gap-1.5">
+                                    <Label htmlFor="python-module">
+                                        {t('App object')}
                                     </Label>
                                     <Input
-                                        id="node-entry"
-                                        value={entry}
+                                        id="python-module"
+                                        value={appObject}
                                         onChange={(event) =>
-                                            setEntry(event.target.value)
+                                            setAppObject(event.target.value)
                                         }
-                                        placeholder=".output/server/index.mjs"
+                                        placeholder={
+                                            type === 'asgi'
+                                                ? 'main:app'
+                                                : 'app:app'
+                                        }
                                         className="font-mono"
                                         aria-invalid={
-                                            errors.entry ? true : undefined
+                                            errors.module ? true : undefined
                                         }
                                     />
                                     <p className="text-xs text-muted-foreground">
                                         {t(
-                                            'Path to the file that node runs, relative to :folder.',
-                                            { folder: domain.document_root },
+                                            'The module and the object gunicorn serves: app:app for an app object in app.py, or mysite.wsgi:application for Django.',
                                         )}
                                     </p>
-                                    <InputError message={errors.entry} />
+                                    <InputError message={errors.module} />
                                 </div>
+                            </div>
 
-                                <div className="grid gap-2">
-                                    <Label>{t('Environment')}</Label>
-                                    {rows.length === 0 && (
-                                        <p className="text-sm text-muted-foreground">
-                                            {t(
-                                                'None yet. RAYXO always sets NODE_ENV, and sets PORT, NITRO_UNIX_SOCKET and RAYXO_NODE_SOCKET to the unix socket the app listens on.',
-                                            )}
-                                        </p>
+                            <EnvVarsField
+                                rows={rows}
+                                setRows={setRows}
+                                errors={errors as Record<string, string>}
+                                max={maxEnv}
+                                namePlaceholder="SECRET_KEY"
+                                emptyHint={t(
+                                    'None yet. RAYXO sets PYTHONUNBUFFERED, WEB_CONCURRENCY (the number of workers: 2 unless you set it), VIRTUAL_ENV, PATH and RAYXO_PYTHON_SOCKET.',
+                                )}
+                            />
+
+                            <div className="grid gap-1 text-xs text-muted-foreground">
+                                <p>
+                                    {t(
+                                        'This server has no C compiler, so pip installs only packages that come ready-built: choose those, such as PyMySQL instead of mysqlclient, or psycopg2-binary instead of psycopg2.',
                                     )}
-                                    {rows.map((row, index) => {
-                                        const nameError =
-                                            fieldErrors[`env.${index}.name`];
-                                        const valueError =
-                                            fieldErrors[`env.${index}.value`];
+                                </p>
+                                <p>
+                                    {t(
+                                        'Over SSH, install packages yourself with .venv/bin/pip, then restart the app.',
+                                    )}
+                                </p>
+                            </div>
 
-                                        return (
-                                            <div
-                                                key={index}
-                                                className="grid gap-1"
-                                            >
-                                                <div className="grid grid-cols-[12rem_1fr_auto] gap-2">
-                                                    <Input
-                                                        value={row.name}
-                                                        onChange={(event) =>
-                                                            setRow(index, {
-                                                                name: event
-                                                                    .target
-                                                                    .value,
-                                                            })
-                                                        }
-                                                        placeholder="DATABASE_URL"
-                                                        aria-label={t(
-                                                            'Variable name',
-                                                        )}
-                                                        className="font-mono"
-                                                        aria-invalid={
-                                                            nameError
-                                                                ? true
-                                                                : undefined
-                                                        }
-                                                    />
-                                                    <Input
-                                                        value={row.value}
-                                                        onChange={(event) =>
-                                                            setRow(index, {
-                                                                value: event
-                                                                    .target
-                                                                    .value,
-                                                            })
-                                                        }
-                                                        placeholder={t('value')}
-                                                        aria-label={t(
-                                                            'Variable value',
-                                                        )}
-                                                        className="font-mono"
-                                                        aria-invalid={
-                                                            valueError
-                                                                ? true
-                                                                : undefined
-                                                        }
-                                                    />
-                                                    <Button
-                                                        type="button"
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        aria-label={t(
-                                                            'Delete row',
-                                                        )}
-                                                        onClick={() =>
-                                                            setRows((current) =>
-                                                                current.filter(
-                                                                    (_, i) =>
-                                                                        i !==
-                                                                        index,
-                                                                ),
-                                                            )
-                                                        }
-                                                    >
-                                                        <Trash2 />
-                                                    </Button>
-                                                </div>
-                                                <InputError
-                                                    message={
-                                                        nameError ?? valueError
-                                                    }
-                                                />
-                                            </div>
-                                        );
-                                    })}
-                                    <InputError message={errors.env} />
-                                    <div>
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            size="sm"
-                                            disabled={rows.length >= maxEnv}
-                                            onClick={() =>
-                                                setRows((current) => [
-                                                    ...current,
-                                                    { name: '', value: '' },
-                                                ])
-                                            }
-                                        >
-                                            <Plus /> {t('Add variable')}
-                                        </Button>
-                                    </div>
-                                </div>
+                            <InputError message={errors.python_app} />
 
-                                <InputError message={errors.node_app} />
-
-                                <div>
-                                    <Button disabled={processing}>
-                                        {processing && <Spinner />}
-                                        {nodeApp.enabled
-                                            ? t('Save & apply')
-                                            : t('Turn on Node.js')}
-                                    </Button>
-                                </div>
-                            </>
-                        );
-                    }}
+                            <div>
+                                <Button disabled={processing || busy}>
+                                    {processing && <Spinner />}
+                                    {pythonApp.enabled
+                                        ? t('Save & apply')
+                                        : t('Turn on Python')}
+                                </Button>
+                            </div>
+                        </>
+                    )}
                 </Form>
             </div>
         </Panel>
+    );
+}
+
+/** An app's own environment variables, edited as name/value rows. */
+function EnvVarsField({
+    rows,
+    setRows,
+    errors,
+    max,
+    namePlaceholder,
+    emptyHint,
+}: {
+    rows: EnvVar[];
+    setRows: Dispatch<SetStateAction<EnvVar[]>>;
+    errors: Record<string, string>;
+    max: number;
+    namePlaceholder: string;
+    emptyHint: string;
+}) {
+    const setRow = (index: number, row: Partial<EnvVar>) =>
+        setRows((current) =>
+            current.map((value, i) =>
+                i === index ? { ...value, ...row } : value,
+            ),
+        );
+
+    return (
+        <div className="grid gap-2">
+            <Label>{t('Environment')}</Label>
+            {rows.length === 0 && (
+                <p className="text-sm text-muted-foreground">{emptyHint}</p>
+            )}
+            {rows.map((row, index) => {
+                const nameError = errors[`env.${index}.name`];
+                const valueError = errors[`env.${index}.value`];
+
+                return (
+                    <div key={index} className="grid gap-1">
+                        <div className="grid grid-cols-[12rem_1fr_auto] gap-2">
+                            <Input
+                                value={row.name}
+                                onChange={(event) =>
+                                    setRow(index, { name: event.target.value })
+                                }
+                                placeholder={namePlaceholder}
+                                aria-label={t('Variable name')}
+                                className="font-mono"
+                                aria-invalid={nameError ? true : undefined}
+                            />
+                            <Input
+                                value={row.value}
+                                onChange={(event) =>
+                                    setRow(index, {
+                                        value: event.target.value,
+                                    })
+                                }
+                                placeholder={t('value')}
+                                aria-label={t('Variable value')}
+                                className="font-mono"
+                                aria-invalid={valueError ? true : undefined}
+                            />
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={t('Delete row')}
+                                onClick={() =>
+                                    setRows((current) =>
+                                        current.filter((_, i) => i !== index),
+                                    )
+                                }
+                            >
+                                <Trash2 />
+                            </Button>
+                        </div>
+                        <InputError message={nameError ?? valueError} />
+                    </div>
+                );
+            })}
+            <InputError message={errors.env} />
+            <div>
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={rows.length >= max}
+                    onClick={() =>
+                        setRows((current) => [
+                            ...current,
+                            { name: '', value: '' },
+                        ])
+                    }
+                >
+                    <Plus /> {t('Add variable')}
+                </Button>
+            </div>
+        </div>
     );
 }
 

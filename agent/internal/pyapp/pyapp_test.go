@@ -165,7 +165,7 @@ func TestProvisionWritesEnvUnitAndStarts(t *testing.T) {
 	app := newApp(t, m, TypeWSGI)
 	makeVenv(t, app.WorkDir, "gunicorn")
 
-	if err := m.Provision(context.Background(), app); err != nil {
+	if err := m.Provision(context.Background(), app, false); err != nil {
 		t.Fatalf("Provision: %v", err)
 	}
 
@@ -251,7 +251,7 @@ func TestProvisionRunsAnASGIAppInUvicornsWorker(t *testing.T) {
 	app := newApp(t, m, TypeASGI)
 	makeVenv(t, app.WorkDir, "gunicorn", "uvicorn_worker")
 
-	if err := m.Provision(context.Background(), app); err != nil {
+	if err := m.Provision(context.Background(), app, false); err != nil {
 		t.Fatalf("Provision: %v", err)
 	}
 
@@ -267,7 +267,7 @@ func TestProvisionWithoutMailGroupAddsNone(t *testing.T) {
 	app := newApp(t, m, TypeWSGI)
 	makeVenv(t, app.WorkDir, "gunicorn")
 
-	if err := m.Provision(context.Background(), app); err != nil {
+	if err := m.Provision(context.Background(), app, false); err != nil {
 		t.Fatalf("Provision: %v", err)
 	}
 
@@ -282,13 +282,13 @@ func TestProvisionAgainOnlyMakesSureTheAppRuns(t *testing.T) {
 	app := newApp(t, m, TypeWSGI)
 	makeVenv(t, app.WorkDir, "gunicorn")
 
-	if err := m.Provision(context.Background(), app); err != nil {
+	if err := m.Provision(context.Background(), app, false); err != nil {
 		t.Fatalf("Provision: %v", err)
 	}
 
 	rec.calls = nil
 
-	if err := m.Provision(context.Background(), app); err != nil {
+	if err := m.Provision(context.Background(), app, false); err != nil {
 		t.Fatalf("Provision again: %v", err)
 	}
 
@@ -301,11 +301,36 @@ func TestProvisionAgainOnlyMakesSureTheAppRuns(t *testing.T) {
 	}
 }
 
+func TestProvisionWithRestartRestartsAnUnchangedApp(t *testing.T) {
+	m, rec, _ := newManager(t)
+	app := newApp(t, m, TypeWSGI)
+	makeVenv(t, app.WorkDir, "gunicorn")
+
+	if err := m.Provision(context.Background(), app, false); err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+
+	rec.calls = nil
+
+	// The virtualenv got new packages: the app restarts to load them.
+	if err := m.Provision(context.Background(), app, true); err != nil {
+		t.Fatalf("Provision with restart: %v", err)
+	}
+
+	if !rec.ran("/usr/bin/systemctl restart rayxo-pyapp-example.com.service") {
+		t.Errorf("an app provisioned with restart should restart, ran %v", rec.calls)
+	}
+
+	if rec.ran("/usr/bin/systemctl daemon-reload") {
+		t.Errorf("an unchanged unit needs no daemon-reload, ran %v", rec.calls)
+	}
+}
+
 func TestProvisionNeedsAVirtualenv(t *testing.T) {
 	m, rec, _ := newManager(t)
 	app := newApp(t, m, TypeWSGI)
 
-	err := m.Provision(context.Background(), app)
+	err := m.Provision(context.Background(), app, false)
 
 	var appErr *Error
 	if !errors.As(err, &appErr) || !strings.Contains(appErr.Message, "domains/example.com/public_html/.venv has no virtualenv yet") {
@@ -326,7 +351,7 @@ func TestProvisionNeedsUvicornsWorkerForAnASGIApp(t *testing.T) {
 	app := newApp(t, m, TypeASGI)
 	makeVenv(t, app.WorkDir, "gunicorn")
 
-	err := m.Provision(context.Background(), app)
+	err := m.Provision(context.Background(), app, false)
 
 	var appErr *Error
 	if !errors.As(err, &appErr) || !strings.Contains(appErr.Message, "uvicorn_worker is not installed in the virtualenv") {
@@ -348,7 +373,7 @@ func TestProvisionDoesNotFollowALinkedVirtualenv(t *testing.T) {
 	}
 
 	var appErr *Error
-	if err := m.Provision(context.Background(), app); !errors.As(err, &appErr) {
+	if err := m.Provision(context.Background(), app, false); !errors.As(err, &appErr) {
 		t.Fatalf("Provision with a linked virtualenv = %v, want it refused", err)
 	}
 }
@@ -388,7 +413,7 @@ func TestProvisionReportsAnAppThatStops(t *testing.T) {
 	app := newApp(t, m, TypeWSGI)
 	makeVenv(t, app.WorkDir, "gunicorn")
 
-	err := m.Provision(context.Background(), app)
+	err := m.Provision(context.Background(), app, false)
 
 	var appErr *Error
 	if !errors.As(err, &appErr) || appErr.Message != "the Python app stopped right after it started: ModuleNotFoundError: No module named 'flask'" {
@@ -416,7 +441,7 @@ func TestProvisionReportsAnAppSystemdRestarted(t *testing.T) {
 	makeVenv(t, app.WorkDir, "gunicorn")
 
 	var appErr *Error
-	if err := m.Provision(context.Background(), app); !errors.As(err, &appErr) || !strings.HasPrefix(appErr.Message, "the Python app stopped right after it started") {
+	if err := m.Provision(context.Background(), app, false); !errors.As(err, &appErr) || !strings.HasPrefix(appErr.Message, "the Python app stopped right after it started") {
 		t.Fatalf("Provision = %v, want a failed start", err)
 	}
 }
@@ -430,7 +455,7 @@ func TestProvisionLeavesASlowAppToStart(t *testing.T) {
 	makeVenv(t, app.WorkDir, "gunicorn")
 
 	// The service stays up: a large app may take its time to load.
-	if err := m.Provision(context.Background(), app); err != nil {
+	if err := m.Provision(context.Background(), app, false); err != nil {
 		t.Fatalf("Provision of a slow app = %v, want nil", err)
 	}
 }
@@ -449,7 +474,7 @@ func TestProvisionOfASuspendedAccountDoesNotWait(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := m.Provision(context.Background(), app); err != nil {
+	if err := m.Provision(context.Background(), app, false); err != nil {
 		t.Fatalf("Provision: %v", err)
 	}
 
@@ -475,7 +500,7 @@ func TestDeprovisionRemovesUnitAndEnv(t *testing.T) {
 	app := newApp(t, m, TypeWSGI)
 	makeVenv(t, app.WorkDir, "gunicorn")
 
-	if err := m.Provision(context.Background(), app); err != nil {
+	if err := m.Provision(context.Background(), app, false); err != nil {
 		t.Fatalf("Provision: %v", err)
 	}
 
@@ -713,7 +738,7 @@ func TestCheckFindsDriftAndHidesTheAccountsValues(t *testing.T) {
 	app := newApp(t, m, TypeWSGI)
 	makeVenv(t, app.WorkDir, "gunicorn")
 
-	if err := m.Provision(context.Background(), app); err != nil {
+	if err := m.Provision(context.Background(), app, false); err != nil {
 		t.Fatalf("Provision: %v", err)
 	}
 

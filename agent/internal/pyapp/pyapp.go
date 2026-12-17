@@ -321,9 +321,10 @@ func SocketPath(root, user, domain string) string {
 
 // Provision creates or updates the domain's Python app service, starts it
 // and waits until it answers. Calling it again with the same settings only
-// restarts on a change. The app's folder must hold a virtualenv with
-// gunicorn (Venv makes one).
-func (m *Manager) Provision(ctx context.Context, app App) error {
+// restarts on a change, or with restart: Venv installs packages but leaves a
+// running app alone, so after it the app restarts to load them. The app's
+// folder must hold a virtualenv with gunicorn (Venv makes one).
+func (m *Manager) Provision(ctx context.Context, app App, restart bool) error {
 	if err := m.checkVenv(app); err != nil {
 		return err
 	}
@@ -374,11 +375,11 @@ func (m *Manager) Provision(ctx context.Context, app App) error {
 	name := m.unitName(app.Domain)
 	started := time.Now()
 
-	// A changed app, env or folder only takes effect on a restart, which
-	// also starts a stopped app. While the account is suspended, neither
-	// this nor enable --now starts the app (the unit's condition fails,
-	// which systemctl does not report as an error).
-	if envChanged || unitChanged {
+	// A changed app, env, folder or virtualenv only takes effect on a
+	// restart, which also starts a stopped app. While the account is
+	// suspended, neither this nor enable --now starts the app (the unit's
+	// condition fails, which systemctl does not report as an error).
+	if envChanged || unitChanged || restart {
 		if err := m.systemctl(ctx, "enable", name); err != nil {
 			return err
 		}

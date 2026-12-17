@@ -241,6 +241,12 @@ class NodeAppService
                 continue;
             }
 
+            if ($domain->pythonApp()->exists()) {
+                $skipped[] = $what.': '.__('Its domain runs a Python app now.');
+
+                continue;
+            }
+
             $env = [];
 
             foreach ($saved['env'] as $pair) {
@@ -362,6 +368,10 @@ class NodeAppService
 
         if (! $domain->hasOwnFolder()) {
             throw ValidationException::withMessages(['node_app' => __('Only a domain or subdomain with its own folder can run a Node.js app.')]);
+        }
+
+        if ($domain->pythonApp()->exists()) {
+            throw ValidationException::withMessages(['node_app' => __('This domain runs a Python app; turn the app off before turning on Node.js.')]);
         }
     }
 }

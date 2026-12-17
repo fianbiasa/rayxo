@@ -577,7 +577,7 @@ class WordpressService
     /**
      * The account's websites a WordPress site can live in, by their folder
      * relative to the home: active domains and subdomains that run PHP, not
-     * a Node.js app.
+     * a Node.js or Python app.
      *
      * @return Collection<string, Domain>
      */
@@ -587,6 +587,7 @@ class WordpressService
             ->where('type', '!=', DomainType::Pointer)
             ->where('status', DomainStatus::Active)
             ->whereDoesntHave('nodeApp')
+            ->whereDoesntHave('pythonApp')
             ->whereDoesntHave('appInstallation')
             ->orderBy('name')
             ->get()
@@ -742,6 +743,7 @@ class WordpressService
             $domain->type === DomainType::Pointer => __('A pointer has no website folder of its own; install WordPress on its domain.'),
             $domain->status !== DomainStatus::Active => __('This domain is still being set up or is already being deleted.'),
             $domain->nodeApp()->exists() => __('This domain runs a Node.js app; turn the app off before installing WordPress.'),
+            $domain->pythonApp()->exists() => __('This domain runs a Python app; turn the app off before installing WordPress.'),
             $domain->appInstallation()->exists() => __('This domain serves an app; delete the app before installing WordPress.'),
             ! $domain->php_enabled => __('Turn PHP on for this domain before installing WordPress.'),
             default => null,

@@ -18,6 +18,7 @@ import (
 type fakePyAppServer struct {
 	venvs       []pyapp.App
 	provisioned []pyapp.App
+	restarts    []bool
 	checked     []pyapp.App
 	restarted   []string
 	err         error
@@ -29,8 +30,9 @@ func (f *fakePyAppServer) Venv(_ context.Context, app pyapp.App) error {
 	return f.err
 }
 
-func (f *fakePyAppServer) Provision(_ context.Context, app pyapp.App) error {
+func (f *fakePyAppServer) Provision(_ context.Context, app pyapp.App, restart bool) error {
 	f.provisioned = append(f.provisioned, app)
+	f.restarts = append(f.restarts, restart)
 
 	return f.err
 }
@@ -220,6 +222,26 @@ func TestPyAppRestartPassesTheAccount(t *testing.T) {
 		if err := callPyApp(t, server, method, map[string]string{"username": "budi", "domain": "example.com"}); err != nil {
 			t.Fatalf("%s: %v", method, err)
 		}
+	}
+}
+
+// After pyapp.venv the panel provisions with restart, so a running app loads
+// its new packages; otherwise provision restarts only on a change.
+func TestPyAppProvisionPassesRestartOn(t *testing.T) {
+	server := &fakePyAppServer{}
+
+	params := provisionParams()
+	if err := callPyApp(t, server, "pyapp.provision", params); err != nil {
+		t.Fatal(err)
+	}
+
+	params["restart"] = true
+	if err := callPyApp(t, server, "pyapp.provision", params); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(server.restarts) != 2 || server.restarts[0] || !server.restarts[1] {
+		t.Fatalf("restarts = %v, want [false true]", server.restarts)
 	}
 }
 

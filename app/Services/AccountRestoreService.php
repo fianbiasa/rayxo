@@ -45,6 +45,7 @@ class AccountRestoreService
         private AuditLogger $audit,
         private NotificationService $notifications,
         private NodeAppService $nodeApps,
+        private PythonAppService $pythonApps,
     ) {}
 
     /**
@@ -182,6 +183,7 @@ class AccountRestoreService
                     // An app needs its files: it comes back with them, and is
                     // turned on once the restore below is done.
                     ...($files ? $this->nodeApps->bringBack($account, $described['settings']) : []),
+                    ...($files ? $this->pythonApps->bringBack($account, $described['settings']) : []),
                 ];
 
                 $this->tasks->dispatch('backup.server_restore', [

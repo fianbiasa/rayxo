@@ -23,7 +23,7 @@ const pyappVenvTimeout = 30 * time.Minute
 // pyappServer is what the pyapp.* actions need. *pyapp.Manager implements it.
 type pyappServer interface {
 	Venv(ctx context.Context, app pyapp.App) error
-	Provision(ctx context.Context, app pyapp.App) error
+	Provision(ctx context.Context, app pyapp.App, restart bool) error
 	Check(app pyapp.App) (drift.Report, error)
 	Deprovision(ctx context.Context, domain string) error
 	Running(ctx context.Context, domain string) (bool, error)
@@ -87,11 +87,14 @@ func (p pyappVenvParams) app(user sysuser.User) pyapp.App {
 // pyapp.venv, the app object gunicorn serves (module:object) and the
 // account's own environment variables. The env is plaintext inside the
 // (encrypted) task payload; the agent writes it 0600, owned by the account.
+// Restart has provision restart an app whose settings did not change, after
+// pyapp.venv installed packages it has not loaded yet; check ignores it.
 type pyappParams struct {
 	pyappVenvParams
 
-	Module string            `json:"module"`
-	Env    map[string]string `json:"env"`
+	Module  string            `json:"module"`
+	Env     map[string]string `json:"env"`
+	Restart bool              `json:"restart"`
 }
 
 func (p pyappParams) validate() error {
@@ -188,7 +191,7 @@ func (p pyappActions) provision(ctx context.Context, raw json.RawMessage) (any, 
 		return nil, err
 	}
 
-	if err := p.server.Provision(ctx, params.app(user)); err != nil {
+	if err := p.server.Provision(ctx, params.app(user), params.Restart); err != nil {
 		return nil, pyappError(err, "start the Python app of "+params.Domain)
 	}
 
