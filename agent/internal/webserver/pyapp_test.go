@@ -119,18 +119,3 @@ func TestSiteRunsOneKindOfApp(t *testing.T) {
 		t.Fatal("a site running both a Node.js and a Python app should be refused")
 	}
 }
-
-// A Node.js app keeps Nginx's own body limit: its vhost is the one it always
-// had.
-func TestApplyNodeAppSetsNoBodyLimit(t *testing.T) {
-	env := newEnv(t)
-
-	site := budiSite
-	site.NodeApp = true
-
-	if _, err := env.apply(site); err != nil {
-		t.Fatalf("apply failed: %v", err)
-	}
-
-	assertNotContains(t, "nginx vhost", env.read(env.nginxVhost("budi", "example.com")), "client_max_body_size")
-}

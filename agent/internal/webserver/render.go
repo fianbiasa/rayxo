@@ -101,8 +101,7 @@ type siteData struct {
 	Suspended bool
 	// App reverse-proxies the domain to the account's Node.js or Python app
 	// instead of to Apache; AppProxyTo is that app's unix socket address.
-	// AppMaxBodySize, when set, is the largest request body Nginx passes to
-	// the app (a Python app's; a Node.js app keeps Nginx's own limit).
+	// AppMaxBodySize is the largest request body Nginx passes to the app.
 	App            bool
 	AppProxyTo     string
 	AppMaxBodySize string
@@ -298,11 +297,11 @@ func appProxyTo(site Site) string {
 }
 
 // appMaxBodySize is the largest request body Nginx passes to the domain's
-// Python app: that of a PHP website (256 MB, or its POST limit when larger),
-// as Nginx's own 1 MB would refuse an upload to a Django or Flask app before
-// it reached the app. A Node.js app keeps Nginx's own limit.
+// Node.js or Python app: that of a PHP website (256 MB, or its POST limit
+// when larger), as Nginx's own 1 MB would refuse an upload before it reached
+// the app.
 func appMaxBodySize(site Site) string {
-	if !site.PythonApp {
+	if !site.NodeApp && !site.PythonApp {
 		return ""
 	}
 

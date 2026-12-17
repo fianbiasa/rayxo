@@ -6,8 +6,9 @@ import (
 )
 
 // A domain running a Node.js app is reverse-proxied straight to the app on its
-// per-account unix socket, with the headers a WebSocket upgrade needs, and gets
-// no PHP pool and no Apache vhost.
+// per-account unix socket, with the headers a WebSocket upgrade needs, lets
+// uploads up to a PHP website's size through, and gets no PHP pool and no
+// Apache vhost.
 func TestApplyNodeAppProxiesToTheAppAndWritesNoApache(t *testing.T) {
 	env := newEnv(t)
 
@@ -22,6 +23,7 @@ func TestApplyNodeAppProxiesToTheAppAndWritesNoApache(t *testing.T) {
 
 	assertContains(t, "nginx vhost", nginx,
 		"server_name example.com www.example.com;",
+		"\n    client_max_body_size 256m;\n",
 		"location / {\n        proxy_pass http://unix:/run/rayxo-nodeapp/budi/example.com.sock:;",
 		"proxy_http_version 1.1;",
 		"proxy_set_header Upgrade $http_upgrade;",
@@ -46,6 +48,21 @@ func TestApplyNodeAppProxiesToTheAppAndWritesNoApache(t *testing.T) {
 
 // Over HTTPS the domain's app is reached the same way: Nginx terminates TLS and
 // proxies to the app on its unix socket (there is no Apache-over-TLS upstream).
+// A larger POST limit of the website raises the body limit, as for PHP.
+func TestApplyNodeAppFollowsTheWebsitesPOSTLimit(t *testing.T) {
+	env := newEnv(t)
+
+	site := budiSite
+	site.NodeApp = true
+	site.PHPSettings = map[string]string{"post_max_size": "512M", "upload_max_filesize": "512M"}
+
+	if _, err := env.apply(site); err != nil {
+		t.Fatalf("apply failed: %v", err)
+	}
+
+	assertContains(t, "nginx vhost", env.read(env.nginxVhost("budi", "example.com")), "client_max_body_size 512m;")
+}
+
 func TestApplyNodeAppOverHTTPSStillProxiesToTheApp(t *testing.T) {
 	env := newEnv(t)
 	env.writeCertificate("example.com", "example.com")
