@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -80,12 +81,19 @@ func TestTheIonCubeLoaderIsInstalledOnlyFromTheArchiveRAYXOTrusts(t *testing.T) 
 		t.Fatalf("state = %+v, want ionCube Loader %s for PHP 8.4 at least", state, ioncube.Version)
 	}
 
+	// The loaders for PHP 7.4 and older also name ionCube24.
+	runsTheLoader := regexp.MustCompile(`ionCube PHP Loader(?: \+ ionCube24)? v?` + regexp.QuoteMeta(ioncube.Version) + `\b`)
+
 	for _, version := range state.Versions {
 		for _, binary := range []string{"/usr/bin/php" + version, "/usr/sbin/php-fpm" + version} {
 			output, err := exec.Command(binary, "-v").CombinedOutput()
-			if err != nil || !strings.Contains(string(output), "ionCube PHP Loader v"+ioncube.Version) {
-				t.Errorf("%s -v: %v\n%s", binary, err, excerpt(string(output)))
+			if err != nil || !runsTheLoader.Match(output) {
+				t.Errorf("%s -v: %v\n%s", binary, err, output)
+
+				continue
 			}
+
+			t.Logf("%s -v: %s", binary, runsTheLoader.Find(output))
 		}
 	}
 
