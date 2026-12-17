@@ -241,8 +241,16 @@ class NodeAppService
                 continue;
             }
 
-            if ($domain->pythonApp()->exists()) {
-                $skipped[] = $what.': '.__('Its domain runs a Python app now.');
+            // A domain runs one kind of app: what it serves now stays.
+            $skip = match (true) {
+                $domain->pythonApp()->exists() => $what.': '.__('Its domain runs a Python app now.'),
+                $domain->appInstallation()->exists() => $what.': '.__('Its domain serves an app now.'),
+                $domain->wordpressSites()->exists() => $what.': '.__('Its domain has a WordPress site now.'),
+                default => null,
+            };
+
+            if ($skip !== null) {
+                $skipped[] = $skip;
 
                 continue;
             }
@@ -362,16 +370,17 @@ class NodeAppService
      */
     private function ensureCanRunNodeApp(Domain $domain): void
     {
-        if ($domain->account->status !== AccountStatus::Active) {
-            throw ValidationException::withMessages(['node_app' => __('The account must be active to run a Node.js app.')]);
-        }
+        $message = match (true) {
+            $domain->account->status !== AccountStatus::Active => __('The account must be active to run a Node.js app.'),
+            ! $domain->hasOwnFolder() => __('Only a domain or subdomain with its own folder can run a Node.js app.'),
+            $domain->pythonApp()->exists() => __('This domain runs a Python app; turn the app off before turning on Node.js.'),
+            $domain->appInstallation()->exists() => __('This domain serves an app; delete the app before turning on Node.js.'),
+            $domain->wordpressSites()->exists() => __('This domain has a WordPress site, which the Node.js app would take the place of.'),
+            default => null,
+        };
 
-        if (! $domain->hasOwnFolder()) {
-            throw ValidationException::withMessages(['node_app' => __('Only a domain or subdomain with its own folder can run a Node.js app.')]);
-        }
-
-        if ($domain->pythonApp()->exists()) {
-            throw ValidationException::withMessages(['node_app' => __('This domain runs a Python app; turn the app off before turning on Node.js.')]);
+        if ($message !== null) {
+            throw ValidationException::withMessages(['node_app' => $message]);
         }
     }
 }

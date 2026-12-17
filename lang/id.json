@@ -3455,5 +3455,9 @@
     "This server has no C compiler, so pip installs only packages that come ready-built: choose those, such as PyMySQL instead of mysqlclient, or psycopg2-binary instead of psycopg2.": "Server ini tidak punya C compiler, jadi pip hanya bisa memasang paket yang sudah jadi (siap pakai): pilih paket seperti itu, misalnya PyMySQL alih-alih mysqlclient, atau psycopg2-binary alih-alih psycopg2.",
     "Turn on Python": "Nyalakan Python",
     "Turn the Python app on first.": "Nyalakan aplikasi Python dulu.",
-    "WSGI (Flask, Django)": "WSGI (Flask, Django)"
+    "WSGI (Flask, Django)": "WSGI (Flask, Django)",
+    "Its domain has a WordPress site now.": "Domainnya kini punya situs WordPress.",
+    "Its domain serves an app now.": "Domainnya kini menyajikan aplikasi.",
+    "This domain has a WordPress site, which the Node.js app would take the place of.": "Domain ini punya situs WordPress, yang akan tergantikan oleh aplikasi Node.js.",
+    "This domain serves an app; delete the app before turning on Node.js.": "Domain ini menyajikan aplikasi; hapus aplikasinya dulu sebelum menyalakan Node.js."
 }
