@@ -59,6 +59,7 @@ class BackupService
         private NodeAppService $nodeApps,
         private PythonAppService $pythonApps,
         private PostgresService $postgres,
+        private GitDeployService $git,
     ) {}
 
     /**
@@ -286,6 +287,7 @@ class BackupService
             if ($files) {
                 $this->nodeApps->bringBack($account, $backup['settings']);
                 $this->pythonApps->bringBack($account, $backup['settings']);
+                $this->git->bringBack($account, $backup['settings']);
             }
 
             $this->tasks->dispatch('backup.restore', [
@@ -456,6 +458,9 @@ class BackupService
             // Each Python app's type, app object and environment, so a
             // restore sets it up and runs it again.
             'python_apps' => $this->pythonApps->backupSettings($account),
+            // Each Git repository with its deploy key's name and webhook, so a
+            // restore deploys from it again.
+            'git_repositories' => $this->git->backupSettings($account),
             'databases' => $this->activeDatabases($account),
             'database_users' => $account->databaseUsers()->with('databases')->orderBy('name')->get()->map(fn (DatabaseUser $user): array => [
                 'name' => $user->name,

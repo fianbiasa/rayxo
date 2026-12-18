@@ -61,6 +61,12 @@ export const auditActionLabels: Record<string, TranslationKey> = {
     'pythonapp.updated': tk('Python app updated'),
     'pythonapp.restarted': tk('Python app restarted'),
     'pythonapp.packages_installed': tk('Python app packages installed'),
+    'git.created': tk('Git repository added'),
+    'git.updated': tk('Git repository changed'),
+    'git.deleted': tk('Git repository removed'),
+    'git.deployed': tk('Git repository deployed'),
+    'git.webhook_renewed': tk('Git webhook renewed'),
+    'git.key_replaced': tk('Git deploy key replaced'),
     'wordpress.installed': tk('WordPress installed'),
     'wordpress.updated': tk('WordPress site updated'),
     'wordpress.password_reset': tk('WordPress admin password changed'),
@@ -402,6 +408,9 @@ export const taskActionLabels: Record<string, TranslationKey> = {
     'pyapp.restart': tk('Restart the Python app'),
     'pyapp.deprovision': tk('Stop the Python app'),
     'pyapp.check': tk('Check the Python app'),
+    'git.key': tk('Make a Git deploy key'),
+    'git.deploy': tk('Deploy from Git'),
+    'git.remove': tk('Remove a Git deploy key'),
 };
 
 /** A task's agent method in words, or the method when it has no label. */

@@ -9,6 +9,7 @@ import {
     ChartColumn,
     Boxes,
     Clock,
+    GitBranch,
     Cpu,
     FileCog,
     Database,
@@ -41,6 +42,7 @@ import { dashboard } from '@/routes';
 import { index as appsIndex } from '@/routes/apps';
 import { index as backupsIndex } from '@/routes/backups';
 import { index as cronJobsIndex } from '@/routes/cron-jobs';
+import { index as gitIndex } from '@/routes/git';
 import { index as databasesIndex } from '@/routes/databases';
 import { index as postgresIndex } from '@/routes/postgres';
 import { index as redisIndex } from '@/routes/redis';
@@ -323,6 +325,11 @@ export function useNavigation(): {
             href: sshIndex(),
             icon: SquareTerminal,
         };
+        const git: NavItem = {
+            title: 'Git',
+            href: gitIndex(),
+            icon: GitBranch,
+        };
         const cronJobs: NavItem = {
             title: t('Cron Jobs'),
             href: cronJobsIndex(),
@@ -349,6 +356,7 @@ export function useNavigation(): {
                 files,
                 wordpress,
                 apps,
+                git,
                 databases,
                 redis,
                 postgres,

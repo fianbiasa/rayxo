@@ -96,6 +96,13 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(120)->by($key instanceof LoginKey ? 'login-key:'.$key->id : 'ip:'.$request->ip());
         });
+
+        // A Git webhook: 30 deliveries a minute per webhook (pushes in a burst
+        // are merged into one deploy anyway), 120 per address.
+        RateLimiter::for('git-webhook', fn (Request $request): array => [
+            Limit::perMinute(30)->by('git-webhook:'.(string) $request->route('token')),
+            Limit::perMinute(120)->by('git-webhook-ip:'.$request->ip()),
+        ]);
     }
 
     /**

@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\MailboxController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\PackageController;
 use App\Http\Controllers\Api\V1\UsageController;
+use App\Http\Controllers\GitWebhookController;
 use App\Http\Middleware\AuthenticateWithLoginKey;
 use Illuminate\Support\Facades\Route;
 
@@ -69,3 +70,7 @@ Route::prefix('v1')->name('api.v1.')->middleware([AuthenticateWithLoginKey::clas
         Route::delete('dns/records/{dnsRecord}', [DnsController::class, 'destroy'])->middleware('login-key:dns:write')->name('dns.records.destroy');
     });
 });
+
+// The webhook a Git server calls on a push: no login key, the delivery is
+// signed with the repository's webhook secret instead.
+Route::post('git/webhook/{token}', GitWebhookController::class)->middleware('throttle:git-webhook')->name('git.webhook');

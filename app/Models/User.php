@@ -368,6 +368,16 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     }
 
     /**
+     * The Git repositories this hosting account deploys from.
+     *
+     * @return HasMany<GitRepository, $this>
+     */
+    public function gitRepositories(): HasMany
+    {
+        return $this->hasMany(GitRepository::class);
+    }
+
+    /**
      * The hosting account's disk usage as last measured, if it ever was.
      *
      * @return HasOne<AccountUsage, $this>
