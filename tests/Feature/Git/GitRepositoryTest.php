@@ -206,7 +206,7 @@ class GitRepositoryTest extends TestCase
             'git protocol' => ['git://github.com/budi/site.git'],
             'remote helper' => ['ext::sh -c touch% /tmp/pwned'],
             'option' => ['--upload-pack=touch /tmp/pwned'],
-            'password in it' => ['https://budi:s3cret@github.com/budi/site.git'],
+            'password in it' => ['https://budi:token@github.com/budi/site.git'],
             'no path' => ['ssh://git@github.com'],
             'scp without user' => ['github.com:budi/site.git'],
             'scp option path' => ['git@github.com:-oProxyCommand=x'],
