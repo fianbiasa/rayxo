@@ -54,18 +54,21 @@ class RunAgentTask implements ShouldQueue
         // pip downloads and installs a Python app's packages: a little longer
         // than the agent's own 30 minutes, so its "took too long" arrives.
         'pyapp.venv' => 35 * 60,
+        // git fetches the branch and the post-deploy command runs (Composer,
+        // npm): a little longer than the agent's own 30 minutes.
+        'git.deploy' => 35 * 60,
     ];
 
     /**
      * Tasks that need the ones queued for the account before them done
      * first: a restore fills the databases and mailboxes queued before it,
      * an install needs the database and user queued just before it, a
-     * staging copy its subdomain too, and a Python app's virtualenv the
-     * folder its website's set-up makes.
+     * staging copy its subdomain too, and a Python app's virtualenv and a
+     * Git deploy the folder its website's set-up makes.
      *
      * @var list<string>
      */
-    public const WAITS_FOR_EARLIER_TASKS = ['backup.restore', 'backup.server_restore', 'wordpress.install', 'wordpress.clone', 'app.install', 'pyapp.venv'];
+    public const WAITS_FOR_EARLIER_TASKS = ['backup.restore', 'backup.server_restore', 'wordpress.install', 'wordpress.clone', 'app.install', 'pyapp.venv', 'git.deploy'];
 
     /**
      * Tasks that run on the backups queue, with the automatic backups,

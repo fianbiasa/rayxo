@@ -46,6 +46,7 @@ class AccountRestoreService
         private NotificationService $notifications,
         private NodeAppService $nodeApps,
         private PythonAppService $pythonApps,
+        private GitDeployService $git,
     ) {}
 
     /**
@@ -186,6 +187,7 @@ class AccountRestoreService
                     // turned on once the restore below is done.
                     ...($files ? $this->nodeApps->bringBack($account, $described['settings']) : []),
                     ...($files ? $this->pythonApps->bringBack($account, $described['settings']) : []),
+                    ...($files ? $this->git->bringBack($account, $described['settings']) : []),
                 ];
 
                 $this->tasks->dispatch('backup.server_restore', [

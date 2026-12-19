@@ -17,6 +17,7 @@ import (
 	"rayxo/agent/internal/dns"
 	"rayxo/agent/internal/files"
 	"rayxo/agent/internal/firewall"
+	"rayxo/agent/internal/gitdeploy"
 	"rayxo/agent/internal/jail"
 	"rayxo/agent/internal/mail"
 	"rayxo/agent/internal/mailqueue"
@@ -174,6 +175,18 @@ func Register(registry *rpc.Registry, config Config) {
 	})
 
 	for name, method := range appMethods(sysuser.System{}, installer) {
+		registry.Register(name, method)
+	}
+
+	// Git deploys run git, ssh-keygen and the post-deploy command as the
+	// account, in its slice; its folders are looked at and made through the
+	// files helper, as the account too.
+	deploys := gitdeploy.New(gitdeploy.Config{
+		Commands: accountcmd.New(accountcmd.DefaultConfig()),
+		Files:    helper,
+	})
+
+	for name, method := range gitMethods(sysuser.System{}, deploys) {
 		registry.Register(name, method)
 	}
 
