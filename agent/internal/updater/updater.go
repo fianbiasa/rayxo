@@ -7,9 +7,7 @@
 package updater
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,22 +16,14 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
+	"rayxo/agent/internal/detached"
 	"rayxo/agent/internal/runner"
 )
 
 const (
-	systemdRunProgram = "/usr/bin/systemd-run"
-	systemctlProgram  = "/usr/bin/systemctl"
-
-	// logLines is how much of setup.sh's output Status returns.
-	logLines = 40
-	// failurePrefix starts the line setup.sh's die() prints.
-	failurePrefix = "GAGAL: "
-
 	// downloadTimeout bounds fetching the release's setup.sh.
 	downloadTimeout = 2 * time.Minute
 	// maxSetupBytes caps the downloaded setup.sh (it is ~180 KB).
@@ -44,13 +34,8 @@ const (
 	releasePathPrefix = "/fianbiasa/rayxo/releases/download/"
 )
 
-// script runs setup.sh (the arguments after the log and exit file), its output
-// to the log and its exit code to the exit file, both readable by root only.
-// The values arrive as positional parameters, never inside the script text.
-const script = `umask 077; log=$1; exit_file=$2; shift 2; "$@" >"$log" 2>&1; echo $? >"$exit_file"`
-
 // ErrRunning means an update is already running from an earlier request.
-var ErrRunning = errors.New("an update is already running")
+var ErrRunning = detached.ErrRunning
 
 // ErrInvalidURL means the setup.sh URL is not a RAYXO GitHub release URL.
 var ErrInvalidURL = errors.New("the setup.sh URL is not a RAYXO release URL")
@@ -94,15 +79,8 @@ type Target struct {
 // State is the latest update run.
 type State struct {
 	// Version is the release this run is updating to.
-	Version   string    `json:"version"`
-	StartedAt time.Time `json:"started_at"`
-	Running   bool      `json:"running"`
-	// ExitCode is nil while setup.sh runs, or when its end was not recorded.
-	ExitCode *int `json:"exit_code"`
-	// Error is why setup.sh stopped, from its last "GAGAL:" line.
-	Error string `json:"error"`
-	// Log is the end of setup.sh's output.
-	Log []string `json:"log"`
+	Version string `json:"version"`
+	detached.Run
 }
 
 // Manager downloads a release's setup.sh, runs it, and reports on it.
@@ -123,6 +101,18 @@ func New(cfg Config) *Manager {
 	return &Manager{cfg: cfg}
 }
 
+// job is the update's detached run of setup.sh.
+func (m *Manager) job() detached.Job {
+	return detached.Job{
+		Unit:        m.cfg.Unit,
+		Description: "RAYXO: update the panel",
+		LogFile:     m.cfg.LogFile,
+		StateFile:   m.cfg.StateFile,
+		Run:         m.cfg.Run,
+		Now:         m.cfg.Now,
+	}
+}
+
 // Start updates the panel to target in the background: it downloads the
 // release's setup.sh and runs it in a transient unit. It refuses while an
 // earlier update is still going (ErrRunning) or when the URL is not a RAYXO
@@ -132,7 +122,9 @@ func (m *Manager) Start(ctx context.Context, target Target) error {
 		return err
 	}
 
-	if m.running(ctx) {
+	job := m.job()
+
+	if job.Running(ctx) {
 		return ErrRunning
 	}
 
@@ -140,64 +132,17 @@ func (m *Manager) Start(ctx context.Context, target Target) error {
 		return fmt.Errorf("download setup.sh: %w", err)
 	}
 
-	for _, path := range []string{m.cfg.LogFile, m.exitFile()} {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("remove %s: %w", path, err)
-		}
-	}
-
-	state, err := json.Marshal(State{Version: target.Version, StartedAt: m.now().UTC()})
-	if err != nil {
-		return err
-	}
-
-	if err := os.WriteFile(m.cfg.StateFile, state, 0o600); err != nil {
-		return fmt.Errorf("write %s: %w", m.cfg.StateFile, err)
-	}
-
 	// setup.sh needs bash (it uses "set -o pipefail"), so run it with /bin/bash,
 	// not /bin/sh (which is dash on Debian/Ubuntu).
-	args := []string{
-		"--unit=" + m.cfg.Unit, "--collect", "--quiet", "--description=RAYXO: update the panel",
-		"/bin/sh", "-c", script, m.cfg.Unit, m.cfg.LogFile, m.exitFile(), "/bin/bash", m.cfg.SetupPath, "--yes",
-	}
-
-	if _, err := m.cfg.Run(ctx, systemdRunProgram, args...); err != nil {
-		return fmt.Errorf("start setup.sh: %w", err)
-	}
-
-	return nil
+	return job.Start(ctx, State{Version: target.Version, Run: job.Started()}, "/bin/bash", m.cfg.SetupPath, "--yes")
 }
 
 // Status reports the latest update, or nil when none ran from here.
 func (m *Manager) Status(ctx context.Context) (*State, error) {
-	content, err := os.ReadFile(m.cfg.StateFile)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", m.cfg.StateFile, err)
-	}
-
 	var state State
-	if err := json.Unmarshal(content, &state); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", m.cfg.StateFile, err)
-	}
 
-	state.Running = m.running(ctx)
-	state.Log = tail(m.cfg.LogFile, logLines)
-
-	for _, line := range state.Log {
-		if message, ok := strings.CutPrefix(line, failurePrefix); ok {
-			state.Error = message
-		}
-	}
-
-	if code, err := os.ReadFile(m.exitFile()); err == nil && !state.Running {
-		if value, err := strconv.Atoi(strings.TrimSpace(string(code))); err == nil {
-			state.ExitCode = &value
-		}
+	if found, err := m.job().Status(ctx, &state, &state.Run); err != nil || !found {
+		return nil, err
 	}
 
 	return &state, nil
@@ -205,26 +150,7 @@ func (m *Manager) Status(ctx context.Context) (*State, error) {
 
 // Running reports whether an update is still running.
 func (m *Manager) Running(ctx context.Context) bool {
-	return m.running(ctx)
-}
-
-// running reports whether the update's unit is still active.
-func (m *Manager) running(ctx context.Context) bool {
-	_, err := m.cfg.Run(ctx, systemctlProgram, "is-active", "--quiet", m.cfg.Unit+".service")
-
-	return err == nil
-}
-
-func (m *Manager) exitFile() string {
-	return m.cfg.StateFile + ".exit"
-}
-
-func (m *Manager) now() time.Time {
-	if m.cfg.Now != nil {
-		return m.cfg.Now()
-	}
-
-	return time.Now()
+	return m.job().Running(ctx)
 }
 
 // validateSetupURL accepts only a RAYXO release's setup.sh over HTTPS, so the
@@ -308,36 +234,4 @@ func httpDownload(ctx context.Context, rawURL, dest string) (err error) {
 	}
 
 	return os.Rename(temp.Name(), dest)
-}
-
-// tail returns the last n non-empty lines of the file at path, each at most
-// 300 bytes; a missing file has none.
-func tail(path string, n int) []string {
-	file, err := os.Open(path)
-	if err != nil {
-		return []string{}
-	}
-	defer file.Close()
-
-	lines := []string{}
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-
-	for scanner.Scan() {
-		line := strings.TrimRight(scanner.Text(), " \t\r")
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-
-		if len(line) > 300 {
-			line = line[:300]
-		}
-
-		lines = append(lines, line)
-		if len(lines) > n {
-			lines = lines[1:]
-		}
-	}
-
-	return lines
 }

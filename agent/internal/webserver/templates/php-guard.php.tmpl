@@ -6,7 +6,8 @@
 // pool from another account's website (for example a crafted .htaccess that
 // points at this pool's socket), reject it: the account's own Apache vhost
 // forces RAYXO_POOL_OWNER to its username, which .htaccess cannot change.
-if (($_SERVER['RAYXO_POOL_OWNER'] ?? '') !== '{{.User}}') {
+// It runs on every PHP version the server may have, so on 5.6 too.
+if (!isset($_SERVER['RAYXO_POOL_OWNER']) || $_SERVER['RAYXO_POOL_OWNER'] !== '{{.User}}') {
     http_response_code(403);
     exit;
 }

@@ -16,7 +16,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
 use Mockery\MockInterface;
-use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ServerSettingsTest extends TestCase
@@ -44,87 +43,6 @@ class ServerSettingsTest extends TestCase
         $this->actingAs($account)->put(route('admin.server-settings.php-uploads'), ['limit' => '64M', 'default' => '8M'])->assertForbidden();
 
         $this->assertDatabaseCount('tasks', 0);
-    }
-
-    public function test_the_administrator_turns_the_ioncube_loader_on_and_off()
-    {
-        $admin = User::factory()->admin()->create();
-        $calls = [];
-        $this->mock(AgentClient::class, function (MockInterface $mock) use (&$calls): void {
-            $mock->shouldReceive('call')->andReturnUsing(function (string $method, array $params) use (&$calls): array {
-                $calls[] = [$method, $params];
-
-                return ($params['enabled'] ?? false) === true
-                    ? ['enabled' => true, 'versions' => ['8.3', '8.4'], 'missing' => ['8.5'], 'loader' => '15.0.0']
-                    : ['enabled' => false, 'versions' => [], 'missing' => [], 'loader' => ''];
-            });
-        });
-
-        $this->actingAs($admin)
-            ->put(route('admin.server-settings.ioncube'), ['enabled' => true])
-            ->assertSessionHasNoErrors()
-            ->assertInertiaFlash('toast.message', 'The ionCube Loader 15.0.0 is on for PHP 8.3, 8.4.');
-
-        $this->assertSame(['enabled' => true, 'versions' => ['8.3', '8.4'], 'missing' => ['8.5'], 'loader' => '15.0.0'], app(ServerSettingsService::class)->ionCube());
-        $this->assertDatabaseHas(AuditLog::class, ['action' => 'server.ioncube_changed', 'actor_id' => $admin->id]);
-
-        $this->actingAs($admin)
-            ->put(route('admin.server-settings.ioncube'), ['enabled' => false])
-            ->assertInertiaFlash('toast.message', 'The ionCube Loader is off.');
-
-        $this->assertSame([['php.ioncube', ['enabled' => true]], ['php.ioncube', ['enabled' => false]]], $calls);
-        $this->assertFalse(app(ServerSettingsService::class)->ionCube()['enabled']);
-
-        $this->actingAs(User::factory()->create())
-            ->put(route('admin.server-settings.ioncube'), ['enabled' => true])
-            ->assertForbidden();
-    }
-
-    public function test_an_ioncube_loader_that_cannot_be_downloaded_says_why()
-    {
-        $this->mock(AgentClient::class, fn (MockInterface $mock) => $mock
-            ->shouldReceive('call')->once()
-            ->andThrow(new AgentException('download the ionCube Loader: HTTP 503', -32000)));
-
-        $this->actingAs(User::factory()->admin()->create())
-            ->put(route('admin.server-settings.ioncube'), ['enabled' => true])
-            ->assertSessionHasErrors(['enabled' => 'The ionCube Loader could not be changed: download the ionCube Loader: HTTP 503']);
-
-        $this->assertFalse(app(ServerSettingsService::class)->ionCube()['enabled']);
-    }
-
-    /**
-     * @return array<string, array{string, string, string}>
-     */
-    public static function untrustedIonCubeDownloads(): array
-    {
-        return [
-            'not the archive RAYXO trusts' => [
-                'checksum',
-                'the ionCube Loader 15.5.1 download does not have the SHA-256 this RAYXO version expects (it has 00), so nothing was installed',
-                'The ionCube Loader was not installed: the download from ionCube does not match the checksum this RAYXO version expects, so nothing was changed. Try again later, or update RAYXO if it keeps happening.',
-            ],
-            'no longer offered by ionCube' => [
-                'unavailable',
-                'ionCube no longer offers the ionCube Loader 15.5.1 that this RAYXO version installs (HTTP 302); update RAYXO to install a newer one',
-                'ionCube no longer offers the ionCube Loader this RAYXO version installs, so nothing was changed. Update RAYXO to install a newer one.',
-            ],
-        ];
-    }
-
-    #[DataProvider('untrustedIonCubeDownloads')]
-    public function test_an_ioncube_download_the_agent_does_not_trust_changes_nothing_and_says_why(string $reason, string $detail, string $message)
-    {
-        $this->mock(AgentClient::class, fn (MockInterface $mock) => $mock
-            ->shouldReceive('call')->once()
-            ->andThrow(new AgentException($detail, -32000, reason: $reason)));
-
-        $this->actingAs(User::factory()->admin()->create())
-            ->put(route('admin.server-settings.ioncube'), ['enabled' => true])
-            ->assertSessionHasErrors(['enabled' => $message]);
-
-        $this->assertFalse(app(ServerSettingsService::class)->ionCube()['enabled']);
-        $this->assertDatabaseMissing(AuditLog::class, ['action' => 'server.ioncube_changed']);
     }
 
     public function test_the_page_shows_what_the_server_reports_and_the_upload_sizes()
@@ -197,7 +115,7 @@ class ServerSettingsTest extends TestCase
 
         $this->actingAs($admin)
             ->put(route('admin.server-settings.hostname'), ['hostname' => 'server2.example.com'])
-            ->assertSessionHasErrors(['hostname' => 'The hostname is already being changed.']);
+            ->assertSessionHasErrors(['hostname' => 'Another change of the server is running: a panel update, a new hostname or port, or a change of its software. Try again when it is done.']);
 
         $this->actingAs($admin)
             ->put(route('admin.server-settings.hostname'), ['hostname' => 'shop.example.com'])

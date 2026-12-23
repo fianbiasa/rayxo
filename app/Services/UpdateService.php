@@ -170,7 +170,9 @@ class UpdateService
         try {
             $this->agent->call('system.update', ['version' => $target['version'], 'setup_url' => $target['setup_url']], 60);
         } catch (AgentException $exception) {
-            throw ValidationException::withMessages(['update' => __('The update could not be started: :message', ['message' => $exception->getMessage()])]);
+            throw ValidationException::withMessages(['update' => $exception->reason === AgentException::BUSY
+                ? SoftwareService::busyMessage()
+                : __('The update could not be started: :message', ['message' => $exception->getMessage()])]);
         }
 
         $this->audit->record('server.update_started', null, ['version' => $target['version']], $actor);
@@ -191,7 +193,7 @@ class UpdateService
      * Whether a backup round, a queued backup job, or any agent task is
      * running — an update restarts the agent and its workers, so it must wait.
      */
-    private function busy(): bool
+    public function busy(): bool
     {
         if (Task::query()->whereIn('status', [TaskStatus::Queued, TaskStatus::Running])->exists()) {
             return true;

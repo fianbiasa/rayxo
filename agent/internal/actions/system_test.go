@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"rayxo/agent/internal/clock"
+	"rayxo/agent/internal/detached"
 	"rayxo/agent/internal/panelport"
 	"rayxo/agent/internal/reconfigure"
 	"rayxo/agent/internal/rpc"
@@ -286,7 +287,7 @@ func TestChangeHostnameStartsSetupForAFreeName(t *testing.T) {
 
 func TestSystemSettingsReportTheLatestHostnameChange(t *testing.T) {
 	code := 1
-	fake := &fakeHostname{timezone: "UTC", state: &reconfigure.State{Request: reconfigure.Request{Hostname: "server2.example.net"}, ExitCode: &code, Error: "A record belum ada", Log: []string{"GAGAL: A record belum ada"}}}
+	fake := &fakeHostname{timezone: "UTC", state: &reconfigure.State{Request: reconfigure.Request{Hostname: "server2.example.net"}, Run: detached.Run{ExitCode: &code, Error: "A record belum ada", Log: []string{"GAGAL: A record belum ada"}}}}
 
 	settings, err := callSystem(t, fake, "system.settings", map[string]any{})
 	if err != nil {
@@ -335,7 +336,7 @@ func TestSystemUpdateStartsAndReportsStatus(t *testing.T) {
 func TestSystemSettingsReportTheLatestUpdate(t *testing.T) {
 	code := 0
 	fake := &fakeHostname{timezone: "UTC"}
-	up := &fakeUpdater{state: &updater.State{Version: "0.9.0", ExitCode: &code, Log: []string{"selesai"}}}
+	up := &fakeUpdater{state: &updater.State{Version: "0.9.0", Run: detached.Run{ExitCode: &code, Log: []string{"selesai"}}}}
 
 	settings, err := callSystemWith(t, fake, up, "system.settings", map[string]any{})
 	if err != nil {

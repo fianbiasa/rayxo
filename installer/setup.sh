@@ -148,6 +148,9 @@ readonly NEEDRESTART_CONF="/etc/needrestart/conf.d/rayxo.conf"
 # The site PHP versions installed so far, one per line, so an upgrade keeps
 # installing (and configuring) the same ones.
 readonly PHP_VERSIONS_FILE="$CONFIG_DIR/php-versions"
+# The extensions added to them on the panel's Software page, one
+# "<version> <extension>" per line, which only the agent writes.
+readonly PHP_EXTENSIONS_FILE="$CONFIG_DIR/php-extensions"
 # Journaled user quota options (vfsv1, in aquota.user) that configure_quota
 # adds to the /etc/fstab line of the filesystem holding /home.
 readonly QUOTA_OPTIONS="usrjquota=aquota.user,jqfmt=vfsv1"
@@ -1403,7 +1406,9 @@ DEBCONF
 
 # The site PHP versions: those of an earlier install plus --php-versions, or
 # the defaults on a first install without the option. The panel's own
-# version is always one of them. Versions are never removed here.
+# version is always one of them. Versions are never removed here, and one
+# that was removed on the panel's Software page is no longer in the list, so
+# it does not come back.
 resolve_php_versions() {
     local list="" v
     local -A seen=()
@@ -1428,19 +1433,36 @@ resolve_php_versions() {
     mapfile -t site_php_versions < <(printf '%s\n' "${site_php_versions[@]}" | sort -V)
 }
 
+# The extensions added to PHP version $1 on the panel's Software page, one per
+# line. The list is the agent's own; a line that is not one of its is skipped.
+added_php_extensions() {
+    local version name rest
+
+    [[ -r "$PHP_EXTENSIONS_FILE" ]] || return 0
+
+    while read -r version name rest; do
+        if [[ "$version" == "$1" && "$name" =~ ^[a-z0-9]+$ && -z "$rest" ]]; then
+            printf '%s\n' "$name"
+        fi
+    done <"$PHP_EXTENSIONS_FILE"
+}
+
 # Every site PHP version with the extensions WordPress and most PHP apps
-# need. Websites run in the agent's pools per account (rayxo-php<ver>@<user>),
-# so the distribution's own PHP-FPM service of each version stays off; only
-# that of the panel's version runs, with the panel's pool.
+# need, and those the administrator added. Websites run in the agent's pools
+# per account (rayxo-php<ver>@<user>), so the distribution's own PHP-FPM
+# service of each version stays off; only that of the panel's version runs,
+# with the panel's pool.
 install_site_php() {
     step "Memasang PHP untuk website (${site_php_versions[*]})"
 
     prepare_apt
     local apt=("${APT_GET[@]}")
-    local missing=() v package name
+    local missing=() added=() v package name
 
     for v in "${site_php_versions[@]}"; do
-        for name in $SITE_PHP_PACKAGES; do
+        mapfile -t added < <(added_php_extensions "$v")
+
+        for name in $SITE_PHP_PACKAGES "${added[@]}"; do
             package="php$v-$name"
 
             if dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q 'ok installed'; then
@@ -1451,6 +1473,8 @@ install_site_php() {
                 missing+=("$package")
             elif [[ "$name" == fpm ]]; then
                 die "PHP $v tidak tersedia di repo PHP (packages.sury.org atau ppa:ondrej/php)"
+            elif [[ " $SITE_PHP_PACKAGES " != *" $name "* ]]; then
+                warn "ekstensi $name untuk PHP $v tidak ada di repo PHP; dilewati"
             fi
         done
     done

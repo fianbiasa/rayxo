@@ -531,6 +531,106 @@ func (m *Manager) domainsUsingPool(user, version string) ([]string, error) {
 	return domains, nil
 }
 
+// PHPInUseError is a PHP version that cannot go because websites of these
+// accounts run on it.
+type PHPInUseError struct {
+	Version  string
+	Accounts []string
+}
+
+func (e *PHPInUseError) Error() string {
+	return fmt.Sprintf("PHP %s still runs websites of: %s", e.Version, strings.Join(e.Accounts, ", "))
+}
+
+// CheckPHPUnused returns a *PHPInUseError while an Apache vhost of any
+// account sends PHP to a pool of version.
+func (m *Manager) CheckPHPUnused(version string) error {
+	entries, err := os.ReadDir(m.cfg.ApacheDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("list %s: %w", m.cfg.ApacheDir, err)
+	}
+
+	var accounts []string
+
+	for _, entry := range entries {
+		user := entry.Name()
+		if !entry.IsDir() || validate.Username(user) != nil {
+			continue
+		}
+
+		domains, err := m.domainsUsingPool(user, version)
+		if err != nil {
+			return err
+		}
+
+		if len(domains) > 0 {
+			accounts = append(accounts, user)
+		}
+	}
+
+	if len(accounts) > 0 {
+		return &PHPInUseError{Version: version, Accounts: accounts}
+	}
+
+	return nil
+}
+
+// RemovePools stops and deletes the pools of version of every account, and
+// the unit they run from: what has to go before the packages of that PHP
+// do. It changes nothing while a website uses one (*PHPInUseError).
+func (m *Manager) RemovePools(ctx context.Context, version string) error {
+	if err := validate.PHPVersion(version); err != nil {
+		return err
+	}
+
+	if err := m.CheckPHPUnused(version); err != nil {
+		return err
+	}
+
+	dir := m.poolVersionDir(version)
+
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("list %s: %w", dir, err)
+	}
+
+	for _, entry := range entries {
+		user, ok := strings.CutSuffix(entry.Name(), ".conf")
+		if !ok || validate.Username(user) != nil {
+			continue
+		}
+
+		if err := m.stopPool(ctx, user, version); err != nil {
+			return err
+		}
+
+		if err := m.deletePool(user, version); err != nil {
+			return err
+		}
+	}
+
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("remove %s: %w", dir, err)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !exists(m.unitTemplate(version)) {
+		return nil
+	}
+
+	if err := removeFile(m.unitTemplate(version)); err != nil {
+		return err
+	}
+
+	return m.systemctl(ctx, "daemon-reload")
+}
+
 // unitVersions returns the PHP versions that have a template unit, which
 // are all versions an account's pool may run with.
 func (m *Manager) unitVersions() ([]string, error) {

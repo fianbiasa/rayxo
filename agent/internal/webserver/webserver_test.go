@@ -509,7 +509,7 @@ func TestRenderedApacheVhost(t *testing.T) {
 
 	// The pool runs the account's guard, and its owner matches the vhost.
 	guard := env.read(filepath.Join(env.cfg.GuardDir, "budi.php"))
-	assertContains(t, "guard", guard, "$_SERVER['RAYXO_POOL_OWNER'] ?? ''", "!== 'budi'", "http_response_code(403)")
+	assertContains(t, "guard", guard, "!isset($_SERVER['RAYXO_POOL_OWNER']) || $_SERVER['RAYXO_POOL_OWNER'] !== 'budi'", "http_response_code(403)")
 }
 
 func TestWebsiteServedFromItsOwnFolder(t *testing.T) {

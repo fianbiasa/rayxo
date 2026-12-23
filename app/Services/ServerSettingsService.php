@@ -33,11 +33,6 @@ class ServerSettingsService
     public const PHP_UPLOAD_DEFAULT = 'php.upload_default';
 
     /**
-     * Whether the ionCube Loader is on, as the agent last reported it.
-     */
-    public const IONCUBE = 'php.ioncube';
-
-    /**
      * ClamAV: the scan modes the admin chose, stored as
      * {enabled, email, on_access, scheduled} and applied by the agent.
      */
@@ -153,48 +148,8 @@ class ServerSettingsService
     }
 
     /**
-     * Whether the ionCube Loader is on, for which PHP versions, and which
-     * loader it is, as the agent last reported.
-     *
-     * @return array{enabled: bool, versions: list<string>, missing: list<string>, loader: string|null}
-     */
-    public function ionCube(): array
-    {
-        $saved = $this->get(self::IONCUBE);
-
-        return $this->ionCubeState(is_array($saved) ? $saved : []);
-    }
-
-    /**
-     * Turn the ionCube Loader on, which the agent downloads from ionCube
-     * and installs only from the archive this RAYXO version trusts, or off,
-     * for every PHP version of the server.
-     *
-     * @return array{enabled: bool, versions: list<string>, missing: list<string>, loader: string|null}
-     *
-     * @throws ValidationException
-     */
-    public function setIonCube(bool $enabled, User $actor): array
-    {
-        try {
-            $state = $this->ionCubeState($this->agent->call('php.ioncube', ['enabled' => $enabled], 900));
-        } catch (AgentException $exception) {
-            throw ValidationException::withMessages(['enabled' => match ($exception->reason) {
-                'checksum' => __('The ionCube Loader was not installed: the download from ionCube does not match the checksum this RAYXO version expects, so nothing was changed. Try again later, or update RAYXO if it keeps happening.'),
-                'unavailable' => __('ionCube no longer offers the ionCube Loader this RAYXO version installs, so nothing was changed. Update RAYXO to install a newer one.'),
-                default => __('The ionCube Loader could not be changed: :message', ['message' => $exception->getMessage()]),
-            }]);
-        }
-
-        $this->put(self::IONCUBE, $state);
-        $this->audit->record('server.ioncube_changed', null, ['enabled' => $state['enabled'], 'versions' => $state['versions'], 'loader' => $state['loader']], $actor);
-
-        return $state;
-    }
-
-    /**
      * ClamAV: the scan modes the admin chose, as last applied. Read from the
-     * stored setting (no agent call), like ionCube; the live clamd state is
+     * stored setting (no agent call); the live clamd state is
      * reported back by setClamav when a change is applied.
      *
      * @return array{enabled: bool, email: bool, on_access: bool, scheduled: bool}
@@ -539,22 +494,6 @@ class ServerSettingsService
         }
 
         $this->audit->record('server.virus_deleted', null, ['id' => $id], $actor);
-    }
-
-    /**
-     * @param  array<mixed>  $state
-     * @return array{enabled: bool, versions: list<string>, missing: list<string>, loader: string|null}
-     */
-    private function ionCubeState(array $state): array
-    {
-        $versions = fn (mixed $list): array => array_values(array_filter((array) $list, fn (mixed $version): bool => is_string($version) && preg_match('/^\d+\.\d+$/D', $version) === 1));
-
-        return [
-            'enabled' => ($state['enabled'] ?? false) === true,
-            'versions' => $versions($state['versions'] ?? []),
-            'missing' => $versions($state['missing'] ?? []),
-            'loader' => is_string($state['loader'] ?? null) && $state['loader'] !== '' ? $state['loader'] : null,
-        ];
     }
 
     /**

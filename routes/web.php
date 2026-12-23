@@ -19,6 +19,7 @@ use App\Http\Controllers\Admin\ResellerPackageController;
 use App\Http\Controllers\Admin\ServerBackupController;
 use App\Http\Controllers\Admin\ServerSettingController;
 use App\Http\Controllers\Admin\ServiceController;
+use App\Http\Controllers\Admin\SoftwareController;
 use App\Http\Controllers\Admin\StatisticsController;
 use App\Http\Controllers\Admin\SystemBackupController;
 use App\Http\Controllers\Admin\SystemFileController;
@@ -433,6 +434,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->name('mail-queue.destroy');
         Route::get('server-settings', [ServerSettingController::class, 'index'])->name('server-settings.index');
         Route::get('antivirus', [AntivirusController::class, 'index'])->name('antivirus.index');
+        Route::get('software', [SoftwareController::class, 'index'])->name('software.index');
+        Route::post('software/php', [SoftwareController::class, 'installPhp'])
+            ->middleware('throttle:10,1,software-php')
+            ->name('software.php.install');
+        Route::delete('software/php/{version}', [SoftwareController::class, 'removePhp'])
+            ->where('version', '[0-9]\.[0-9]')
+            ->middleware('throttle:10,1,software-php')
+            ->name('software.php.remove');
+        Route::put('software/php/{version}/extensions', [SoftwareController::class, 'updateExtensions'])
+            ->where('version', '[0-9]\.[0-9]')
+            ->middleware('throttle:10,1,software-php')
+            ->name('software.php.extensions');
+        Route::put('software/ioncube', [SoftwareController::class, 'updateIonCube'])
+            ->middleware('throttle:5,1,software-ioncube')
+            ->name('software.ioncube');
         Route::put('server-settings/hostname', [ServerSettingController::class, 'updateHostname'])
             ->middleware('throttle:5,1,server-hostname')
             ->name('server-settings.hostname');
@@ -459,9 +475,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('server-settings/database-remote-access', [ServerSettingController::class, 'updateDatabaseRemoteAccess'])
             ->middleware('throttle:5,1,server-database-remote')
             ->name('server-settings.database-remote-access');
-        Route::put('server-settings/ioncube', [ServerSettingController::class, 'updateIonCube'])
-            ->middleware('throttle:5,1,server-ioncube')
-            ->name('server-settings.ioncube');
         Route::put('antivirus/clamav', [AntivirusController::class, 'update'])
             ->middleware('throttle:5,1,antivirus-clamav')
             ->name('antivirus.clamav');

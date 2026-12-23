@@ -47,6 +47,9 @@ final class FakeAgentClient implements AgentClient
             'php.ioncube' => ($params['enabled'] ?? false) === true
                 ? ['enabled' => true, 'versions' => ['7.4', '8.1', '8.2', '8.3', '8.4', '8.5'], 'missing' => ['8.0'], 'loader' => '15.5.1', 'simulated' => true]
                 : ['enabled' => false, 'versions' => [], 'missing' => [], 'loader' => '', 'simulated' => true],
+            'software.status' => $this->softwareReport(),
+            'software.job' => ['job' => null, 'simulated' => true],
+            'software.start' => [...$params, 'simulated' => true],
             'service.status' => $this->serviceReport(),
             'mail.usage' => ['mailboxes' => [], 'simulated' => true],
             'usage.bandwidth' => ['web' => [], 'mail' => [], 'mail_user' => [], 'ftp' => [], 'cursor' => [], 'complete' => true, 'simulated' => true],
@@ -121,6 +124,48 @@ final class FakeAgentClient implements AgentClient
             ],
             default => ['simulated' => true],
         };
+    }
+
+    /**
+     * The server's software as software.status reports it: the PHP versions
+     * of php.versions, a few on offer, and ionCube off.
+     *
+     * @return array<string, mixed>
+     */
+    private function softwareReport(): array
+    {
+        $releases = ['7.3' => '7.3.33', '7.4' => '7.4.33', '8.0' => '8.0.30', '8.1' => '8.1.34', '8.2' => '8.2.30', '8.3' => '8.3.38', '8.4' => '8.4.29', '8.5' => '8.5.14', '8.6' => '8.6.1'];
+        $extensions = ['apcu', 'gmp', 'imap', 'ldap', 'memcached', 'mongodb', 'ssh2', 'tidy'];
+        $php = [];
+
+        foreach ($releases as $version => $release) {
+            $installed = ! in_array($version, ['7.3', '8.6'], true);
+
+            $php[] = [
+                'version' => $version,
+                'release' => $release,
+                'installed' => $installed,
+                'panel' => $version === '8.4',
+                'extensions' => $installed
+                    ? array_map(fn (string $name): array => ['name' => $name, 'installed' => $version === '8.3' && $name === 'memcached'], $extensions)
+                    : [],
+            ];
+        }
+
+        return [
+            'php' => $php,
+            'command_line' => '8.4',
+            'ioncube' => ['enabled' => false, 'versions' => [], 'missing' => [], 'loader' => ''],
+            'software' => [
+                ['name' => 'MariaDB', 'version' => '10.11.14'],
+                ['name' => 'PowerDNS', 'version' => '4.8.3'],
+                ['name' => 'Node.js', 'version' => '22.21.1'],
+                ['name' => 'Composer', 'version' => '2.11.4'],
+                ['name' => 'phpMyAdmin', 'version' => '5.2.3'],
+                ['name' => 'Roundcube', 'version' => '1.7.6'],
+            ],
+            'simulated' => true,
+        ];
     }
 
     /**

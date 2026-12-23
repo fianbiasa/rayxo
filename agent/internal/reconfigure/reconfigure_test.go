@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"rayxo/agent/internal/detached"
 )
 
 // fakeSystemd records calls; active says whether the unit runs.
@@ -20,7 +22,7 @@ type fakeSystemd struct {
 func (f *fakeSystemd) run(_ context.Context, program string, args ...string) ([]byte, error) {
 	f.calls = append(f.calls, append([]string{program}, args...))
 
-	if program == systemctlProgram && !f.active {
+	if program == detached.Systemctl && !f.active {
 		return nil, errors.New("exit status 3")
 	}
 
@@ -56,8 +58,8 @@ func TestStartRunsSetupInItsOwnUnit(t *testing.T) {
 	}
 
 	want := []string{
-		systemdRunProgram, "--unit=rayxo-reconfigure", "--collect", "--quiet", "--description=RAYXO: configure the server again",
-		"/bin/sh", "-c", script, "rayxo-reconfigure", cfg.LogFile, cfg.StateFile + ".exit",
+		detached.SystemdRun, "--unit=rayxo-reconfigure", "--collect", "--quiet", "--description=RAYXO: configure the server again",
+		"/bin/sh", "-c", detached.Script, "rayxo-reconfigure", cfg.LogFile, cfg.StateFile + ".exit",
 		cfg.Script, "--reconfigure", "--yes", "--hostname", "server2.example.net", "--panel-port", "2223",
 	}
 	if got := systemd.calls[len(systemd.calls)-1]; !slices.Equal(got, want) {
@@ -103,7 +105,7 @@ func TestStartRefusesWhileSetupRuns(t *testing.T) {
 	}
 
 	for _, call := range systemd.calls {
-		if call[0] == systemdRunProgram {
+		if call[0] == detached.SystemdRun {
 			t.Fatal("systemd-run ran while setup.sh was running")
 		}
 	}
@@ -135,7 +137,7 @@ func TestStatusReportsWhySetupStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if state.Running || state.ExitCode == nil || *state.ExitCode != 1 || len(state.Log) != logLines {
+	if state.Running || state.ExitCode == nil || *state.ExitCode != 1 || len(state.Log) != detached.LogLines {
 		t.Fatalf("unexpected state %+v", state)
 	}
 
