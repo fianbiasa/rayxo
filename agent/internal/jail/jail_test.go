@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeServer is a server root with the files a jail is made from, and a
@@ -398,6 +399,54 @@ func TestAJailIsKeptWhileAnythingIsLeftInIt(t *testing.T) {
 	if !jails.Exists("budi") {
 		t.Error("the jail was removed")
 	}
+}
+
+func TestAJailIsNotRemovedWhileSomethingStartsInIt(t *testing.T) {
+	fake := newFakeServer(t)
+	manager := fake.manager()
+
+	must(t, manager.Enable(fake.budi()))
+
+	root, leave, err := manager.Enter("budi")
+	must(t, err)
+
+	if root != manager.Path("budi") {
+		t.Errorf("root = %s", root)
+	}
+
+	// Entering twice is fine: an account may open two terminals at once.
+	_, leaveToo, err := manager.Enter("budi")
+	must(t, err)
+	leaveToo()
+
+	removed := make(chan error, 1)
+
+	go func() { removed <- manager.Disable("budi") }()
+
+	select {
+	case err := <-removed:
+		t.Fatalf("the jail was removed under the process starting in it (%v)", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	if !manager.Exists("budi") {
+		t.Error("the jail is gone already")
+	}
+
+	leave()
+	must(t, <-removed)
+
+	if _, _, err := manager.Enter("budi"); !errors.Is(err, ErrNoJail) {
+		t.Errorf("entering a removed jail = %v, want ErrNoJail", err)
+	}
+
+	if _, _, err := manager.Enter("../budi"); err == nil {
+		t.Error("a path was taken for an account")
+	}
+
+	// Being refused must not leave the gate shut.
+	must(t, manager.Enable(fake.budi()))
+	must(t, manager.Disable("budi"))
 }
 
 func TestRestoreMountsTheJailsOfAccountsAndRemovesTheRest(t *testing.T) {

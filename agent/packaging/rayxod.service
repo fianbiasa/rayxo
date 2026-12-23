@@ -12,8 +12,11 @@ ExecStart=/usr/local/rayxo/bin/rayxod \
     --allow-user rayxo \
     --socket-group rayxo \
     --transfer-dir /var/lib/rayxo/transfer \
-    --backup-dir /var/lib/rayxo/backups
-# /run/rayxo is world-traversable; the socket itself is 0660 root:rayxo.
+    --backup-dir /var/lib/rayxo/backups \
+    --terminal-socket /run/rayxo/terminal.sock \
+    --terminal-user rayxo-nginx
+# /run/rayxo is world-traversable; the agent's socket is 0660 root:rayxo and
+# the one of the web terminals, which takes no calls, 0660 root:rayxo-nginx.
 RuntimeDirectory=rayxo
 RuntimeDirectoryMode=0755
 Restart=on-failure

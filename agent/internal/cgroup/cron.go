@@ -15,11 +15,11 @@ import (
 
 const busctlProgram = "/usr/bin/busctl"
 
-// cronAttachWait is how long AttachCronJob waits for systemd to move the
-// process, and how often it looks.
+// attachWait is how long attach waits for systemd to move the process, and
+// attachPoll how often it looks.
 const (
-	cronAttachWait = 3 * time.Second
-	cronAttachPoll = 10 * time.Millisecond
+	attachWait = 3 * time.Second
+	attachPoll = 10 * time.Millisecond
 )
 
 // ErrNotMoved is returned when systemd took the scope but the process is
@@ -33,15 +33,30 @@ var ErrNotMoved = errors.New("the process did not reach the account's slice in t
 // of its output follow it. It returns once the process is there; the scope
 // goes away by itself when the job is done.
 func (m *Manager) AttachCronJob(ctx context.Context, user string, pid int) error {
+	return m.attach(ctx, user, pid, "cron", "Cron job")
+}
+
+// AttachTerminal moves pid, which becomes the shell of a web terminal of the
+// account user, into a scope of its own in the account's slice, so all that
+// runs in the terminal gets the account's limits and counts as the account's.
+// It returns once the process is there; the scope goes away by itself when
+// nothing runs in it any more.
+func (m *Manager) AttachTerminal(ctx context.Context, user string, pid int) error {
+	return m.attach(ctx, user, pid, "terminal", "Web terminal")
+}
+
+// attach moves pid into the scope rayxo-<kind>-<user>-<pid>.scope in the
+// slice of user and waits until it is there.
+func (m *Manager) attach(ctx context.Context, user string, pid int, kind, description string) error {
 	if err := validate.Username(user); err != nil {
 		return err
 	}
 
 	if pid <= 1 {
-		return fmt.Errorf("pid %d is not a cron job", pid)
+		return fmt.Errorf("pid %d is not a process of %s", pid, user)
 	}
 
-	scope := "rayxo-cron-" + user + "-" + strconv.Itoa(pid) + ".scope"
+	scope := "rayxo-" + kind + "-" + user + "-" + strconv.Itoa(pid) + ".scope"
 
 	if _, err := m.cfg.Run(ctx, busctlProgram, "call",
 		"org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
@@ -49,18 +64,18 @@ func (m *Manager) AttachCronJob(ctx context.Context, user string, pid int) error
 		"4",
 		"PIDs", "au", "1", strconv.Itoa(pid),
 		"Slice", "s", sliceName(user),
-		"Description", "s", "Cron job of "+user+" (rayxo)",
+		"Description", "s", description+" of "+user+" (rayxo)",
 		// The process the memory limit kills is enough: the rest of the
-		// job, and cron mailing its output, go on.
+		// job, and cron mailing its output, go on; so does the shell.
 		"OOMPolicy", "s", "continue",
 		"0",
 	); err != nil {
 		return fmt.Errorf("start %s: %w", scope, err)
 	}
 
-	// systemd queues the scope; the job must not start before it is in.
+	// systemd queues the scope; the process must not go on before it is in.
 	want := "/rayxo.slice/" + sliceName(user) + "/"
-	deadline := time.Now().Add(cronAttachWait)
+	deadline := time.Now().Add(attachWait)
 
 	for {
 		current, err := os.ReadFile(filepath.Join(m.cfg.Proc, strconv.Itoa(pid), "cgroup"))
@@ -79,7 +94,7 @@ func (m *Manager) AttachCronJob(ctx context.Context, user string, pid int) error
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(cronAttachPoll):
+		case <-time.After(attachPoll):
 		}
 	}
 }

@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"rayxo/agent/internal/validate"
 )
@@ -74,10 +75,19 @@ type Account struct {
 	Home string
 }
 
+// ErrNoJail is returned by Enter for an account without a jail.
+var ErrNoJail = errors.New("the account has no jail")
+
 // Manager builds and removes jails. Callers make sure only one call works
-// on an account at a time (the agent's account lock).
+// on an account at a time (the agent's account lock); only Enter may run
+// beside them.
 type Manager struct {
 	cfg Config
+
+	mu sync.Mutex
+	// gates holds, for each account, who is starting something in its jail
+	// (readers) and who is removing it (the writer).
+	gates map[string]*sync.RWMutex
 }
 
 // New returns a Manager for cfg. It does not touch the system.
@@ -118,6 +128,45 @@ func (m *Manager) Exists(name string) bool {
 	info, err := os.Lstat(m.Path(name))
 
 	return err == nil && info.IsDir()
+}
+
+// Enter returns the jail of name and keeps it from being removed until leave
+// is called. What the caller starts in the jail meanwhile is therefore there
+// when Disable looks for processes to end: nothing slips into a jail that is
+// being taken away. While a jail is being removed Enter waits, and then
+// returns ErrNoJail.
+func (m *Manager) Enter(name string) (root string, leave func(), err error) {
+	if err := validate.Username(name); err != nil {
+		return "", nil, err
+	}
+
+	gate := m.gate(name)
+	gate.RLock()
+
+	if !m.Exists(name) {
+		gate.RUnlock()
+
+		return "", nil, ErrNoJail
+	}
+
+	return m.Path(name), gate.RUnlock, nil
+}
+
+func (m *Manager) gate(name string) *sync.RWMutex {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.gates == nil {
+		m.gates = map[string]*sync.RWMutex{}
+	}
+
+	gate, ok := m.gates[name]
+	if !ok {
+		gate = &sync.RWMutex{}
+		m.gates[name] = gate
+	}
+
+	return gate
 }
 
 // Enable builds the jail of account and mounts what is not mounted yet.
@@ -178,6 +227,10 @@ func (m *Manager) Disable(name string) error {
 	if err := validate.Username(name); err != nil {
 		return err
 	}
+
+	gate := m.gate(name)
+	gate.Lock()
+	defer gate.Unlock()
 
 	root := m.Path(name)
 

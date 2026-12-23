@@ -24,7 +24,11 @@
 // in an account's own backup and in the server's and proves that a restore
 // brings its data back as the account's role, into the database as it is or
 // made again empty, and that a dump the account changed cannot run a program
-// or make the role a superuser. Build it with "make isolation" and run it as
+// or make the role a superuser. A ninth opens web terminals through the
+// panel's nginx and proves that the shell is the account in its SSH jail and
+// slice with nothing of the agent's, that only the panel's page opens one,
+// once per ticket, and that turning SSH off or suspending the account ends
+// it. Build it with "make isolation" and run it as
 // root on the server:
 //
 //	./isolation.test -test.v
