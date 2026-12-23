@@ -96,6 +96,7 @@ final class FakeAgentClient implements AgentClient
             'git.key' => ['public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMyPMcCVqWTDcLMrVhC2N5bjaDrHk5kZVnnok3LobQbn rayxo-deploy@simulated', 'simulated' => true],
             'git.deploy' => ['commit' => '0000000000000000000000000000000000000000', 'subject' => 'Simulated deploy', 'log' => '==> simulated', 'simulated' => true],
             'git.remove' => ['simulated' => true],
+            'terminal.ticket' => ['ticket' => 'simulated', 'simulated' => true],
             'wordpress.install', 'wordpress.info', 'wordpress.update', 'wordpress.clone', 'wordpress.push' => $this->wordpressSite((string) ($params['url'] ?? '')),
             'wordpress.scan' => ['sites' => [], 'simulated' => true],
             'wordpress.maintenance' => ['maintenance' => ($params['enabled'] ?? false) === true, 'simulated' => true],

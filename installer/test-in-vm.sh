@@ -18,8 +18,10 @@
 #    every PHP it is made for, and that a Flask and a FastAPI app serve
 #    their domains, restart, stop while their account is suspended and
 #    give the domain back to PHP, with pip working in the account's SSH
-#    jail, and that a PostgreSQL database comes back from a backup loaded
-#    as its own role, never as the superuser.
+#    jail, that a PostgreSQL database comes back from a backup loaded
+#    as its own role, never as the superuser, and that a web terminal
+#    through the panel's Nginx is the account's own shell in its SSH
+#    jail and ends when SSH is turned off or the account suspended.
 #
 # To test by hand, use a fresh test VPS with --ssh (below). Without --ssh the
 # server is a new virtual machine made with Lima (https://lima-vm.io), as the
@@ -276,7 +278,7 @@ step "Isolation test: accounts cannot read each other's files; proc_open only wh
 # Longer than go test's own 10 minutes: the Python apps' virtualenvs download
 # their packages from PyPI.
 as_root "$remote_dir/isolation.test" -test.v -test.timeout 30m 2>&1 ||
-    die "the isolation, proc_open, WAF, ClamAV, ionCube, Python app or PostgreSQL backup test failed"
+    die "the isolation, proc_open, WAF, ClamAV, ionCube, Python app, PostgreSQL backup or web terminal test failed"
 
 # A migrated app on SQLite (Laravel's default database) needs the pdo_sqlite
 # driver; without php<ver>-sqlite3 it fails with "could not find driver".

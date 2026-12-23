@@ -7,22 +7,29 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"os/signal"
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
 	"rayxo/agent/internal/actions"
+	"rayxo/agent/internal/cgroup"
 	"rayxo/agent/internal/files"
 	"rayxo/agent/internal/firewall"
+	"rayxo/agent/internal/jail"
 	"rayxo/agent/internal/panelport"
+	"rayxo/agent/internal/peercred"
 	"rayxo/agent/internal/reconfigure"
 	"rayxo/agent/internal/rpc"
+	"rayxo/agent/internal/runner"
 	"rayxo/agent/internal/services"
 	"rayxo/agent/internal/srs"
+	"rayxo/agent/internal/terminal"
 	"rayxo/agent/internal/version"
 )
 
@@ -34,6 +41,9 @@ type config struct {
 	backupDir   string
 	callTimeout time.Duration
 	watchdog    time.Duration
+
+	terminalSocket string
+	terminalUser   string
 }
 
 func main() {
@@ -55,6 +65,12 @@ func main() {
 		os.Exit(actions.CronScopeMain(os.Args[2:]))
 	}
 
+	// The shell of a web terminal starts as rayxod, which then becomes the
+	// account in its jail (see internal/terminal).
+	if len(os.Args) > 1 && os.Args[1] == terminal.HelperArg {
+		os.Exit(terminal.HelperMain())
+	}
+
 	var cfg config
 
 	flag.StringVar(&cfg.socketPath, "socket", "/run/rayxo/agent.sock", "Unix socket to listen on")
@@ -64,6 +80,8 @@ func main() {
 	flag.StringVar(&cfg.backupDir, "backup-dir", "/var/lib/rayxo/backups", "folder, owned by root and readable by the socket group, that keeps the backups the panel makes of accounts")
 	flag.DurationVar(&cfg.callTimeout, "call-timeout", 10*time.Minute, "maximum time one call may run")
 	flag.DurationVar(&cfg.watchdog, "watchdog-interval", time.Minute, "how often the watchdog starts services that should run again (0 turns it off)")
+	flag.StringVar(&cfg.terminalSocket, "terminal-socket", "", "Unix socket the web server passes the browsers of web terminals to (empty turns web terminals off)")
+	flag.StringVar(&cfg.terminalUser, "terminal-user", "rayxo-nginx", "system user of the web server, the only one besides root that may use the terminal socket")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 
@@ -150,8 +168,16 @@ func run(logger *slog.Logger, cfg config) error {
 		logger.Error("could not restore the firewall", "error", err)
 	}
 
+	jails := jail.New(jail.DefaultConfig())
+
+	terminals, err := listenTerminals(logger, cfg, executable, jails)
+	if err != nil {
+		// Everything else works without them.
+		logger.Error("web terminals are off", "error", err)
+	}
+
 	registry := rpc.NewRegistry()
-	actions.Register(registry, actions.Config{
+	methods := actions.Config{
 		Files: actions.FilesConfig{
 			Executable:  executable,
 			TransferDir: cfg.transferDir,
@@ -168,7 +194,14 @@ func run(logger *slog.Logger, cfg config) error {
 		Reconfigure: changer,
 		PanelPort:   ports,
 		Firewall:    fw,
-	})
+		Jails:       jails,
+	}
+
+	if terminals != nil {
+		methods.Terminals = terminals.server
+	}
+
+	actions.Register(registry, methods)
 
 	listener, err := rpc.Listen(cfg.socketPath, 0o660, gid)
 	if err != nil {
@@ -190,6 +223,16 @@ func run(logger *slog.Logger, cfg config) error {
 	// the agent restarted in the meantime.
 	go fw.Watch(ctx, 15*time.Second)
 
+	var serving sync.WaitGroup
+
+	if terminals != nil {
+		serving.Go(func() {
+			if err := terminals.serve(ctx); err != nil {
+				logger.Error("web terminals stopped", "error", err)
+			}
+		})
+	}
+
 	server := &rpc.Server{
 		Registry:    registry,
 		Logger:      logger,
@@ -209,7 +252,70 @@ func run(logger *slog.Logger, cfg config) error {
 	)
 
 	err = server.Serve(ctx, listener)
+
+	// Also when the agent's own socket failed.
+	stop()
+	serving.Wait()
 	logger.Info("rayxod shut down")
 
 	return err
+}
+
+// terminalService is the web terminals and the socket the web server reaches
+// them on.
+type terminalService struct {
+	server   *terminal.Server
+	listener *net.UnixListener
+	uid      uint32
+}
+
+// listenTerminals opens the terminal socket. It returns nil when there is
+// none to open.
+func listenTerminals(logger *slog.Logger, cfg config, executable string, jails *jail.Manager) (*terminalService, error) {
+	if cfg.terminalSocket == "" {
+		return nil, nil
+	}
+
+	owner, err := user.Lookup(cfg.terminalUser)
+	if err != nil {
+		return nil, fmt.Errorf("look up the web server's user %q: %w", cfg.terminalUser, err)
+	}
+
+	uid, err := strconv.ParseUint(owner.Uid, 10, 32)
+	if err != nil {
+		return nil, fmt.Errorf("parse uid of %q: %w", cfg.terminalUser, err)
+	}
+
+	gid, err := strconv.Atoi(owner.Gid)
+	if err != nil {
+		return nil, fmt.Errorf("parse gid of %q: %w", cfg.terminalUser, err)
+	}
+
+	listener, err := rpc.Listen(cfg.terminalSocket, 0o660, gid)
+	if err != nil {
+		return nil, fmt.Errorf("listen on %s: %w", cfg.terminalSocket, err)
+	}
+
+	slices := cgroup.New(cgroup.Config{Proc: "/proc", Run: runner.Run})
+	spawner := terminal.Spawner{Executable: executable, Attach: slices.AttachTerminal}
+
+	return &terminalService{
+		server: terminal.New(terminal.Config{
+			Jails:   jails,
+			Account: actions.TerminalAccount,
+			Start:   spawner.Start,
+			Logger:  logger,
+		}),
+		listener: listener,
+		uid:      uint32(uid),
+	}, nil
+}
+
+// serve answers the web server until ctx is cancelled.
+func (t *terminalService) serve(ctx context.Context) error {
+	return t.server.Serve(ctx, t.listener, func(conn *net.UnixConn) bool {
+		uid, err := peercred.UID(conn)
+
+		return err == nil && (uid == 0 || uid == t.uid)
+	})
 }

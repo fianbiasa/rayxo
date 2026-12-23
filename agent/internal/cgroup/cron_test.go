@@ -53,6 +53,19 @@ func TestACronJobMovesIntoTheAccountsSlice(t *testing.T) {
 	}
 }
 
+func TestAWebTerminalMovesIntoTheAccountsSlice(t *testing.T) {
+	manager, calls := cronEnv(t, "/rayxo.slice/rayxo-budi.slice/rayxo-terminal-budi-4242.scope")
+
+	if err := manager.AttachTerminal(context.Background(), "budi", 4242); err != nil {
+		t.Fatal(err)
+	}
+
+	want := "/usr/bin/busctl call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartTransientUnit ssa(sv)a(sa(sv)) rayxo-terminal-budi-4242.scope fail 4 PIDs au 1 4242 Slice s rayxo-budi.slice Description s Web terminal of budi (rayxo) OOMPolicy s continue 0"
+	if len(*calls) != 1 || (*calls)[0] != want {
+		t.Errorf("calls = %q", *calls)
+	}
+}
+
 func TestACronJobThatDoesNotMoveIsReported(t *testing.T) {
 	manager, _ := cronEnv(t, "")
 	ctx, cancel := context.WithCancel(context.Background())

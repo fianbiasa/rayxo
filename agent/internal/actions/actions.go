@@ -57,6 +57,12 @@ type Config struct {
 	// Firewall manages the nftables firewall; rayxod also watches its trial.
 	// nil makes one for the real server.
 	Firewall *firewall.Manager
+	// Jails holds the SSH jails; web terminals start in them, so rayxod uses
+	// the same manager for both. nil makes one for the real server.
+	Jails *jail.Manager
+	// Terminals hands out the tickets of web terminals; nil when this server
+	// cannot serve them.
+	Terminals terminalServer
 }
 
 // Register adds all agent methods to registry.
@@ -68,7 +74,11 @@ func Register(registry *rpc.Registry, config Config) {
 	quotas := quota.New(quota.DefaultConfig())
 	databases := database.New(database.DefaultConfig())
 	postgresdbs := postgres.New(postgres.DefaultConfig())
-	jails := jail.New(jail.DefaultConfig())
+	jails := config.Jails
+	if jails == nil {
+		jails = jail.New(jail.DefaultConfig())
+	}
+
 	limits := cgroup.New(cgroup.Config{UnitDir: "/etc/systemd/system", Root: "/sys/fs/cgroup", Run: runner.Run})
 	nodeapps := nodeapp.New(nodeapp.DefaultConfig())
 	pyapps := pyapp.New(pyapp.DefaultConfig())
@@ -211,6 +221,10 @@ func Register(registry *rpc.Registry, config Config) {
 	}
 
 	for name, method := range sshMethods(sysuser.System{}, jails, helper) {
+		registry.Register(name, method)
+	}
+
+	for name, method := range terminalMethods(config.Terminals) {
 		registry.Register(name, method)
 	}
 

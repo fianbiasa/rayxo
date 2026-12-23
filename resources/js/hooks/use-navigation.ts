@@ -35,6 +35,7 @@ import {
     ShieldBan,
     SlidersHorizontal,
     SquareTerminal,
+    Terminal,
     Users,
 } from 'lucide-react';
 import { t } from '@/lib/i18n';
@@ -83,6 +84,7 @@ import { index as ftpIndex } from '@/routes/ftp';
 import { edit as profileEdit } from '@/routes/profile';
 import { index as redirectsIndex } from '@/routes/redirects';
 import { index as sshIndex } from '@/routes/ssh';
+import { index as terminalIndex } from '@/routes/terminal';
 import { index as ticketsIndex } from '@/routes/tickets';
 import { index as wordpressIndex } from '@/routes/wordpress';
 import type { NavItem } from '@/types';
@@ -325,6 +327,11 @@ export function useNavigation(): {
             href: sshIndex(),
             icon: SquareTerminal,
         };
+        const terminal: NavItem = {
+            title: t('Terminal'),
+            href: terminalIndex(),
+            icon: Terminal,
+        };
         const git: NavItem = {
             title: 'Git',
             href: gitIndex(),
@@ -362,6 +369,8 @@ export function useNavigation(): {
                 postgres,
                 ftp,
                 ssh,
+                // The account's SSH shell, so only while it has one.
+                ...(auth.terminal ? [terminal] : []),
                 cronJobs,
                 redirects,
                 backups,
