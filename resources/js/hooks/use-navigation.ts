@@ -29,6 +29,7 @@ import {
     Network,
     Newspaper,
     Package,
+    PackageOpen,
     Palette,
     ScrollText,
     Settings,
@@ -64,6 +65,7 @@ import { index as processesIndex } from '@/routes/admin/processes';
 import { index as resellerPackagesIndex } from '@/routes/admin/reseller-packages';
 import { index as serverSettingsIndex } from '@/routes/admin/server-settings';
 import { index as antivirusIndex } from '@/routes/admin/antivirus';
+import { index as softwareIndex } from '@/routes/admin/software';
 import { index as servicesIndex } from '@/routes/admin/services';
 import { index as statisticsIndex } from '@/routes/admin/statistics';
 import { index as systemFilesIndex } from '@/routes/admin/system-files';
@@ -199,6 +201,11 @@ export function useNavigation(): {
             href: antivirusIndex(),
             icon: Bug,
         };
+        const software: NavItem = {
+            title: t('Software'),
+            href: softwareIndex(),
+            icon: PackageOpen,
+        };
         const mailQueue: NavItem = {
             title: t('Mail Queue'),
             href: mailQueueIndex(),
@@ -258,6 +265,7 @@ export function useNavigation(): {
                     bruteForce,
                     firewall,
                     antivirus,
+                    software,
                     mailQueue,
                     ipAddresses,
                     serverBackups,

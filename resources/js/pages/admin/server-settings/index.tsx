@@ -55,7 +55,6 @@ import {
     databaseRemoteAccess as updateDatabaseRemoteAccess,
     hostname as updateHostname,
     hostnameCertificate,
-    ioncube as updateIonCube,
     locale as updateLocale,
     mailLimits as updateMailLimits,
     nameservers as updateNameservers,
@@ -69,6 +68,7 @@ import {
     waf as updateWaf,
 } from '@/routes/admin/server-settings';
 import { index as antivirusIndex } from '@/routes/admin/antivirus';
+import { index as softwareIndex } from '@/routes/admin/software';
 import { test as testCustomSmtp } from '@/routes/admin/server-settings/custom-smtp';
 import { destroy as removeTelegram } from '@/routes/admin/server-settings/telegram';
 import {
@@ -152,7 +152,6 @@ type Props = {
     mail_limits: MailLimits;
     bandwidth: { suspend_over_limit: boolean };
     database_remote_access: boolean;
-    ioncube: IonCube;
     waf: Waf;
     custom_smtp: CustomSmtp;
     update: UpdateInfo;
@@ -172,13 +171,6 @@ type CustomSmtp = {
     from_address: string;
     from_name: string;
     password_set: boolean;
-};
-
-type IonCube = {
-    enabled: boolean;
-    versions: string[];
-    missing: string[];
-    loader: string | null;
 };
 
 type MailLimits = {
@@ -205,7 +197,6 @@ export default function ServerSettings({
     mail_limits,
     bandwidth,
     database_remote_access,
-    ioncube,
     waf,
     custom_smtp,
     update,
@@ -301,7 +292,19 @@ export default function ServerSettings({
 
             <DatabaseRemotePanel enabled={database_remote_access} />
 
-            <IonCubePanel ioncube={ioncube} />
+            <Panel
+                title={t('PHP versions and ionCube')}
+                description={t(
+                    'PHP versions, their extensions and the ionCube Loader have their own page.',
+                )}
+            >
+                <Button
+                    variant="outline"
+                    onClick={() => router.visit(softwareIndex().url)}
+                >
+                    {t('Open the Software page')}
+                </Button>
+            </Panel>
             <Panel
                 title={t('Antivirus (ClamAV)')}
                 description={t(
@@ -1131,11 +1134,6 @@ function TelegramPanel({ bot }: { bot: string | null }) {
  * Whether MariaDB answers from outside the server, for the hosts accounts
  * allow on their Databases page. Changing it restarts MariaDB.
  */
-/**
- * The ionCube Loader, which software encoded with ionCube (such as WHMCS)
- * needs. It is ionCube's own software, downloaded from ionCube only once
- * the administrator turns it on.
- */
 function UpdatePanel({
     info,
     change,
@@ -1683,59 +1681,6 @@ function CustomSmtpPanel({ customSmtp }: { customSmtp: CustomSmtp }) {
                     )}
                 </Form>
             </div>
-        </Panel>
-    );
-}
-
-function IonCubePanel({ ioncube }: { ioncube: IonCube }) {
-    return (
-        <Panel
-            title={t('ionCube Loader')}
-            description={t(
-                'Needed by PHP applications encoded with ionCube, such as WHMCS. ionCube Loader is free but closed-source software from ionCube Ltd; when turned on, the server downloads it from ioncube.com and installs it for every PHP version ionCube supports.',
-            )}
-        >
-            <Form
-                {...updateIonCube.form()}
-                options={{ preserveScroll: true }}
-                transform={() => ({ enabled: !ioncube.enabled })}
-                className="flex flex-wrap items-center gap-4"
-            >
-                {({ processing, errors }) => (
-                    <>
-                        <StatusBadge
-                            status={ioncube.enabled ? 'active' : 'neutral'}
-                            label={
-                                ioncube.enabled
-                                    ? ioncube.loader
-                                        ? t('Active (v:version)', {
-                                              version: ioncube.loader,
-                                          })
-                                        : t('Active')
-                                    : t('Off')
-                            }
-                        />
-                        <Button
-                            type="submit"
-                            variant={ioncube.enabled ? 'outline' : 'default'}
-                            disabled={processing}
-                        >
-                            {processing && <Spinner />}
-                            {ioncube.enabled
-                                ? t('Turn off ionCube')
-                                : t('Turn on ionCube')}
-                        </Button>
-                        <p className="w-full text-xs text-muted-foreground">
-                            {ioncube.enabled
-                                ? `${t('Used by PHP :versions.', { versions: ioncube.versions.join(', ') })}${ioncube.missing.length > 0 ? ` ${t('Not available for PHP :versions.', { versions: ioncube.missing.join(', ') })}` : ''}`
-                                : t(
-                                      'This downloads about 29 MB (21 MB on ARM64) and reloads every PHP pool, so it can take about a minute.',
-                                  )}
-                        </p>
-                        <InputError message={errors.enabled} />
-                    </>
-                )}
-            </Form>
         </Panel>
     );
 }

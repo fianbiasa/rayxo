@@ -3,6 +3,7 @@
 namespace Tests\Feature\Admin;
 
 use App\Agent\AgentClient;
+use App\Agent\AgentException;
 use App\Agent\FakeAgentClient;
 use App\Models\AuditLog;
 use App\Models\Setting;
@@ -13,6 +14,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
+use Mockery\MockInterface;
 use Tests\TestCase;
 
 class UpdateManagementTest extends TestCase
@@ -126,6 +128,22 @@ class UpdateManagementTest extends TestCase
         $this->assertSame('0.9.0', $update[0]['params']['version']);
         $this->assertSame('https://github.com/fianbiasa/rayxo/releases/download/v0.9.0/setup.sh', $update[0]['params']['setup_url']);
         $this->assertDatabaseHas(AuditLog::class, ['action' => 'server.update_started', 'actor_id' => $admin->id]);
+    }
+
+    public function test_an_update_waits_for_a_change_of_the_servers_software()
+    {
+        $this->mock(AgentClient::class, fn (MockInterface $mock) => $mock->shouldReceive('call')->andReturnUsing(
+            fn (string $method): array => $method === 'system.update'
+                ? throw new AgentException('a change of the server\'s software is running', -32000, reason: 'busy')
+                : ['version' => '0.8.0'],
+        ));
+        $this->fakeReleases([['version' => '0.9.0']]);
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->post(route('admin.server-settings.update'))
+            ->assertSessionHasErrors(['update' => 'Another change of the server is running: a panel update, a new hostname or port, or a change of its software. Try again when it is done.']);
+
+        $this->assertDatabaseMissing(AuditLog::class, ['action' => 'server.update_started']);
     }
 
     public function test_an_update_is_refused_while_a_backup_job_is_queued()

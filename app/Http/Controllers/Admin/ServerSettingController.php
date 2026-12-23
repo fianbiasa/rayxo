@@ -20,6 +20,7 @@ use App\Services\DnsService;
 use App\Services\DomainService;
 use App\Services\MailSendLimitService;
 use App\Services\ServerSettingsService;
+use App\Services\SoftwareService;
 use App\Services\TelegramBot;
 use App\Services\UpdateService;
 use App\Support\PhpSettings;
@@ -80,7 +81,6 @@ class ServerSettingController extends Controller
                 'suspend_over_limit' => $this->bandwidth->suspendsOverLimit(),
             ],
             'database_remote_access' => $this->databaseTools->remoteAccessEnabled(),
-            'ioncube' => $this->settings->ionCube(),
             'waf' => $this->settings->waf(),
             'custom_smtp' => $this->settings->customSmtp(),
             'update' => $this->updates->info(is_array($server) && is_string($server['version'] ?? null) ? $server['version'] : ''),
@@ -186,8 +186,8 @@ class ServerSettingController extends Controller
                 report($exception);
             }
 
-            throw ValidationException::withMessages(['hostname' => $exception->reason === 'busy'
-                ? __('The hostname is already being changed.')
+            throw ValidationException::withMessages(['hostname' => $exception->reason === AgentException::BUSY
+                ? SoftwareService::busyMessage()
                 : __('The hostname cannot be changed: :detail', ['detail' => $exception->getMessage()])]);
         }
 
@@ -363,25 +363,6 @@ class ServerSettingController extends Controller
     }
 
     /**
-     * Turn the ionCube Loader on or off for every PHP version.
-     */
-    public function updateIonCube(Request $request): RedirectResponse
-    {
-        $validated = $request->validate(['enabled' => ['required', 'boolean']]);
-        $state = $this->settings->setIonCube((bool) $validated['enabled'], $request->user());
-
-        $message = match (true) {
-            $state['enabled'] => __('The ionCube Loader :loader is on for PHP :versions.', ['loader' => (string) $state['loader'], 'versions' => implode(', ', $state['versions'])]),
-            (bool) $validated['enabled'] => __('ionCube makes no loader for the PHP versions of this server.'),
-            default => __('The ionCube Loader is off.'),
-        };
-
-        Inertia::flash('toast', ['type' => $state['enabled'] || ! $validated['enabled'] ? 'success' : 'warning', 'message' => $message]);
-
-        return back();
-    }
-
-    /**
      * Set the server-wide ModSecurity (WAF) mode: off, detection-only or on.
      * It is the default for every website that does not override it.
      */
@@ -538,6 +519,10 @@ class ServerSettingController extends Controller
     {
         if ($exception->reason === null && $exception->getCode() !== -32000 && $exception->getCode() !== -32602) {
             report($exception);
+        }
+
+        if ($exception->reason === AgentException::BUSY) {
+            return ValidationException::withMessages(['port' => SoftwareService::busyMessage()]);
         }
 
         return ValidationException::withMessages(['port' => __('The panel port cannot be changed: :detail', ['detail' => $exception->getMessage()])]);
