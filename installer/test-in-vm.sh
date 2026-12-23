@@ -273,12 +273,12 @@ password="Vm!7$(openssl rand -hex 12)"
 printf '%s' "$password" | as_root bash "$remote_dir/check.sh" "$server_hostname" "$PANEL_PORT" "$verify_tls" ||
     die "the admin could not sign in, or the dashboard has no information from the agent"
 
-step "Isolation test: accounts cannot read each other's files; proc_open only where turned on; the WAF lets WordPress save; the ClamAV scan skips sockets, not a clamd that hangs up; the ionCube Loader only from the archive RAYXO trusts; Python apps serve, restart and stop while suspended; PostgreSQL databases come back from backups as their own role"
+step "Isolation test: accounts cannot read each other's files; proc_open only where turned on; the WAF lets WordPress save; the ClamAV scan skips sockets, not a clamd that hangs up; the ionCube Loader only from the archive RAYXO trusts; Python apps serve, restart and stop while suspended; PostgreSQL databases come back from backups as their own role; PHP versions and extensions come and go"
 # All of its output, so the log shows every test's verdict and what it saw.
 # Longer than go test's own 10 minutes: the Python apps' virtualenvs download
 # their packages from PyPI.
 as_root "$remote_dir/isolation.test" -test.v -test.timeout 30m 2>&1 ||
-    die "the isolation, proc_open, WAF, ClamAV, ionCube, Python app, PostgreSQL backup or web terminal test failed"
+    die "the isolation, proc_open, WAF, ClamAV, ionCube, Python app, PostgreSQL backup, web terminal or software manager test failed"
 
 # A migrated app on SQLite (Laravel's default database) needs the pdo_sqlite
 # driver; without php<ver>-sqlite3 it fails with "could not find driver".
