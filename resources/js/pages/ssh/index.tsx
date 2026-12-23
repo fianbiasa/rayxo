@@ -1,5 +1,5 @@
 import { Form, Head, Link, router, usePoll } from '@inertiajs/react';
-import { KeyRound, Plus, Power, Trash2 } from 'lucide-react';
+import { KeyRound, Plus, Power, Terminal, Trash2 } from 'lucide-react';
 import { useEffect } from 'react';
 import InputError from '@/components/input-error';
 import { PageHeader } from '@/components/page-header';
@@ -14,6 +14,7 @@ import { t, tc } from '@/lib/i18n';
 import { index as ftpIndex } from '@/routes/ftp';
 import { update as updateAccess } from '@/routes/ssh/access';
 import { destroy as destroyKey, store as storeKey } from '@/routes/ssh/keys';
+import { index as terminalIndex } from '@/routes/terminal';
 
 type Access = {
     allowed: boolean;
@@ -235,6 +236,17 @@ function AccessPanel({
                                 </div>
                             )}
                         </Form>
+                    )}
+
+                    {access.active && !access.pending && (
+                        <div>
+                            <Button variant="outline" asChild>
+                                <Link href={terminalIndex()}>
+                                    <Terminal />
+                                    {t('Open the terminal')}
+                                </Link>
+                            </Button>
+                        </div>
                     )}
 
                     <p className="text-xs text-muted-foreground">

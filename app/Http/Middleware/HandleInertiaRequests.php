@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Enums\Locale;
 use App\Services\BrandingService;
 use App\Services\ImpersonationService;
+use App\Services\SshService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Vite;
@@ -49,6 +50,7 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $request->user()?->append('avatar'),
                 'impersonator' => fn (): ?array => $this->impersonator($request),
+                'terminal' => fn (): bool => $request->user() !== null && app(SshService::class)->isActive($request->user()),
             ],
             'locale' => App::getLocale(),
             'locales' => array_map(

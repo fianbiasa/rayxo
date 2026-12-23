@@ -30,6 +30,8 @@ export type Auth = {
     user: User;
     /** Who signed in as this account ("login as"), while they are. */
     impersonator: { username: string; name: string } | null;
+    /** Whether the account has a shell, and so a web terminal. */
+    terminal: boolean;
 };
 
 export type Passkey = {

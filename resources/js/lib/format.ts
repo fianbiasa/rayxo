@@ -204,6 +204,7 @@ export const auditActionLabels: Record<string, TranslationKey> = {
     'account.sftp_password_removed': tk('SFTP password removed'),
     'account.ssh_enabled': tk('SSH turned on'),
     'account.ssh_disabled': tk('SSH turned off'),
+    'terminal.opened': tk('Web terminal opened'),
     'ssh_key.added': tk('SSH key added'),
     'ssh_key.removed': tk('SSH key removed'),
     'redirect.created': tk('Redirect added'),

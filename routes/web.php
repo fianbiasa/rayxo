@@ -63,6 +63,7 @@ use App\Http\Controllers\RedisController;
 use App\Http\Controllers\SftpPasswordController;
 use App\Http\Controllers\SshController;
 use App\Http\Controllers\SubdomainController;
+use App\Http\Controllers\TerminalController;
 use App\Http\Controllers\TicketController;
 use App\Http\Controllers\UrlRedirectController;
 use App\Http\Controllers\WebmailController;
@@ -255,6 +256,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('ssh/access', [SshController::class, 'updateAccess'])->middleware('throttle:10,1,ssh-access')->name('ssh.access.update');
         Route::post('ssh/keys', [SshController::class, 'storeKey'])->middleware('throttle:20,1,ssh-keys')->name('ssh.keys.store');
         Route::delete('ssh/keys/{sshKey}', [SshController::class, 'destroyKey'])->name('ssh.keys.destroy');
+        Route::get('terminal', [TerminalController::class, 'index'])->name('terminal.index');
+        Route::post('terminal/ticket', [TerminalController::class, 'store'])->middleware('throttle:20,1,terminal')->name('terminal.ticket');
         Route::get('ftp', [FtpAccountController::class, 'index'])->name('ftp.index');
         Route::post('ftp', [FtpAccountController::class, 'store'])->name('ftp.store');
         Route::put('ftp/{ftpAccount}', [FtpAccountController::class, 'update'])->name('ftp.update');
