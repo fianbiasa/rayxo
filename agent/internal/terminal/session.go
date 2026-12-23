@@ -66,6 +66,7 @@ type session struct {
 	// active is when something was last typed or printed (Unix nanoseconds).
 	active atomic.Int64
 	output gate
+	input  *queue
 }
 
 // ending is why a session ends: code is the close code the browser gets, 0
@@ -88,19 +89,28 @@ func (s *session) run(ctx context.Context) ending {
 	var (
 		done    = make(chan struct{})
 		printed = make(chan struct{})
-		left    = make(chan ending, 2)
+		left    = make(chan ending, 1)
 		exited  = make(chan int, 1)
 		carry   sync.WaitGroup
 	)
+
+	// The first reason counts; the others follow from it.
+	leave := func(reason string) {
+		select {
+		case left <- ending{reason: reason}:
+		default:
+		}
+	}
 
 	carry.Go(func() {
 		defer close(printed)
 
 		if err := s.print(done); err != nil {
-			left <- ending{reason: "the browser is gone"}
+			leave("the browser is gone")
 		}
 	})
-	carry.Go(func() { left <- ending{reason: s.typed()} })
+	carry.Go(func() { leave(s.listen(done)) })
+	carry.Go(func() { s.typeIn(done) })
 
 	go func() { exited <- s.shell.Wait() }()
 
@@ -138,10 +148,11 @@ func (s *session) run(ctx context.Context) ending {
 			}
 		case <-ping.C:
 			// Not here: a browser that takes nothing would hold up the rest.
-			// The first ping that cannot go out ends the connection.
+			// The first ping that cannot go out ends the session, also while
+			// nobody reads from the connection (see listen).
 			go func() {
 				if err := s.conn.WritePing(); err != nil {
-					_ = s.conn.Close()
+					leave("the browser is gone")
 				}
 			}()
 		}
@@ -207,9 +218,11 @@ func (s *session) print(done <-chan struct{}) error {
 	}
 }
 
-// typed passes what the browser sends to the shell and returns why that
-// ended.
-func (s *session) typed() string {
+// listen takes what the browser sends and returns why that ended. What is
+// typed only goes into the queue here: a program may read none of it for as
+// long as it runs, or until its own output is taken, and the browser has to be
+// heard all the while.
+func (s *session) listen(done <-chan struct{}) string {
 	for {
 		op, data, err := s.conn.ReadMessage()
 
@@ -224,8 +237,15 @@ func (s *session) typed() string {
 		if op == websocket.Binary {
 			s.active.Store(time.Now().UnixNano())
 
-			// A shell that takes nothing more has ended, or is about to.
-			_, _ = s.shell.Write(data)
+			for !s.input.add(data) {
+				// The browser is not heard until there is room, so nor is its
+				// "resume", which the program may be waiting for.
+				s.output.open()
+
+				if !s.input.waitForRoom(done) {
+					return "the session is over"
+				}
+			}
 
 			continue
 		}
@@ -243,6 +263,89 @@ func (s *session) typed() string {
 		case "resume":
 			s.output.open()
 		}
+	}
+}
+
+// typeIn passes what is in the queue to the shell until done is closed.
+func (s *session) typeIn(done <-chan struct{}) {
+	for {
+		data, ok := s.input.take(done)
+		if !ok {
+			return
+		}
+
+		// A shell that takes nothing more has ended, or is about to.
+		_, _ = s.shell.Write(data)
+	}
+}
+
+// queue holds what was typed until the shell takes it. One goroutine adds to
+// it and one takes from it.
+type queue struct {
+	mu      sync.Mutex
+	waiting []byte
+	added   chan struct{}
+	taken   chan struct{}
+}
+
+func newQueue() *queue {
+	return &queue{added: make(chan struct{}, 1), taken: make(chan struct{}, 1)}
+}
+
+// add puts data in the queue, unless more than maxInput would wait then.
+func (q *queue) add(data []byte) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if len(q.waiting)+len(data) > maxInput {
+		return false
+	}
+
+	q.waiting = append(q.waiting, data...)
+	signal(q.added)
+
+	return true
+}
+
+// waitForRoom returns true once something was taken since the last time, and
+// false when done is closed.
+func (q *queue) waitForRoom(done <-chan struct{}) bool {
+	select {
+	case <-q.taken:
+		return true
+	case <-done:
+		return false
+	}
+}
+
+// take returns all that waits once there is something, and false when done is
+// closed.
+func (q *queue) take(done <-chan struct{}) ([]byte, bool) {
+	for {
+		q.mu.Lock()
+		data := q.waiting
+		q.waiting = nil
+		q.mu.Unlock()
+
+		if len(data) > 0 {
+			signal(q.taken)
+
+			return data, true
+		}
+
+		select {
+		case <-q.added:
+		case <-done:
+			return nil, false
+		}
+	}
+}
+
+// signal leaves a mark in c, which has room for one, unless one is there.
+func signal(c chan struct{}) {
+	select {
+	case c <- struct{}{}:
+	default:
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -31,10 +32,13 @@ type fakeShell struct {
 	root    string
 	// stubborn makes it go on after its terminal is gone, until it is killed.
 	stubborn bool
+	// busy, when set, makes it take nothing that is typed until it is closed.
+	busy chan struct{}
 
 	out    *io.PipeReader
 	in     *io.PipeWriter
 	exited chan int
+	gone   chan struct{} // closed by Hangup
 	once   sync.Once
 
 	mu     sync.Mutex
@@ -46,12 +50,20 @@ type fakeShell struct {
 func newFakeShell(account Account, root string, size Size) *fakeShell {
 	out, in := io.Pipe()
 
-	return &fakeShell{account: account, root: root, out: out, in: in, exited: make(chan int, 1), sizes: []Size{size}}
+	return &fakeShell{account: account, root: root, out: out, in: in, exited: make(chan int, 1), gone: make(chan struct{}), sizes: []Size{size}}
 }
 
 func (f *fakeShell) Read(p []byte) (int, error) { return f.out.Read(p) }
 
 func (f *fakeShell) Write(p []byte) (int, error) {
+	if f.busy != nil {
+		select {
+		case <-f.busy:
+		case <-f.gone:
+			return 0, os.ErrClosed
+		}
+	}
+
 	if string(p) == "exit 3\r" {
 		go func() {
 			_, _ = f.in.Write([]byte("logout"))
@@ -79,6 +91,7 @@ func (f *fakeShell) Hangup() error {
 	f.hungUp = true
 	f.mu.Unlock()
 
+	close(f.gone)
 	_ = f.out.CloseWithError(os.ErrClosed)
 
 	if !f.stubborn {
@@ -662,6 +675,93 @@ func TestAPausedTerminalHoldsItsOutputBack(t *testing.T) {
 	send(t, conn, map[string]any{"type": "resume"})
 	expectOutput(t, conn, "bc")
 	<-printed
+}
+
+// startBusyPanel is a panel whose shells take nothing that is typed until the
+// returned function is called.
+func startBusyPanel(t *testing.T, change func(cfg *Config)) (*panel, func()) {
+	t.Helper()
+
+	busy := make(chan struct{})
+
+	return startPanel(t, func(cfg *Config, p *panel) {
+		if change != nil {
+			change(cfg)
+		}
+
+		start := cfg.Start
+		cfg.Start = func(ctx context.Context, account Account, root string, size Size) (Shell, error) {
+			started, err := start(ctx, account, root, size)
+			p.shells[len(p.shells)-1].busy = busy
+
+			return started, err
+		}
+	}), func() { close(busy) }
+}
+
+func TestTheBrowserIsHeardWhileAProgramTakesNoInput(t *testing.T) {
+	p, take := startBusyPanel(t, nil)
+	conn := p.browser(panelOrigin, p.ticket("budi"))
+	shell := p.shell(0)
+
+	// A program that prints before it reads: it only reads on once its
+	// output was taken, so the "resume" behind the input has to be heard.
+	send(t, conn, map[string]any{"type": "pause"})
+	typeIn(t, conn, "first ")
+	typeIn(t, conn, "second")
+	send(t, conn, map[string]any{"type": "resume"})
+	send(t, conn, map[string]any{"type": "resize", "cols": 90, "rows": 20})
+	eventually(t, "the resize arrives", func() bool { sizes, _, _ := shell.state(); return len(sizes) == 2 })
+
+	go func() { _, _ = shell.in.Write([]byte("printed ")) }()
+
+	expectOutput(t, conn, "printed ")
+	take()
+	expectOutput(t, conn, "first second")
+}
+
+func TestMoreInputThanMayWaitArrivesWhole(t *testing.T) {
+	p, take := startBusyPanel(t, nil)
+	conn := p.browser(panelOrigin, p.ticket("budi"))
+	shell := p.shell(0)
+	paste := strings.Repeat("0123456789abcdef", 3*maxInput/16)
+
+	send(t, conn, map[string]any{"type": "pause"})
+
+	go func() {
+		for rest := paste; rest != ""; rest = rest[32<<10:] {
+			_ = conn.WriteMessage(websocket.Binary, []byte(rest[:32<<10]))
+		}
+	}()
+
+	// The browser is not heard now, so its pause must not last.
+	go func() { _, _ = shell.in.Write([]byte("printed")) }()
+
+	expectOutput(t, conn, "printed")
+	take()
+	expectOutput(t, conn, paste)
+}
+
+func TestABrowserThatLeavesIsNoticedWhileAProgramTakesNoInput(t *testing.T) {
+	for name, input := range map[string]int{"some input waits": 1, "as much as may wait": 3 * maxInput / (32 << 10)} {
+		t.Run(name, func(t *testing.T) {
+			p, _ := startBusyPanel(t, func(cfg *Config) { cfg.PingInterval = 20 * time.Millisecond })
+			conn := p.browser(panelOrigin, p.ticket("budi"))
+			shell := p.shell(0)
+
+			go func() {
+				time.Sleep(50 * time.Millisecond)
+
+				_ = conn.Close()
+			}()
+
+			for range input {
+				_ = conn.WriteMessage(websocket.Binary, make([]byte, 32<<10))
+			}
+
+			eventually(t, "the shell is hung up", func() bool { _, hungUp, _ := shell.state(); return hungUp })
+		})
+	}
 }
 
 func TestStoppingTheAgentClosesTheTerminals(t *testing.T) {

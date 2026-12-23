@@ -46,6 +46,10 @@ const (
 	// maxWaiting is how many connections may be open without a ticket.
 	maxWaiting = 256
 
+	// maxInput is how much of what is typed or pasted may wait for a program
+	// that is not reading it.
+	maxInput = 256 << 10
+
 	writeTimeout = 10 * time.Second
 	startTimeout = 15 * time.Second
 
@@ -427,7 +431,7 @@ func (s *Server) serve(ctx context.Context, conn *websocket.Conn, name string, s
 	logger.Info("web terminal opened")
 
 	started := time.Now()
-	session := session{server: s, conn: conn, shell: shell}
+	session := session{server: s, conn: conn, shell: shell, input: newQueue()}
 	ended := session.run(ctx)
 
 	logger.Info("web terminal closed", "reason", ended.reason, "duration", time.Since(started).Round(time.Second))
