@@ -2773,6 +2773,7 @@
     "The server agent could not be reached.": "Agent server tidak dapat dihubungi.",
     "The server agent did not answer: :message": "Agent server tidak menjawab: :message",
     "The server closed the terminal because its agent restarts. Try again in a moment.": "Server menutup terminal karena agennya dimulai ulang. Coba lagi sebentar lagi.",
+    "The server ended the shell. That happens when SSH is turned off, the account is suspended, or the shell used too much memory.": "Server menghentikan shell ini. Itu terjadi saat SSH dimatikan, akun disuspend, atau shell memakai terlalu banyak memori.",
     "The server could not change its timezone: :detail": "Server tidak bisa mengganti zona waktunya: :detail",
     "The server disk does not have enough free space for backups.": "Disk server tidak punya cukup ruang kosong untuk backup.",
     "The server disk does not have enough free space for this backup.": "Disk server tidak punya cukup ruang kosong untuk backup ini.",

@@ -16,8 +16,17 @@ const CHUNK = 32 * 1024;
 const HIGH_WATER = 512 * 1024;
 const LOW_WATER = 128 * 1024;
 
+/** The exit code of a shell that was killed: 128 and SIGKILL's number. */
+const KILLED = 128 + 9;
+
 /** Why a terminal closed, in words; the codes are the agent's (internal/terminal). */
 function closeReason(code: number, exitCode: number | null): string {
+    if (exitCode === KILLED) {
+        return t(
+            'The server ended the shell. That happens when SSH is turned off, the account is suspended, or the shell used too much memory.',
+        );
+    }
+
     if (exitCode !== null) {
         return exitCode === 0
             ? t('The shell has ended.')
