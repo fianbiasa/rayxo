@@ -18,6 +18,7 @@ import (
 	"rayxo/agent/internal/files"
 	"rayxo/agent/internal/firewall"
 	"rayxo/agent/internal/gitdeploy"
+	"rayxo/agent/internal/ioncube"
 	"rayxo/agent/internal/jail"
 	"rayxo/agent/internal/mail"
 	"rayxo/agent/internal/mailqueue"
@@ -33,6 +34,7 @@ import (
 	"rayxo/agent/internal/runner"
 	"rayxo/agent/internal/services"
 	"rayxo/agent/internal/sitelogs"
+	"rayxo/agent/internal/software"
 	"rayxo/agent/internal/sysfiles"
 	"rayxo/agent/internal/sysinfo"
 	"rayxo/agent/internal/sysuser"
@@ -96,10 +98,6 @@ func Register(registry *rpc.Registry, config Config) {
 		registry.Register(name, method)
 	}
 
-	for name, method := range ionCubeMethods(newIonCube(), web.PHPVersions) {
-		registry.Register(name, method)
-	}
-
 	changer := config.Reconfigure
 	if changer == nil {
 		changer = reconfigure.New(reconfigure.DefaultConfig())
@@ -110,7 +108,26 @@ func Register(registry *rpc.Registry, config Config) {
 		ports = panelport.New(panelport.DefaultConfig())
 	}
 
-	for name, method := range systemMethods(web, clock.New(clock.DefaultConfig()), changer, ports, updater.New(updater.DefaultConfig())) {
+	updates := updater.New(updater.DefaultConfig())
+	packages := software.New(software.DefaultConfig())
+	changes := &serverChanges{background: []backgroundWork{
+		{"an update of the panel", updates.Running},
+		{"setup.sh", changer.Running},
+		{"a change of the server's software", packages.Running},
+	}}
+
+	for name, method := range changes.guard(
+		systemMethods(web, clock.New(clock.DefaultConfig()), changer, ports, updates),
+		"system.update", "system.change_hostname", "panel.port_confirm",
+	) {
+		registry.Register(name, method)
+	}
+
+	for name, method := range changes.guard(softwareMethods(packages), "software.start") {
+		registry.Register(name, method)
+	}
+
+	for name, method := range changes.guard(ionCubeMethods(ioncube.NewSystem(), web.PHPVersions), "php.ioncube") {
 		registry.Register(name, method)
 	}
 

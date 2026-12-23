@@ -1,6 +1,7 @@
 package webserver
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -75,6 +76,54 @@ func TestMovingWebsitesToAnotherPHPRemovesThePoolNothingUses(t *testing.T) {
 
 	if !slices.Contains(env.runner.calls, "systemctl disable --now rayxo-php84@budi.service") {
 		t.Fatalf("the 8.4 pool was not stopped: %v", env.runner.calls)
+	}
+}
+
+func TestRemovingAPHPVersionRemovesItsPoolsOfEveryAccount(t *testing.T) {
+	env := newEnv(t)
+	env.installPHP("8.3")
+	env.mustApply(budiSite)
+
+	sari := budiSite
+	sari.User, sari.Domain, sari.PHPVersion = "sari", "sari.id", "8.3"
+	env.mustApply(sari)
+
+	// A website of sari runs on it: nothing changes.
+	env.runner.reset()
+
+	var inUse *PHPInUseError
+	if err := env.manager.RemovePools(t.Context(), "8.3"); !errors.As(err, &inUse) || !slices.Equal(inUse.Accounts, []string{"sari"}) {
+		t.Fatalf("err = %v, want 8.3 in use by sari", err)
+	}
+
+	if len(env.runner.calls) != 0 || !exists(env.poolFile("sari", "8.3")) {
+		t.Fatalf("a version in use was touched: %v", env.runner.calls)
+	}
+
+	// The website is gone but its pool was left behind.
+	if err := os.Remove(env.apacheVhost("sari", "sari.id")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := env.manager.RemovePools(t.Context(), "8.3"); err != nil {
+		t.Fatal(err)
+	}
+
+	env.assertMissing(env.poolFile("sari", "8.3"))
+	env.assertMissing(filepath.Join(env.cfg.PoolDir, "8.3"))
+	env.assertMissing(filepath.Join(env.cfg.UnitDir, "rayxo-php83@.service"))
+
+	if !slices.Equal(env.runner.calls, []string{"systemctl disable --now rayxo-php83@sari.service", "systemctl daemon-reload"}) {
+		t.Fatalf("calls = %v", env.runner.calls)
+	}
+
+	if !exists(env.poolFile("budi", "8.4")) || !exists(filepath.Join(env.cfg.UnitDir, "rayxo-php84@.service")) {
+		t.Fatal("the pool of another version was removed")
+	}
+
+	// Without any pool there is nothing left to do.
+	if err := env.manager.RemovePools(t.Context(), "8.3"); err != nil {
+		t.Fatal(err)
 	}
 }
 

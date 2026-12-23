@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"rayxo/agent/internal/detached"
 )
 
 // fakeSystemd records calls; active says whether the unit runs.
@@ -20,7 +22,7 @@ type fakeSystemd struct {
 func (f *fakeSystemd) run(_ context.Context, program string, args ...string) ([]byte, error) {
 	f.calls = append(f.calls, append([]string{program}, args...))
 
-	if program == systemctlProgram && !f.active {
+	if program == detached.Systemctl && !f.active {
 		return nil, errors.New("exit status 3")
 	}
 
@@ -68,8 +70,8 @@ func TestStartDownloadsAndRunsSetupInItsOwnUnit(t *testing.T) {
 	}
 
 	want := []string{
-		systemdRunProgram, "--unit=rayxo-update", "--collect", "--quiet", "--description=RAYXO: update the panel",
-		"/bin/sh", "-c", script, "rayxo-update", cfg.LogFile, cfg.StateFile + ".exit",
+		detached.SystemdRun, "--unit=rayxo-update", "--collect", "--quiet", "--description=RAYXO: update the panel",
+		"/bin/sh", "-c", detached.Script, "rayxo-update", cfg.LogFile, cfg.StateFile + ".exit",
 		"/bin/bash", cfg.SetupPath, "--yes",
 	}
 	if got := systemd.calls[len(systemd.calls)-1]; !slices.Equal(got, want) {
@@ -106,7 +108,7 @@ func TestStartRefusesWhileUpdateRuns(t *testing.T) {
 	}
 
 	for _, call := range systemd.calls {
-		if call[0] == systemdRunProgram {
+		if call[0] == detached.SystemdRun {
 			t.Fatal("systemd-run ran while an update was running")
 		}
 	}

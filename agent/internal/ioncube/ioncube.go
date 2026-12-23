@@ -37,6 +37,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"rayxo/agent/internal/runner"
 )
 
 // Version is the release of the ionCube Loader this RAYXO version installs.
@@ -100,6 +102,25 @@ type Config struct {
 // architecture, and the loaders in /usr/local/lib/rayxo/ioncube.
 func DefaultConfig(php func(ctx context.Context, version string, args ...string) (string, error), reload func(ctx context.Context, version string) error) Config {
 	return configFor(runtime.GOARCH, php, reload)
+}
+
+// NewSystem is the real server's ionCube Loader: php<version> runs PHP, and
+// every running PHP-FPM pool of a version reloads. The pools of suspended
+// accounts stay stopped.
+func NewSystem() *Manager {
+	php := func(ctx context.Context, version string, args ...string) (string, error) {
+		output, err := runner.Run(ctx, "/usr/bin/php"+version, args...)
+
+		return string(output), err
+	}
+
+	reload := func(ctx context.Context, version string) error {
+		_, err := runner.Run(ctx, "/usr/bin/systemctl", "try-reload-or-restart", "rayxo-php"+strings.ReplaceAll(version, ".", "")+"@*.service")
+
+		return err
+	}
+
+	return New(DefaultConfig(php, reload))
 }
 
 // configFor is the real server's Config on the architecture goarch. One
