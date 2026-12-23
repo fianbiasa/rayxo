@@ -442,6 +442,10 @@ func (c *Conn) Close() error {
 	return c.conn.Close()
 }
 
+// maxHeader is the length of the longest frame header: two bytes, eight of
+// the payload's length and four of the mask.
+const maxHeader = 14
+
 func (c *Conn) write(op Opcode, payload []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
@@ -452,7 +456,7 @@ func (c *Conn) write(op Opcode, payload []byte) error {
 
 	c.closeSent = op == opClose
 
-	buffer := make([]byte, 0, 14+len(payload))
+	buffer := make([]byte, 0, maxHeader)
 	buffer = append(buffer, 0x80|byte(op))
 
 	var maskBit byte
