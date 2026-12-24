@@ -420,7 +420,7 @@ class DnssecTest extends TestCase
         $this->assertSame(DnssecState::Ready, $this->zone->refresh()->dnssec_state);
         $this->artisan('rayxo:check-dnssec', $waiting)->expectsOutput('Checked 0 zones.');
 
-        foreach ([DnssecState::Signing, DnssecState::Settling] as $state) {
+        foreach ([DnssecState::Signing, DnssecState::Settling, DnssecState::Unknown] as $state) {
             $this->travel(1)->minutes();
             $this->zone->forceFill(['dnssec_state' => $state])->save();
             $this->artisan('rayxo:check-dnssec', $waiting)->expectsOutput('Checked 1 zones.');

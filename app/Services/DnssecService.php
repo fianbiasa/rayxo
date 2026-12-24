@@ -177,8 +177,9 @@ class DnssecService
      * Look again at every signed zone and alert the owner, their reseller and
      * the administrators about one that was refused at the last check too.
      *
-     * @param  bool  $waiting  Only the zones that wait for their signatures, or
-     *                         for the end of the answers from before.
+     * @param  bool  $waiting  Only the zones that wait for their signatures or
+     *                         for the end of the answers from before, and those
+     *                         the last check could not tell anything of.
      * @return int How many zones were looked at.
      */
     public function checkAll(bool $waiting = false): int
@@ -190,7 +191,7 @@ class DnssecService
             ->where('dnssec_enabled', true)
             ->when($waiting, fn ($query) => $query->where(fn ($query) => $query
                 ->whereNull('dnssec_state')
-                ->orWhereIn('dnssec_state', [DnssecState::Signing, DnssecState::Settling])))
+                ->orWhereIn('dnssec_state', [DnssecState::Signing, DnssecState::Settling, DnssecState::Unknown])))
             ->whereHas('account', fn ($query) => $query->whereIn('status', [AccountStatus::Active, AccountStatus::Suspended]))
             ->lazyById(100)
             ->each(function (DnsZone $zone) use (&$checked): void {
