@@ -162,7 +162,9 @@ case "$server_arch" in
 esac
 
 if [[ -z "$package" ]]; then
-    latest_tag="$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null || echo v0.0.0)"
+    # A checkout without tags, as in CI, counts as newer than any release:
+    # setup.sh refuses to go back to a version that is too old.
+    latest_tag="$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null || echo v999.0.0)"
     version="${latest_tag#v}-vm.$(git -C "$ROOT" rev-parse --short HEAD)"
     step "Building release $version"
     "$ROOT/installer/build-release.sh" "$version"
