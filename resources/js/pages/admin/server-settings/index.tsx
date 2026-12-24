@@ -3,6 +3,7 @@ import {
     ArrowUpCircle,
     CheckCircle2,
     Clock,
+    ExternalLink,
     Languages,
     Mail,
     MailCheck,
@@ -68,6 +69,7 @@ import {
     updateChannel as setUpdateChannel,
     waf as updateWaf,
 } from '@/routes/admin/server-settings';
+import { infoPage as updateInfoPage } from '@/routes/admin/dns-server';
 import { index as antivirusIndex } from '@/routes/admin/antivirus';
 import { index as softwareIndex } from '@/routes/admin/software';
 import { test as testCustomSmtp } from '@/routes/admin/server-settings/custom-smtp';
@@ -84,6 +86,9 @@ type HostnameCertificate = {
     expires_at: string;
     lets_encrypt: boolean;
 };
+
+/** What visitors of a DNS server's host name see. */
+type InfoPage = { name: string; website: string; url: string };
 
 type CertificateRequest = { pending: boolean; error: string | null };
 
@@ -161,6 +166,7 @@ type Props = {
     default_locale: string;
     /** The DNS servers of the cluster; none without one. */
     dns_servers: string[];
+    info_page: InfoPage | null;
 };
 
 type Waf = { mode: 'off' | 'detection' | 'on' };
@@ -207,6 +213,7 @@ export default function ServerSettings({
     security_policy,
     default_locale,
     dns_servers,
+    info_page,
 }: Props) {
     const isDnsServer = useIsDnsServer();
     const { start, stop } = usePoll(
@@ -280,6 +287,8 @@ export default function ServerSettings({
                     }
                 />
             )}
+
+            {info_page !== null && <InfoPagePanel page={info_page} />}
 
             <UpdatePanel info={update} change={server?.update ?? null} />
 
@@ -1512,6 +1521,88 @@ function WafPanel({ waf }: { waf: Waf }) {
                                 {errors.mode}
                             </p>
                         )}
+                    </>
+                )}
+            </Form>
+        </Panel>
+    );
+}
+
+/**
+ * The page at the host name of a DNS server, which its visitors see instead
+ * of the panel's sign-in page.
+ */
+function InfoPagePanel({ page }: { page: InfoPage }) {
+    return (
+        <Panel
+            title={t('Information page')}
+            description={t(
+                "Visitors who open this server's hostname see this page: whose server it is and whether DNS works, checked every minute. It does not say where the panel is.",
+            )}
+        >
+            <Form
+                // Shows the website as it was saved, with its https://.
+                key={`${page.name} ${page.website}`}
+                {...updateInfoPage.form()}
+                options={{ preserveScroll: true }}
+                className="grid gap-4"
+            >
+                {({ processing, errors }) => (
+                    <>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <Field
+                                id="info-page-name"
+                                label={t('Business name (optional)')}
+                                error={errors.name}
+                            >
+                                <Input
+                                    id="info-page-name"
+                                    name="name"
+                                    defaultValue={page.name}
+                                    maxLength={80}
+                                    autoComplete="organization"
+                                    aria-invalid={
+                                        errors.name ? true : undefined
+                                    }
+                                    className="rounded-xl"
+                                />
+                            </Field>
+                            <Field
+                                id="info-page-website"
+                                label={t('Website (optional)')}
+                                error={errors.website}
+                            >
+                                <Input
+                                    id="info-page-website"
+                                    name="website"
+                                    defaultValue={page.website}
+                                    maxLength={200}
+                                    inputMode="url"
+                                    placeholder="https://example.com"
+                                    autoComplete="off"
+                                    aria-invalid={
+                                        errors.website ? true : undefined
+                                    }
+                                    className="rounded-xl"
+                                />
+                            </Field>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3">
+                            <Button type="submit" disabled={processing}>
+                                {processing ? <Spinner /> : <CheckCircle2 />}
+                                {t('Save page')}
+                            </Button>
+                            <Button variant="outline" asChild>
+                                <a
+                                    href={page.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    <ExternalLink />
+                                    {t('Open the page')}
+                                </a>
+                            </Button>
+                        </div>
                     </>
                 )}
             </Form>

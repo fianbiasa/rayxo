@@ -61,13 +61,16 @@ func (m *Manager) attach(ctx context.Context, user string, pid int, kind, descri
 	if _, err := m.cfg.Run(ctx, busctlProgram, "call",
 		"org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
 		"StartTransientUnit", "ssa(sv)a(sa(sv))", scope, "fail",
-		"4",
+		"5",
 		"PIDs", "au", "1", strconv.Itoa(pid),
 		"Slice", "s", sliceName(user),
 		"Description", "s", description+" of "+user+" (rayxo)",
 		// The process the memory limit kills is enough: the rest of the
 		// job, and cron mailing its output, go on; so does the shell.
 		"OOMPolicy", "s", "continue",
+		// A scope whose process is gone before systemd gets to it fails, and
+		// would stay listed as a failed unit.
+		"CollectMode", "s", "inactive-or-failed",
 		"0",
 	); err != nil {
 		return fmt.Errorf("start %s: %w", scope, err)

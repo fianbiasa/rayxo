@@ -119,12 +119,29 @@ steps="$(
     echo "$ran"
 )"
 
-for name in install_packages fetch_release write_env configure_ssl configure_nginx configure_dns configure_fail2ban install_services verify_dns_server sync_dns_cluster create_admin dns_server_summary; do
+for name in install_packages fetch_release write_env configure_ssl configure_nginx configure_dns configure_fail2ban install_services configure_dns_info_page verify_dns_server sync_dns_cluster verify_dns_info_page create_admin dns_server_summary; do
     [[ "$steps" == *" $name "* ]] || fail "a DNS server is set up without $name"
 done
 for name in install_site_php configure_dkim configure_mail configure_phpmyadmin configure_ftp configure_sftp configure_mailboxes configure_web configure_modsec configure_quota configure_clamav configure_postgres sync_dns_zones verify_install; do
     [[ "$steps" != *" $name "* ]] || fail "a DNS server is set up with $name"
 done
+
+# Only services that do not start at boot yet are enabled, as every enable
+# reloads systemd.
+enabled="$(
+    systemctl() {
+        if [[ "$1" == is-enabled ]]; then
+            [[ "$2" == new ]] && echo disabled && return 1
+            echo enabled
+        else
+            echo "$*"
+        fi
+    }
+    quietly() { "$@"; }
+    enable_services nginx new mariadb
+    enable_services nginx mariadb
+)"
+[[ "$enabled" == "enable new" ]] || fail "enabling one new service of three ran: $enabled"
 
 # PowerDNS copies zones, and every setting is one "name=value" line.
 settings="$(dns_server_settings)"

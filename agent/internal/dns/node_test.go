@@ -335,3 +335,73 @@ func TestInvalidSourcesAreRefused(t *testing.T) {
 		t.Fatalf("requests = %v", fake.requests)
 	}
 }
+
+func TestADNSServerAnswersWhenOneOfItsZonesIs(t *testing.T) {
+	fake, manager := newFakePowerDNS(t)
+	fake.zones["gone.example."], fake.settings["gone.example."] = map[string]apiRRset{}, apiZone{Kind: "Slave", Serial: 3}
+	fake.zones["new.example."], fake.settings["new.example."] = map[string]apiRRset{}, apiZone{Kind: "Slave"}
+	fake.zones["shop.example."], fake.settings["shop.example."] = map[string]apiRRset{}, apiZone{Kind: "Slave", Serial: 3}
+
+	var asked []string
+
+	answered := map[string]bool{"shop.example": true}
+	fake.ask = func(_ context.Context, server netip.AddrPort, name string, kind uint16) (dnsquery.Answer, error) {
+		if server.String() != "127.0.0.1:53" || kind != dnsquery.TypeSOA {
+			t.Errorf("asked %s for type %d", server, kind)
+		}
+
+		asked = append(asked, name)
+
+		if answered[name] {
+			return soaAnswer(name, 3), nil
+		}
+
+		return dnsquery.Answer{Code: 2}, nil
+	}
+
+	if err := manager.Answers(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Nothing was copied for new.example yet, which is no trouble.
+	if !slices.Equal(asked, []string{"gone.example", "shop.example"}) {
+		t.Fatalf("asked = %v", asked)
+	}
+
+	answered["shop.example"] = false
+	if err := manager.Answers(context.Background()); !errors.Is(err, ErrServer) {
+		t.Fatalf("answering for no zone at all: %v", err)
+	}
+}
+
+func TestADNSServerThatIsSilentDoesNotAnswer(t *testing.T) {
+	for _, zones := range []map[string]apiZone{{}, {"shop.example.": {Kind: "Slave", Serial: 3}}} {
+		fake, manager := newFakePowerDNS(t)
+		for name, settings := range zones {
+			fake.zones[name], fake.settings[name] = map[string]apiRRset{}, settings
+		}
+
+		silent := errors.New("timeout")
+		fake.ask = func(context.Context, netip.AddrPort, string, uint16) (dnsquery.Answer, error) {
+			return dnsquery.Answer{}, silent
+		}
+
+		if err := manager.Answers(context.Background()); !errors.Is(err, silent) {
+			t.Errorf("%d zones: %v", len(zones), err)
+		}
+
+		// Without zones, any answer will do.
+		fake.ask = func(context.Context, netip.AddrPort, string, uint16) (dnsquery.Answer, error) {
+			return dnsquery.Answer{Code: dnsquery.Refused}, nil
+		}
+
+		if err := manager.Answers(context.Background()); (err == nil) != (len(zones) == 0) {
+			t.Errorf("%d zones, refused: %v", len(zones), err)
+		}
+
+		fake.failWith = "Could not connect to the database"
+		if err := manager.Answers(context.Background()); err == nil {
+			t.Errorf("%d zones: answers without its database", len(zones))
+		}
+	}
+}

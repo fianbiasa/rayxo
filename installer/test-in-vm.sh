@@ -309,6 +309,48 @@ fi
 echo "    PowerDNS and the panel run; no web hosting, mail or FTP packages"
 ' || die "the DNS server has more, or less, than it needs"
 
+    step "Its host name shows the information page, and whether DNS answers"
+    as_root bash -c '
+set -e
+host="$1"
+
+show() {
+    curl -sk --max-time 15 --resolve "$host:80:127.0.0.1" --resolve "$host:443:127.0.0.1" "$@"
+}
+
+# $1 = working or trouble: the page has to say so within two of its checks.
+wait_until() {
+    for _ in $(seq 1 60); do
+        page="$(show "https://$host/")"
+        case "$1:$page" in
+            working:*"class=\"status\""*) return ;;
+            trouble:*"class=\"status trouble\""*) return ;;
+        esac
+        sleep 3
+    done
+    echo "the page does not say \"$1\""
+    printf "%s\n" "$page"
+    exit 1
+}
+
+wait_until working
+for url in "http://$host/" "https://$host/"; do
+    page="$(show "$url")"
+    [[ "$page" == *"<h1>$host</h1>"* ]] || { echo "$url does not name the server"; exit 1; }
+    [[ "$page" != *2222* && "$page" != *[Rr][Aa][Yy][Xx][Oo]" "[0-9]* ]] || { echo "$url tells more than it should"; exit 1; }
+done
+[ "$(show -o /dev/null -w "%{http_code}" "http://$host/login")" = 404 ] || { echo "port 80 still leads to the panel"; exit 1; }
+
+# Masked, or the watchdog of rayxod starts it again.
+systemctl mask --quiet --runtime --now pdns
+trap "systemctl unmask --quiet --runtime pdns; systemctl start pdns" EXIT
+wait_until trouble
+systemctl unmask --quiet --runtime pdns
+systemctl start pdns
+wait_until working
+echo "    the page is there on ports 80 and 443, and follows PowerDNS"
+' check "$server_hostname" || die "the information page of the DNS server is not right"
+
     step "The DNS server follows the domains of hosting servers"
     as_root "$remote_dir/isolation.test" -test.v -test.run '^TestADNSServerAnswersForTheDomainsOfHostingServers$' 2>&1 |
         tee "$work/dns.log" || die "the DNS cluster test failed"

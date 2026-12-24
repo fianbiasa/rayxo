@@ -17,6 +17,7 @@ use App\Models\DnsNode;
 use App\Services\AuditLogger;
 use App\Services\BandwidthService;
 use App\Services\DatabaseToolsService;
+use App\Services\DnsInfoPageService;
 use App\Services\DnsService;
 use App\Services\DomainService;
 use App\Services\MailSendLimitService;
@@ -25,6 +26,7 @@ use App\Services\SoftwareService;
 use App\Services\TelegramBot;
 use App\Services\UpdateService;
 use App\Support\PhpSettings;
+use App\Support\ServerMode;
 use DateTimeZone;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -54,7 +56,7 @@ class ServerSettingController extends Controller
         private UpdateService $updates,
     ) {}
 
-    public function index(): Response
+    public function index(DnsInfoPageService $infoPage): Response
     {
         $server = null;
         $error = null;
@@ -97,20 +99,30 @@ class ServerSettingController extends Controller
             ],
             'default_locale' => $this->settings->defaultLocale(),
             'dns_servers' => DnsNode::query()->orderBy('id')->pluck('name'),
+            'info_page' => ServerMode::isDnsServer() ? [...$infoPage->settings(), 'url' => $infoPage->url()] : null,
         ]);
     }
 
     /**
      * Set the panel's default language: the sign-in pages, the API, email
-     * and every account that has not picked a language use it.
+     * and every account that has not picked a language use it, and so does the
+     * information page of a DNS server.
      */
-    public function updateLocale(Request $request): RedirectResponse
+    public function updateLocale(Request $request, DnsInfoPageService $infoPage): RedirectResponse
     {
         $validated = $request->validate([
             'locale' => ['required', Rule::enum(Locale::class)],
         ]);
 
         $this->settings->setDefaultLocale(Locale::from((string) $validated['locale']), $request->user());
+
+        if (ServerMode::isDnsServer()) {
+            try {
+                $infoPage->apply();
+            } catch (AgentException $exception) {
+                report($exception);
+            }
+        }
 
         return back();
     }

@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\BruteForceController;
 use App\Http\Controllers\Admin\DnsClusterController;
 use App\Http\Controllers\Admin\DnsController as AdminDnsController;
 use App\Http\Controllers\Admin\DnsServer\DomainController as DnsServerDomainController;
+use App\Http\Controllers\Admin\DnsServer\InfoPageController as DnsServerInfoPageController;
 use App\Http\Controllers\Admin\DnsServer\ServerController as DnsServerServerController;
 use App\Http\Controllers\Admin\FirewallController;
 use App\Http\Controllers\Admin\IpAddressController;
@@ -445,6 +446,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('domains', [DnsServerDomainController::class, 'index'])->middleware('throttle:60,1,dns-server-domains')->name('domains.index');
             Route::get('domains/{domain}', [DnsServerDomainController::class, 'show'])->where('domain', '[a-z0-9.-]{3,253}')->middleware('throttle:60,1,dns-server-domains')->name('domains.show');
             Route::post('domains/{domain}/claim', [DnsServerDomainController::class, 'claim'])->where('domain', '[a-z0-9.-]{3,253}')->middleware('throttle:20,1,dns-server-change')->name('domains.claim');
+            Route::put('info-page', DnsServerInfoPageController::class)->middleware('throttle:20,1,dns-server-change')->name('info-page');
         });
         Route::get('mail-queue', [MailQueueController::class, 'index'])->name('mail-queue.index');
         Route::post('mail-queue/retry', [MailQueueController::class, 'retry'])

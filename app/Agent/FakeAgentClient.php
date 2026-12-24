@@ -93,7 +93,7 @@ final class FakeAgentClient implements AgentClient
             'clamav.quarantine.restore', 'clamav.quarantine.delete' => ['simulated' => true],
             'waf.status' => ['mode' => 'off', 'simulated' => true],
             'waf.apply' => ['mode' => in_array($params['mode'] ?? 'off', ['off', 'detection', 'on'], true) ? $params['mode'] : 'off', 'simulated' => true],
-            'dns.cluster_apply', 'dns.sources_apply', 'dns.claim_zone' => ['simulated' => true],
+            'dns.cluster_apply', 'dns.sources_apply', 'dns.claim_zone', 'dns.info_page' => ['simulated' => true],
             'dns.cluster_status' => $this->dnsClusterReport(),
             'dns.sources_status' => $this->dnsSourcesReport(),
             'dns.sources_refresh' => ['zones' => [], 'simulated' => true],
