@@ -146,7 +146,7 @@ enabled="$(
 # A DNS server from before DNSSEC copies its signed zones again, one by one,
 # also when one of them fails.
 copied="$(
-    mariadb() { [[ "$*" == *PRESIGNED* ]] && printf 'one.example\nbroken.example\ntwo.example\n'; }
+    mariadb() { [[ "$*" == *RRSIG* ]] && printf 'one.example\nbroken.example\ntwo.example\n'; }
     pdns_control() { cat >/dev/null; [[ "$2" != broken.example ]] && echo "$*" >&2; }
     quietly() { "$@"; }
     copy_signed_zones_again 2>&1

@@ -2963,9 +2963,9 @@ CONF
 }
 
 # Copy the signed zones (DNSSEC) of a DNS server again that was set up before
-# it knew DNSSEC. It passed their signatures on by then, but not in the order
-# that proves that a name does not exist, so resolvers would refuse such
-# answers until the zones change next.
+# it knew DNSSEC. It holds their signatures by then, but serves them without,
+# or not in the order that proves that a name does not exist, so resolvers
+# would refuse the zones until they change next.
 copy_signed_zones_again() {
     local zone copied=0
 
@@ -2973,7 +2973,7 @@ copy_signed_zones_again() {
         if [[ -n "$zone" ]] && quietly pdns_control retrieve "$zone" </dev/null; then
             copied=$((copied + 1))
         fi
-    done < <(mariadb -N pdns -e "SELECT DISTINCT d.name FROM domains d JOIN domainmetadata m ON m.domain_id = d.id WHERE d.type = 'SLAVE' AND m.kind = 'PRESIGNED'")
+    done < <(mariadb -N pdns -e "SELECT DISTINCT d.name FROM domains d JOIN records r ON r.domain_id = d.id WHERE d.type = 'SLAVE' AND r.type = 'RRSIG'")
 
     if ((copied > 0)); then
         info "$copied zona DNSSEC disalin ulang dari server hosting"
