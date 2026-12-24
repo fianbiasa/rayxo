@@ -27,6 +27,7 @@ use App\Models\ServerBackup;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\ServerBackupService;
+use App\Support\DnssecKey;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
@@ -153,6 +154,41 @@ class AccountBackupRestoreTest extends TestCase
         $this->actingAs($this->reseller)->delete(route('reseller.backups.destroy', $deleted))->assertSessionHasNoErrors();
         $this->assertModelMissing($deleted);
         $this->assertModelExists($mine);
+    }
+
+    public function test_the_zones_of_an_account_made_again_are_signed_with_the_keys_of_its_backup()
+    {
+        $key = DnssecKey::generate()->private();
+        $backup = ServerBackup::factory()->create(['user_id' => null, 'owner_id' => null, 'username' => 'lama', 'size_bytes' => 5000]);
+        $this->answers['backup.server_inspect'] = $this->meta([
+            ...$this->settings(Hash::make('Old-Password-123')),
+            'dnssec' => [
+                ['name' => 'lama.example', 'key' => $key, 'enabled' => true],
+                ['name' => 'www-lama.example', 'key' => $key, 'enabled' => false],
+                ['name' => 'shop.example', 'key' => 'no key', 'enabled' => true],
+                ['name' => 'elsewhere.example', 'key' => $key, 'enabled' => true],
+                'nonsense',
+            ],
+        ]);
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.backups.restore-account', $backup))
+            ->assertSessionHasNoErrors();
+
+        $zones = User::query()->where('username', 'lama')->sole()->dnsZones()->get()->keyBy('name');
+        $this->assertSame([true, $key], [$zones['lama.example']->dnssec_enabled, $zones['lama.example']->dnssec_key]);
+        $this->assertSame([false, $key], [$zones['www-lama.example']->dnssec_enabled, $zones['www-lama.example']->dnssec_key]);
+        $this->assertSame([false, null], [$zones['shop.example']->dnssec_enabled, $zones['shop.example']->dnssec_key]);
+        $this->assertContains('DNSSEC of shop.example: The key in the backup is not valid.', AccountRestore::query()->sole()->skipped);
+
+        $created = Task::query()->where('action', 'account.create')->sole();
+        $created->markSucceeded(['uid' => 1500, 'gid' => 1500]);
+        event(new AgentTaskFinished($created));
+
+        $sent = Task::query()->where('action', 'dns.sync_zone')->get()->mapWithKeys(fn (Task $task): array => [$task->payload['zone'] => $task->payload['dnssec_key'] ?? null]);
+        $this->assertSame($key, $sent['lama.example']);
+        $this->assertNull($sent['shop.example']);
+        $this->assertNull($sent['www-lama.example']);
     }
 
     public function test_a_deleted_account_is_made_again_with_its_websites_then_the_rest_once_it_exists()

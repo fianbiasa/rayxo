@@ -539,7 +539,8 @@ type ZoneRecord struct {
 }
 
 // ZoneRecords returns the records this server answers for the zone, and
-// whether it has the zone at all.
+// whether it has the zone at all. The signatures of a zone with DNSSEC are
+// left out: they are made from the other records.
 func (m *Manager) ZoneRecords(ctx context.Context, name string) ([]ZoneRecord, bool, error) {
 	if err := validate.Domain(name); err != nil {
 		return nil, false, err
@@ -553,6 +554,10 @@ func (m *Manager) ZoneRecords(ctx context.Context, name string) ([]ZoneRecord, b
 	records := []ZoneRecord{}
 
 	for _, rrset := range zone.RRsets {
+		if isSigningType(rrset.Type) {
+			continue
+		}
+
 		for _, record := range rrset.Records {
 			if !record.Disabled {
 				records = append(records, ZoneRecord{
@@ -600,23 +605,9 @@ func (m *Manager) LookupDomain(ctx context.Context, domain string, servers []Loo
 		return Lookup{}, err
 	}
 
-	if len(servers) > MaxLookupServers {
-		return Lookup{}, fmt.Errorf("at most %d servers can be asked", MaxLookupServers)
-	}
-
-	addresses := make([]netip.AddrPort, len(servers))
-
-	for i, server := range servers {
-		if err := validate.Domain(server.Name); err != nil {
-			return Lookup{}, err
-		}
-
-		address, err := serverAddress(server.Address)
-		if err != nil {
-			return Lookup{}, err
-		}
-
-		addresses[i] = address
+	addresses, err := serverAddresses(servers)
+	if err != nil {
+		return Lookup{}, err
 	}
 
 	lookup := Lookup{Servers: make([]LookupAnswer, len(servers)), Nameservers: []string{}}

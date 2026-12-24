@@ -16,7 +16,7 @@
 //
 // A server can share its zones with the DNS servers of a cluster (see
 // cluster.go), and a DNS server holds the zones of the servers that joined it
-// (see node.go).
+// (see node.go). A zone can be signed (DNSSEC, see dnssec.go).
 package dns
 
 import (
@@ -111,6 +111,9 @@ type Zone struct {
 	// Nameservers are the zone's NS records, the first also in its SOA.
 	Nameservers []string
 	Records     []Record
+	// SigningKey is the key the zone is signed with (DNSSEC, see dnssec.go);
+	// empty for a zone without signatures.
+	SigningKey string
 }
 
 // Config says how to reach PowerDNS.
@@ -131,8 +134,11 @@ type Config struct {
 	PowerDNSGroup string
 	// Restart restarts PowerDNS, after ClusterConf changed.
 	Restart func(ctx context.Context) error
-	// Ask asks a DNS server a question; nil asks over the network.
-	Ask askFunc
+	// Ask and Query ask a DNS server a question; nil asks over the network.
+	Ask   askFunc
+	Query queryFunc
+	// Now is the time signatures have to be good at; nil is the clock.
+	Now func() time.Time
 }
 
 type askFunc func(ctx context.Context, server netip.AddrPort, name string, kind uint16) (dnsquery.Answer, error)
@@ -181,6 +187,14 @@ func New(config Config) *Manager {
 		config.Ask = dnsquery.Ask
 	}
 
+	if config.Query == nil {
+		config.Query = dnsquery.Query
+	}
+
+	if config.Now == nil {
+		config.Now = time.Now
+	}
+
 	return &Manager{config: config, client: client}
 }
 
@@ -208,6 +222,12 @@ func Validate(zone Zone) error {
 		return fmt.Errorf("a zone may have at most %d records", MaxRecords)
 	}
 
+	if zone.SigningKey != "" {
+		if _, err := parseSigningKey(zone.SigningKey); err != nil {
+			return err
+		}
+	}
+
 	_, err := buildRRsets(zone)
 
 	return err
@@ -216,9 +236,9 @@ func Validate(zone Zone) error {
 // Sync makes PowerDNS hold exactly zone: the zone is created when it is
 // missing, records that differ are replaced and records that are no longer
 // wanted are removed, in one request. Nothing is sent when PowerDNS already
-// matches, so the SOA serial only moves on a real change. On a server in a
-// cluster the zone is shared with the DNS servers, which hear of a change at
-// once.
+// matches, so the SOA serial only moves on a real change. The zone is signed
+// when it has a key (DNSSEC). On a server in a cluster the zone is shared with
+// the DNS servers, which hear of a change at once.
 func (m *Manager) Sync(ctx context.Context, zone Zone) error {
 	if err := Validate(zone); err != nil {
 		return err
@@ -249,7 +269,7 @@ func (m *Manager) Sync(ctx context.Context, zone Zone) error {
 
 		// The DNS servers hear of a new zone through the list of zones, which
 		// PowerDNS looks over every few seconds.
-		return m.send(ctx, http.MethodPost, "/zones", apiZone{
+		if err := m.send(ctx, http.MethodPost, "/zones", apiZone{
 			Name:             absolute(zone.Name),
 			Kind:             member.Kind,
 			Catalog:          member.Catalog,
@@ -257,7 +277,21 @@ func (m *Manager) Sync(ctx context.Context, zone Zone) error {
 			SOAEditAPI:       "DEFAULT",
 			Nameservers:      []string{},
 			RRsets:           want,
-		}, nil)
+		}, nil); err != nil {
+			return err
+		}
+
+		signed, err := m.applySigning(ctx, zone, apiZone{})
+		if err != nil {
+			return err
+		}
+
+		if signed {
+			// One may have copied the zone in the moment before it was signed.
+			m.notify(ctx, cluster, zone.Name)
+		}
+
+		return nil
 	}
 
 	if !member.holds(current) {
@@ -267,15 +301,20 @@ func (m *Manager) Sync(ctx context.Context, zone Zone) error {
 	}
 
 	changes := diff(current.RRsets, want, zone)
-	if len(changes) == 0 {
-		return nil
+	if len(changes) > 0 {
+		if err := m.send(ctx, http.MethodPatch, zonePath(zone.Name), apiZone{RRsets: changes}, nil); err != nil {
+			return err
+		}
 	}
 
-	if err := m.send(ctx, http.MethodPatch, zonePath(zone.Name), apiZone{RRsets: changes}, nil); err != nil {
+	signed, err := m.applySigning(ctx, zone, current)
+	if err != nil {
 		return err
 	}
 
-	m.notify(ctx, cluster, zone.Name)
+	if len(changes) > 0 || signed {
+		m.notify(ctx, cluster, zone.Name)
+	}
 
 	return nil
 }
@@ -416,6 +455,11 @@ type apiZone struct {
 	SlaveTSIGKeys []string `json:"slave_tsig_key_ids,omitempty"`
 	Serial        uint32   `json:"serial,omitempty"`
 	LastCheck     int64    `json:"last_check,omitempty"`
+
+	// DNSSEC says whether the zone has keys, and NSEC3Param how it proves that
+	// a name does not exist.
+	DNSSEC     bool   `json:"dnssec,omitempty"`
+	NSEC3Param string `json:"nsec3param,omitempty"`
 }
 
 // errNotFound is PowerDNS's answer for a zone it does not have.
@@ -721,6 +765,10 @@ func diff(current, want []apiRRset, zone Zone) []apiRRset {
 	}
 
 	for _, rrset := range have {
+		if isSigningType(rrset.Type) {
+			continue
+		}
+
 		// An ACME challenge certbot's hook put in is not the panel's to
 		// remove.
 		if rrset.Type == "TXT" && strings.HasPrefix(rrset.Name, challengePrefix) {

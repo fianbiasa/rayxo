@@ -2,6 +2,8 @@ import { Form, Head, Link } from '@inertiajs/react';
 import { Network, Search } from 'lucide-react';
 import type { DnsRecordRow } from '@/components/dns-records';
 import { DnsTemplatePanel } from '@/components/dns-template-panel';
+import type { DnssecState } from '@/components/dnssec';
+import { DnssecBadge } from '@/components/dnssec';
 import { PageHeader } from '@/components/page-header';
 import { Pagination } from '@/components/pagination';
 import { Panel, tableStyles } from '@/components/panel';
@@ -25,6 +27,8 @@ type ZoneRow = {
     account: string;
     account_status: AccountStatus;
     records: number;
+    /** What the last check found; null while DNSSEC is off. */
+    dnssec: DnssecState | 'on' | null;
 };
 
 type Props = {
@@ -111,6 +115,7 @@ export default function AdminDnsIndex({
                                     <th className={tableStyles.th}>
                                         {t('Records')}
                                     </th>
+                                    <th className={tableStyles.th}>DNSSEC</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y">
@@ -146,6 +151,13 @@ export default function AdminDnsIndex({
                                             className={`${tableStyles.td} text-muted-foreground`}
                                         >
                                             {zone.records}
+                                        </td>
+                                        <td className={tableStyles.td}>
+                                            {zone.dnssec !== null && (
+                                                <DnssecBadge
+                                                    state={zone.dnssec}
+                                                />
+                                            )}
                                         </td>
                                     </tr>
                                 ))}

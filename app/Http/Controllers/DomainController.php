@@ -16,6 +16,7 @@ use App\Services\ServerSettingsService;
 use App\Support\AccountLimits;
 use App\Support\PhpSettings;
 use DateTimeZone;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -47,7 +48,7 @@ class DomainController extends Controller
         $websites = $account->domains()
             ->with('certificateRequest')
             ->withCount(['mailboxes', 'mailForwarders', 'ftpAccounts', 'wordpressSites'])
-            ->withExists(['dnsZone', 'nodeApp', 'pythonApp', 'appInstallation'])
+            ->withExists(['dnsZone', 'dnsZone as dnssec_exists' => fn (Builder $query) => $query->where('dnssec_enabled', true), 'nodeApp', 'pythonApp', 'appInstallation'])
             ->orderBy('name')
             ->get();
         $childrenByParent = $websites->whereNotNull('parent_id')->groupBy('parent_id');
@@ -123,7 +124,7 @@ class DomainController extends Controller
      * pointers that go with it.
      *
      * @param  Collection<int, Domain>  $children
-     * @return array{dns_zone: bool, mailboxes: int, forwarders: int, ftp_accounts: int, apps: int, site_entries: int}
+     * @return array{dns_zone: bool, dnssec: bool, mailboxes: int, forwarders: int, ftp_accounts: int, apps: int, site_entries: int}
      */
     private function deletedWith(Domain $domain, Collection $children): array
     {
@@ -133,6 +134,7 @@ class DomainController extends Controller
 
         return [
             'dns_zone' => (bool) $domain->getAttribute('dns_zone_exists'),
+            'dnssec' => (bool) $domain->getAttribute('dnssec_exists'),
             'mailboxes' => $count('mailboxes_count'),
             'forwarders' => $count('mail_forwarders_count'),
             'ftp_accounts' => $count('ftp_accounts_count'),

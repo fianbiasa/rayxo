@@ -79,7 +79,7 @@ class DomainManagementTest extends TestCase
         $account = User::factory()->create();
         $domain = Domain::factory()->for($account, 'account')->primary()->create(['name' => 'example.com']);
         $blog = Domain::factory()->for($account, 'account')->subdomainOf($domain)->create();
-        DnsZone::factory()->create(['user_id' => $account->id, 'domain_id' => $domain->id, 'name' => 'example.com']);
+        DnsZone::factory()->create(['user_id' => $account->id, 'domain_id' => $domain->id, 'name' => 'example.com', 'dnssec_enabled' => true]);
         $mailDomain = MailDomain::factory()->for($domain)->create();
         Mailbox::factory()->for($mailDomain)->count(2)->create();
         MailForwarder::factory()->for($mailDomain)->create();
@@ -94,9 +94,9 @@ class DomainManagementTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('domains/index')
                 ->where('domains.0.name', 'example.com')
-                ->where('domains.0.deleted_with', ['dns_zone' => true, 'mailboxes' => 3, 'forwarders' => 1, 'ftp_accounts' => 1, 'apps' => 1, 'site_entries' => 1])
+                ->where('domains.0.deleted_with', ['dns_zone' => true, 'dnssec' => true, 'mailboxes' => 3, 'forwarders' => 1, 'ftp_accounts' => 1, 'apps' => 1, 'site_entries' => 1])
                 ->where('domains.1.name', 'blog.example.com')
-                ->where('domains.1.deleted_with', ['dns_zone' => false, 'mailboxes' => 1, 'forwarders' => 0, 'ftp_accounts' => 0, 'apps' => 1, 'site_entries' => 0]));
+                ->where('domains.1.deleted_with', ['dns_zone' => false, 'dnssec' => false, 'mailboxes' => 1, 'forwarders' => 0, 'ftp_accounts' => 0, 'apps' => 1, 'site_entries' => 0]));
     }
 
     public function test_accounts_can_add_a_domain_that_the_agent_then_sets_up()

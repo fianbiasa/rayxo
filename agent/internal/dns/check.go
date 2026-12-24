@@ -45,6 +45,17 @@ func (m *Manager) CheckZone(ctx context.Context, zone Zone) (drift.Report, error
 		return report, nil
 	}
 
+	signing, err := m.signingDiffers(ctx, zone, current)
+	if err != nil {
+		return drift.Report{}, err
+	}
+
+	if signing != "" {
+		report.Add(drift.Target{Kind: "dns-zone", Path: zone.Name, Drifted: true, Diff: signing})
+
+		return report, nil
+	}
+
 	changes := diff(current.RRsets, want, zone)
 
 	// diff always re-asserts the SOA (to bump the serial), so a lone SOA

@@ -1,5 +1,5 @@
 import { Form } from '@inertiajs/react';
-import { Network, Pencil, Trash2 } from 'lucide-react';
+import { Globe, Network, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { AffixInput } from '@/components/affix-input';
 import InputError from '@/components/input-error';
@@ -70,10 +70,12 @@ export function ttlLabel(ttl: number): string {
  */
 export function DnsRecordsTable({
     records,
+    onCheck,
     onEdit,
     onDelete,
 }: {
     records: DnsRecordRow[];
+    onCheck?: (record: DnsRecordRow) => void;
     onEdit?: (record: DnsRecordRow) => void;
     onDelete?: (record: DnsRecordRow) => void;
 }) {
@@ -103,7 +105,7 @@ export function DnsRecordsTable({
                                 {record.type}
                             </td>
                             <td
-                                className={`${tableStyles.td} max-w-md font-mono text-xs break-all`}
+                                className={`${tableStyles.td} max-w-md min-w-44 font-mono text-xs break-all`}
                             >
                                 {record.priority !== null && (
                                     <span className="mr-1.5 text-muted-foreground">
@@ -119,6 +121,23 @@ export function DnsRecordsTable({
                             </td>
                             <td className={tableStyles.td}>
                                 <div className="flex justify-end gap-1">
+                                    {onCheck && (
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            title={t('Check propagation')}
+                                            aria-label={t(
+                                                'Check propagation of the :type record :name',
+                                                {
+                                                    type: record.type,
+                                                    name: record.name,
+                                                },
+                                            )}
+                                            onClick={() => onCheck(record)}
+                                        >
+                                            <Globe />
+                                        </Button>
+                                    )}
                                     {onEdit && (
                                         <Button
                                             variant="ghost"

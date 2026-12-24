@@ -143,6 +143,17 @@ enabled="$(
 )"
 [[ "$enabled" == "enable new" ]] || fail "enabling one new service of three ran: $enabled"
 
+# A DNS server from before DNSSEC copies its signed zones again, one by one,
+# also when one of them fails.
+copied="$(
+    mariadb() { [[ "$*" == *RRSIG* ]] && printf 'one.example\nbroken.example\ntwo.example\n'; }
+    pdns_control() { cat >/dev/null; [[ "$2" != broken.example ]] && echo "$*" >&2; }
+    quietly() { "$@"; }
+    copy_signed_zones_again 2>&1
+)"
+[[ "$copied" == *"retrieve one.example"*"retrieve two.example"*"2 zona DNSSEC"* ]] || fail "the signed zones are not copied again: $copied"
+[[ "$(grep -c 'gmysql-dnssec=yes$' <<<"$(declare -f configure_dns)")" -ge 1 ]] || fail "PowerDNS cannot sign zones"
+
 # PowerDNS copies zones, and every setting is one "name=value" line.
 settings="$(dns_server_settings)"
 grep -qx 'secondary=yes' <<<"$settings" || fail "PowerDNS does not copy zones"

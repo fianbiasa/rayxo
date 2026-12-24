@@ -98,6 +98,12 @@ const eventLabels: Record<
             'A DNS server and a hosting server stop answering each other, or do not give the same answers.',
         ),
     },
+    dnssec: {
+        title: tk('DNSSEC'),
+        description: tk(
+            'The signatures of a domain do not fit its DS record at the registrar, so many resolvers refuse the domain.',
+        ),
+    },
     virus_found: {
         title: tk('Antivirus'),
         description: tk(

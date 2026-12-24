@@ -117,6 +117,8 @@ export const auditActionLabels: Record<string, TranslationKey> = {
     'dns.record_updated': tk('DNS record changed'),
     'dns.record_deleted': tk('DNS record deleted'),
     'dns.zone_reset': tk('DNS zone reset to default'),
+    'dns.dnssec_enabled': tk('DNSSEC turned on'),
+    'dns.dnssec_disabled': tk('DNSSEC turned off'),
     'dns.template_changed': tk('DNS template changed'),
     'dns.template_reset': tk('DNS template reset to default'),
     'dns.template_copied': tk('Own DNS template created'),

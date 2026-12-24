@@ -2962,6 +2962,24 @@ gmysql-get-domain-metadata-query=select m.content from domains d join domainmeta
 CONF
 }
 
+# Copy the signed zones (DNSSEC) of a DNS server again that was set up before
+# it knew DNSSEC. It holds their signatures by then, but serves them without,
+# or not in the order that proves that a name does not exist, so resolvers
+# would refuse the zones until they change next.
+copy_signed_zones_again() {
+    local zone copied=0
+
+    while read -r zone; do
+        if [[ -n "$zone" ]] && quietly pdns_control retrieve "$zone" </dev/null; then
+            copied=$((copied + 1))
+        fi
+    done < <(mariadb -N pdns -e "SELECT DISTINCT d.name FROM domains d JOIN records r ON r.domain_id = d.id WHERE d.type = 'SLAVE' AND r.type = 'RRSIG'")
+
+    if ((copied > 0)); then
+        info "$copied zona DNSSEC disalin ulang dari server hosting"
+    fi
+}
+
 # DNS for the zones of hosting accounts. PowerDNS Authoritative serves them
 # from its own database, pdns, which only PowerDNS's system user can open
 # (MariaDB's unix_socket login, no password). The panel's database stays the
@@ -3000,8 +3018,13 @@ SQL
     fi
     chmod 0600 "$DNS_API_KEY_FILE"
 
-    local addresses
+    # gmysql-dnssec lets zones be signed. A server set up before RAYXO v1.12
+    # does not have it yet.
+    local addresses knew_dnssec=1
     addresses="$(dns_listen_addresses | paste -sd, -)"
+    if [[ -s "$PDNS_CONF" ]] && ! grep -qx 'gmysql-dnssec=yes' "$PDNS_CONF"; then
+        knew_dnssec=0
+    fi
 
     (
         umask 027
@@ -3012,6 +3035,7 @@ gmysql-socket=/run/mysqld/mysqld.sock
 gmysql-user=pdns
 gmysql-password=
 gmysql-dbname=pdns
+gmysql-dnssec=yes
 local-address=$addresses
 local-port=53
 api=yes
@@ -3039,6 +3063,9 @@ CONF
     for attempt in $(seq 1 20); do
         if curl -sf -o /dev/null -H "X-API-Key: $(cat "$DNS_API_KEY_FILE")" "http://127.0.0.1:$DNS_API_PORT/api/v1/servers/localhost"; then
             info "DNS aktif di port 53 (${addresses//,/, }); API hanya di 127.0.0.1:$DNS_API_PORT"
+            if is_dns_server && ((knew_dnssec == 0)); then
+                copy_signed_zones_again
+            fi
             return
         fi
         sleep 0.5

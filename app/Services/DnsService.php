@@ -146,6 +146,10 @@ class DnsService
 
         if ($domain->account->status !== AccountStatus::Pending) {
             $this->sync($zone, $actor);
+
+            if ($domain->type !== DomainType::Subdomain) {
+                $this->syncSignedZoneAbove($zone->name, $actor);
+            }
         }
     }
 
@@ -720,6 +724,7 @@ class DnsService
 
         $this->dispatchDelete($zone, $actor);
         $zone->delete();
+        $this->syncSignedZoneAbove($zone->name, $actor);
     }
 
     /**
@@ -963,12 +968,37 @@ class DnsService
     }
 
     /**
+     * The nearest zone of this server that a zone named $name is under, such
+     * as example.com for blog.example.com.
+     */
+    public function zoneAbove(string $name): ?DnsZone
+    {
+        $labels = explode('.', $name);
+        $names = [];
+
+        for ($i = 1; $i < count($labels) - 1; $i++) {
+            $names[] = implode('.', array_slice($labels, $i));
+        }
+
+        // The one with the longest name is the nearest.
+        return $names === [] ? null : DnsZone::query()->whereIn('name', $names)->get()->sortByDesc(fn (DnsZone $zone): int => strlen($zone->name))->first();
+    }
+
+    /**
+     * Send one zone again.
+     */
+    public function syncZone(DnsZone $zone, ?User $actor): void
+    {
+        $this->sync($zone, $actor);
+    }
+
+    /**
      * Customers change their DNS while their account is active; admins
      * also while it is suspended.
      *
      * @throws ValidationException
      */
-    private function ensureAccountIsActive(User $account, ?User $actor = null): void
+    public function ensureAccountIsActive(User $account, ?User $actor = null): void
     {
         $allowed = $actor?->isAdmin() ? [AccountStatus::Active, AccountStatus::Suspended] : [AccountStatus::Active];
 
@@ -997,24 +1027,80 @@ class DnsService
     }
 
     /**
-     * Queue the zone, with all its records, for the agent.
+     * Queue the zone, with all its records and the key it is signed with, for
+     * the agent.
      */
     private function sync(DnsZone $zone, ?User $actor, string $action = 'dns.sync_zone'): void
     {
         $account = $zone->account;
+        $key = $zone->signingKey();
+
+        $records = array_values($zone->records()
+            ->orderBy('name')
+            ->orderBy('type')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (DnsRecord $record): array => $record->toAgent())
+            ->all());
 
         $this->tasks->dispatch($action, [
             'username' => $account->username,
             'zone' => $zone->name,
             'nameservers' => $this->nameserversFor($account),
-            'records' => $zone->records()
-                ->orderBy('name')
-                ->orderBy('type')
-                ->orderBy('id')
-                ->get()
-                ->map(fn (DnsRecord $record): array => $record->toAgent())
-                ->all(),
+            'records' => $key === null ? $records : $this->withZonesBelow($zone, $records),
+            ...($key === null ? [] : ['dnssec_key' => $key]),
         ], $account, $actor);
+    }
+
+    /**
+     * The records of a signed zone, with NS records for the zones of this
+     * server under it, such as blog.example.com under example.com. Without
+     * DNSSEC a resolver finds those without help, as the same nameservers
+     * answer for both. A signed zone proves which names it has, so a zone it
+     * does not name would be refused. Records of names that such a zone took
+     * over are left out; they are not answered anyway.
+     *
+     * @param  list<array{name: string, type: string, content: string, ttl: int, priority: int}>  $records
+     * @return list<array{name: string, type: string, content: string, ttl: int, priority: int}>
+     */
+    private function withZonesBelow(DnsZone $zone, array $records): array
+    {
+        $below = DnsZone::query()
+            ->with('account.owner.resellerSetting')
+            ->where('name', 'like', '%.'.$zone->name)
+            ->get()
+            ->sortBy(fn (DnsZone $other): int => strlen($other->name));
+
+        $named = [];
+
+        foreach ($below as $other) {
+            // One further down is named by the zone it is under itself.
+            if (array_filter($named, fn (string $name): bool => str_ends_with($other->name, '.'.$name)) !== []) {
+                continue;
+            }
+
+            $named[] = $other->name;
+            $records = array_values(array_filter($records, fn (array $record): bool => $record['name'] !== $other->name && ! str_ends_with($record['name'], '.'.$other->name)));
+
+            foreach ($this->nameserversFor($other->account) as $nameserver) {
+                $records[] = ['name' => $other->name, 'type' => 'NS', 'content' => $nameserver, 'ttl' => self::DEFAULT_TTL, 'priority' => 0];
+            }
+        }
+
+        return $records;
+    }
+
+    /**
+     * Send the signed zone that $name is under again, as it has to name the
+     * zones under it ({@see self::withZonesBelow()}).
+     */
+    private function syncSignedZoneAbove(string $name, ?User $actor): void
+    {
+        $above = $this->zoneAbove($name);
+
+        if ($above?->signingKey() !== null) {
+            $this->sync($above, $actor);
+        }
     }
 
     private function dispatchDelete(DnsZone $zone, ?User $actor): void

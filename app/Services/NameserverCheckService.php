@@ -44,6 +44,17 @@ class NameserverCheckService
     }
 
     /**
+     * Every address the domains of this server are answered at: its own, and
+     * those of the DNS servers of the cluster.
+     *
+     * @return list<string>
+     */
+    public function addresses(): array
+    {
+        return array_map(strval(...), array_keys($this->dnsServers() + $this->ownAddresses()));
+    }
+
+    /**
      * Where each nameserver leads on the internet.
      *
      * @param  list<string>  $nameservers

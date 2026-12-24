@@ -26,6 +26,7 @@ import (
 // each with its own address and database, set up by the agent's code as the
 // hosting servers of a cluster are. It proves that the DNS server copies their
 // domains with their keys and follows new, changed and deleted ones; that a
+// domain with DNSSEC is copied with signatures that hold; that a
 // domain both servers have stays with the first until the administrator
 // chooses; that it keeps its copies when a server leaves the cluster; and that
 // it forgets them when the server is removed.
@@ -81,6 +82,49 @@ func TestADNSServerAnswersForTheDomainsOfHostingServers(t *testing.T) {
 		waitForAddress(t, node, "blog.example", "")
 	})
 
+	t.Run("a domain with DNSSEC is copied with its signatures", func(t *testing.T) {
+		zone := dns.Zone{
+			Name:        "signed.example",
+			Nameservers: []string{"ns1.rayxo-vm.test", "ns2.rayxo-vm.test"},
+			Records: []dns.Record{
+				{Name: "signed.example", Type: "A", Content: "192.0.2.13", TTL: 60},
+				{Name: "a.deep.name.signed.example", Type: "TXT", Content: "there", TTL: 60},
+			},
+		}
+
+		servers := []dns.LookupServer{{Name: first.name, Address: first.address}, {Name: "ns1.rayxo-vm.test", Address: node.String()}}
+
+		// Copied unsigned first, as a domain that gets DNSSEC later is.
+		if err := first.manager.Sync(t.Context(), zone); err != nil {
+			t.Fatal(err)
+		}
+
+		waitForAddress(t, node, "signed.example", "192.0.2.13")
+		waitForSignatures(t, first.manager, "signed.example", dns.SignaturesNone, servers)
+
+		zone.SigningKey = testSigningKey
+		if err := first.manager.Sync(t.Context(), zone); err != nil {
+			t.Fatal(err)
+		}
+
+		waitForSignatures(t, first.manager, "signed.example", dns.SignaturesGood, servers)
+
+		// A change keeps them in order.
+		zone.Records[1].Name = "another.name.signed.example"
+		if err := first.manager.Sync(t.Context(), zone); err != nil {
+			t.Fatal(err)
+		}
+
+		waitForSignatures(t, first.manager, "signed.example", dns.SignaturesGood, servers)
+
+		zone.SigningKey = ""
+		if err := first.manager.Sync(t.Context(), zone); err != nil {
+			t.Fatal(err)
+		}
+
+		waitForSignatures(t, first.manager, "signed.example", dns.SignaturesNone, servers)
+	})
+
 	t.Run("a domain on two servers stays with the first until one is chosen", func(t *testing.T) {
 		second.sync(t, "shop.example", "198.51.100.20")
 		second.sync(t, "news.example", "198.51.100.21")
@@ -113,6 +157,80 @@ func TestADNSServerAnswersForTheDomainsOfHostingServers(t *testing.T) {
 		mustCallAgent(t, "dns.sources_apply", map[string]any{"sources": []dns.Source{first.source()}})
 		waitForAddress(t, node, "news.example", "")
 	})
+}
+
+// TestAZoneIsSigned runs on a hosting server: PowerDNS as setup.sh set it up
+// signs a zone with the key it is given, the same one after the zone was lost,
+// and stops when the key is taken away.
+func TestAZoneIsSigned(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("runs as root on a RAYXO server")
+	}
+
+	if mode, _ := os.ReadFile("/etc/rayxo/mode"); strings.TrimSpace(string(mode)) == "dns-server" {
+		t.Skip("runs on a hosting server")
+	}
+
+	const zone = "rayxo-dnssec-vm.test"
+
+	manager := dns.New(dns.DefaultConfig())
+	servers := []dns.LookupServer{{Name: "ns1.rayxo-vm.test", Address: dnsServerAddress(t).String()}}
+
+	remove := func() {
+		mustCallAgent(t, "dns.delete_zone", map[string]any{"username": "rayxodns", "zone": zone})
+	}
+
+	sync := func(key string) {
+		mustCallAgent(t, "dns.sync_zone", map[string]any{
+			"username": "rayxodns", "zone": zone, "nameservers": []string{"ns1.rayxo-vm.test"},
+			"records":    []dns.Record{{Name: "www." + zone, Type: "A", Content: "192.0.2.1", TTL: 60}},
+			"dnssec_key": key,
+		})
+	}
+
+	t.Cleanup(remove)
+
+	sync(testSigningKey)
+	waitForSignatures(t, manager, zone, dns.SignaturesGood, servers)
+
+	remove()
+	sync(testSigningKey)
+	waitForSignatures(t, manager, zone, dns.SignaturesGood, servers)
+
+	sync("")
+	waitForSignatures(t, manager, zone, dns.SignaturesNone, servers)
+}
+
+// The key of the zones signed here, and its public half.
+const (
+	testSigningKey = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+	testPublicKey  = "b/A7lJJBzh2t1DUZ5pYOCoW0GmmgXDKBA6orzhWUyhY8T3U6Vb8B3FP2wLDH7ueLQMb/fSWpbiKCuYnO9xwUSg=="
+)
+
+// waitForSignatures waits until every server answers for the zone with
+// signatures in this state.
+func waitForSignatures(t *testing.T, manager *dns.Manager, zone, state string, servers []dns.LookupServer) {
+	t.Helper()
+
+	// PowerDNS remembers for a minute whether a zone is signed.
+	deadline := time.Now().Add(90 * time.Second)
+
+	for {
+		answers, err := manager.CheckSignatures(t.Context(), zone, testPublicKey, servers)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !slices.ContainsFunc(answers, func(answer dns.SignatureAnswer) bool { return answer.State != state }) {
+			return
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("the answers for %s are %+v, want %s", zone, answers, state)
+		}
+
+		time.Sleep(500 * time.Millisecond)
+	}
 }
 
 // hostingDNS is a PowerDNS set up as setup.sh does on a hosting server.
@@ -196,6 +314,7 @@ func newHostingDNS(t *testing.T, label, address string) *hostingDNS {
 		"gmysql-socket=/run/mysqld/mysqld.sock",
 		"gmysql-user=root",
 		"gmysql-dbname=" + database,
+		"gmysql-dnssec=yes",
 		"local-address=" + address,
 		"local-port=53",
 		// Its messages come from the address the DNS server knows it by.

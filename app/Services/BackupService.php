@@ -60,6 +60,7 @@ class BackupService
         private PythonAppService $pythonApps,
         private PostgresService $postgres,
         private GitDeployService $git,
+        private DnssecService $dnssec,
     ) {}
 
     /**
@@ -452,6 +453,9 @@ class BackupService
                 // not its own.
                 'document_root' => $domain->document_root,
             ])->all(),
+            // The keys of the zones with DNSSEC, so that an account made
+            // again still fits the DS records at the registrars.
+            'dnssec' => $this->dnssec->backupSettings($account),
             // Each Node.js app's entry and environment, so a restore runs it
             // again.
             'node_apps' => $this->nodeApps->backupSettings($account),

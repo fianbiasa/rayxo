@@ -1,6 +1,7 @@
 import { Head, router, usePoll } from '@inertiajs/react';
-import { Network, Plus, RotateCcw } from 'lucide-react';
+import { Globe, Network, Plus, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { DnsPropagation } from '@/components/dns-propagation';
 import type { DnsRecordRow } from '@/components/dns-records';
 import {
     DnsConfirmForm,
@@ -8,6 +9,8 @@ import {
     DnsRecordsTable,
     DnsSyncState,
 } from '@/components/dns-records';
+import type { Dnssec, DnssecStatus } from '@/components/dnssec';
+import { DnssecPanel } from '@/components/dnssec';
 import { PageHeader } from '@/components/page-header';
 import { Panel } from '@/components/panel';
 import { Button } from '@/components/ui/button';
@@ -15,6 +18,14 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { DomainSwitcher } from '@/components/domain-switcher';
 import { t, tc } from '@/lib/i18n';
 import { index as dnsIndex, reset as resetZone } from '@/routes/dns';
+import {
+    destroy as disableDnssec,
+    store as enableDnssec,
+} from '@/routes/dns/dnssec';
+import {
+    record as recordPropagation,
+    zone as zonePropagation,
+} from '@/routes/dns/propagation';
 import { destroy, store, update } from '@/routes/dns/records';
 
 type Zone = { id: number; name: string };
@@ -27,13 +38,16 @@ type Props = {
     types: string[];
     max_records: number;
     sync: { pending: boolean; error: string | null };
+    dnssec: Dnssec | null;
+    dnssec_status?: DnssecStatus | null;
 };
 
 type Action =
     | { type: 'create' }
     | { type: 'edit'; record: DnsRecordRow }
     | { type: 'delete'; record: DnsRecordRow }
-    | { type: 'reset' };
+    | { type: 'reset' }
+    | { type: 'propagation'; record?: DnsRecordRow };
 
 export default function DnsIndex({
     zones,
@@ -43,6 +57,8 @@ export default function DnsIndex({
     types,
     max_records,
     sync,
+    dnssec,
+    dnssec_status,
 }: Props) {
     const [action, setAction] = useState<Action | null>(null);
     const [dialogOpen, setDialogOpen] = useState(false);
@@ -132,6 +148,16 @@ export default function DnsIndex({
                             'The records below are used only if the nameservers of :domain at the domain registrar point to this server.',
                             { domain: zone.name },
                         )}
+                        action={
+                            <Button
+                                variant="outline"
+                                onClick={() =>
+                                    openDialog({ type: 'propagation' })
+                                }
+                            >
+                                <Globe /> {t('Check')}
+                            </Button>
+                        }
                     >
                         <div className="grid gap-3 text-sm">
                             <ul className="grid gap-1 font-mono font-semibold">
@@ -173,6 +199,9 @@ export default function DnsIndex({
                         ) : (
                             <DnsRecordsTable
                                 records={records}
+                                onCheck={(record) =>
+                                    openDialog({ type: 'propagation', record })
+                                }
                                 onEdit={(record) =>
                                     openDialog({ type: 'edit', record })
                                 }
@@ -182,12 +211,24 @@ export default function DnsIndex({
                             />
                         )}
                     </Panel>
+
+                    {dnssec !== null && (
+                        <DnssecPanel
+                            key={zone.id}
+                            domain={zone.name}
+                            dnssec={dnssec}
+                            status={dnssec_status ?? undefined}
+                            syncing={sync.pending}
+                            enable={enableDnssec.form(zone.id)}
+                            disable={disableDnssec.form(zone.id)}
+                        />
+                    )}
                 </>
             )}
 
             {zone !== null && (
                 <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-                    <DialogContent className="rounded-2xl sm:max-w-xl">
+                    <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-2xl sm:max-w-xl">
                         {(action?.type === 'create' ||
                             action?.type === 'edit') && (
                             <DnsRecordForm
@@ -241,6 +282,18 @@ export default function DnsIndex({
                                 )}
                                 confirm={t('Delete record')}
                                 onSuccess={closeDialog}
+                            />
+                        )}
+                        {action?.type === 'propagation' && (
+                            <DnsPropagation
+                                key={action.record?.id ?? 'zone'}
+                                url={
+                                    action.record
+                                        ? recordPropagation.url(
+                                              action.record.id,
+                                          )
+                                        : zonePropagation.url(zone.id)
+                                }
                             />
                         )}
                         {action?.type === 'reset' && (
