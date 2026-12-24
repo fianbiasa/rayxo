@@ -25,7 +25,7 @@
   <img src=".github/screenshots/admin-dashboard.png" alt="Dashboard admin RAYXO" width="900">
 </p>
 
-> **Status:** rilis stabil, versi terbaru [v1.11.0](https://github.com/fianbiasa/rayxo/releases/latest). Lihat juga [Berikutnya](#berikutnya).
+> **Status:** rilis stabil, versi terbaru [v1.12.0](https://github.com/fianbiasa/rayxo/releases/latest). Lihat juga [Berikutnya](#berikutnya).
 
 ## Instalasi
 
@@ -68,9 +68,9 @@ Dengan syarat itu terpenuhi, `setup.sh` otomatis memasang **SSL Let's Encrypt** 
 <details>
 <summary><strong>Pilihan instalasi, email panel, dan lupa password</strong></summary>
 
-`setup.sh` dari sebuah rilis otomatis mengunduh paket rilis yang sama dari GitHub dan memverifikasi checksum-nya. Versi tertentu: `--version 1.11.0`. Versi PHP untuk website (default 7.4 sampai 8.5): `--php-versions "8.2 8.3 8.4"`; versi yang sudah terpasang tidak dihapus, dan sesudahnya versi PHP bisa ditambah atau dihapus dari halaman Software di panel. `setup.sh` aman dijalankan ulang kalau berhenti di tengah. Pilihan lengkap: `bash setup.sh --help`.
+`setup.sh` dari sebuah rilis otomatis mengunduh paket rilis yang sama dari GitHub dan memverifikasi checksum-nya. Versi tertentu: `--version 1.12.0`. Versi PHP untuk website (default 7.4 sampai 8.5): `--php-versions "8.2 8.3 8.4"`; versi yang sudah terpasang tidak dihapus, dan sesudahnya versi PHP bisa ditambah atau dihapus dari halaman Software di panel. `setup.sh` aman dijalankan ulang kalau berhenti di tengah. Pilihan lengkap: `bash setup.sh --help`.
 
-**Server DNS terpisah (opsional).** Domain dari satu atau banyak server RAYXO bisa dijawab oleh server DNS sendiri (DNS cluster). Di server Ubuntu 24.04 lain yang masih bersih, pasang dengan `bash setup.sh --admin-email kamu@domainmu.com --mode dns-server`. Yang terpasang hanya PowerDNS dan panel sederhana; port yang dibutuhkan 53 (TCP dan UDP), 80, 2222, dan 22, dan PTR tidak wajib. Langkah menghubungkannya ada di [panduan DNS cluster](https://rayxopanel.com/docs/admin/dns-cluster/).
+**Server DNS terpisah (opsional).** Domain dari satu atau banyak server RAYXO bisa dijawab oleh server DNS sendiri (DNS cluster). Di server Ubuntu 24.04 lain yang masih bersih, pasang dengan `bash setup.sh --admin-email kamu@domainmu.com --mode dns-server`. Yang terpasang hanya PowerDNS dan panel sederhana; port yang dibutuhkan 53 (TCP dan UDP), 80, 443, 2222, dan 22, dan PTR tidak wajib. Hostname-nya menampilkan halaman info sederhana (nama bisnis hosting, alamat nameserver, dan apakah DNS-nya berjalan), sedangkan panelnya tetap di port 2222. Langkah menghubungkannya ada di [panduan DNS cluster](https://rayxopanel.com/docs/admin/dns-cluster/).
 
 **Email panel** (verifikasi, reset password) dikirim lewat Postfix di server itu sendiri (port 587 dengan login `rayxo@<hostname>`) dan ditandatangani DKIM oleh OpenDKIM. Di akhir instalasi, `setup.sh` menampilkan rekaman DNS yang perlu dipasang beserta statusnya (✔/✘), dan menyimpannya di `/etc/rayxo/dns-records.txt`:
 
@@ -97,7 +97,7 @@ Password baru ditampilkan sekali, dan semua session lama akun itu dikeluarkan.
 - **Gratis, tanpa biaya lisensi.** Targetnya fitur minimal setara DirectAdmin, dengan kode yang bisa diperiksa siapa saja.
 - **Panel web tidak pernah jadi root.** Panel jalan sebagai user biasa; semua perubahan sistem lewat agent `rayxod` dengan daftar aksi tertutup. Bug di panel tidak otomatis jadi akses root.
 - **Setiap akun terisolasi.** Satu akun hosting adalah satu user Linux dengan home `0710` dan batas CPU, RAM, dan IO lewat cgroups. Satu situs dibobol tidak menular ke akun lain.
-- **Familiar untuk pindahan.** Struktur folder dan port panel (2222) mengikuti DirectAdmin, dan `.htaccess` tetap jalan untuk WordPress.
+- **Familiar untuk pindahan.** Struktur folder dan port panel (2222) mengikuti DirectAdmin, halaman depan panel berisi ikon semua fitur per kelompok, dan `.htaccess` tetap jalan untuk WordPress.
 - **Siap untuk jualan hosting.** Tiga level akses (Admin → Reseller → User), paket dengan overselling, serta branding dan nameserver sendiri per reseller.
 
 ## Yang sudah bisa dipakai
@@ -109,11 +109,11 @@ Password baru ditampilkan sekali, dan semua session lama akun itu dikeluarkan.
 - **Aplikasi (Laravel):** pasang Laravel di folder sendiri dari sebuah domain lewat menu Aplikasi; RAYXO membuatnya dengan Composer sebagai user akun, dengan PHP 8.3 ke atas dan database SQLite atau MySQL sendiri, lalu domainnya menampilkan folder `public` aplikasi itu (`.htaccess` Laravel sendiri yang mengarahkan ke `index.php`).
 - **Git deploy:** deploy website dari repositori Git ke folder sebuah domain lewat menu Git, kapan pun diminta atau otomatis setiap ada push lewat webhook (GitHub, GitLab, Gitea, Forgejo, Gogs, Bitbucket; tiap repositori punya alamat dan secret sendiri). Repositori publik lewat HTTPS, repositori privat lewat SSH dengan deploy key yang dibuat panel untuk repositori itu. Perintah setelah deploy (misalnya `composer install`) dijalankan sebagai user akun, aplikasi Node.js atau Python di domain itu ikut direstart, push yang datang saat deploy berjalan digabung jadi satu deploy berikutnya, dan riwayat deploy menyimpan log tiap deploy. Repositorinya ikut backup, restore, dan pindah server.
 - **Email:** Postfix, Dovecot, Rspamd, dan Roundcube; forwarder, catch-all, autoresponder, filter, filter spam, DKIM/SPF/DMARC otomatis, batas kirim, antrean email, dan konfigurasi otomatis aplikasi email.
-- **DNS:** PowerDNS dengan template zone (juga template sendiri per reseller), editor record, dan nameserver sendiri per reseller. Bila perlu, DNS cluster: server DNS terpisah yang menjawab domain dari banyak server RAYXO, jadi DNS-nya tetap hidup saat server hosting mati.
+- **DNS:** PowerDNS dengan template zone (juga template sendiri per reseller), editor record, dan nameserver sendiri per reseller. DNSSEC bisa dinyalakan per domain dari halaman DNS: panel menampilkan DS record untuk registrar, memeriksa langkah yang masih kurang, dan memberi notifikasi kalau tanda tangannya bermasalah. Penyebaran setiap record bisa dicek di sepuluh resolver publik, dan arah nameserver diperiksa sebelum disimpan. Bila perlu, DNS cluster: server DNS terpisah yang menjawab domain dari banyak server RAYXO, jadi DNS-nya tetap hidup saat server hosting mati.
 - **File & akses:** file manager, FTP/FTPS, SFTP, SSH dalam jail dengan SSH key dan Composer, cron job. Akun yang SSH-nya menyala juga bisa memakai shell yang sama langsung di browser lewat menu Terminal, tanpa aplikasi SSH: di jail dan batas resource akun itu sendiri, tertutup otomatis saat dibiarkan 15 menit, dan langsung berhenti kalau SSH dimatikan atau akunnya di-suspend.
 - **Reseller:** paket reseller dengan overselling dan batas resource per akun, akun dan paket sendiri, masuk sebagai pelanggan, pindah pemilik, branding (nama, warna, logo), dan domain login panel sendiri.
 - **Batas & statistik:** kuota disk dan inode, grafik harian bandwidth, disk, CPU, dan RAM, batas CPU/RAM/proses/IO per akun (cgroups, untuk PHP, aplikasi Node.js dan Python, Redis, cron job, dan SSH), alamat IP sendiri per akun (shared atau dedicated).
-- **Backup & pindahan:** backup dan restore mandiri oleh pelanggan, backup terjadwal semua akun, backup manual dan pemulihan akun yang terhapus oleh admin dan reseller, backup panel itu sendiri untuk dipulihkan di server baru, salinan backup ke SFTP, FTP/FTPS, atau S3, transfer akun dari server RAYXO lain, serta impor backup cPanel dan DirectAdmin.
+- **Backup & pindahan:** backup dan restore mandiri oleh pelanggan, backup terjadwal semua akun, backup manual dan pemulihan akun yang terhapus oleh admin dan reseller, backup panel itu sendiri untuk dipulihkan di server baru, salinan backup ke SFTP, FTP/FTPS, atau S3, transfer akun dari server RAYXO lain, serta impor backup cPanel dan DirectAdmin. Record DNS akun ikut di backup dan transfer; di server baru, record yang mengarah ke server lama otomatis mengarah ke server itu.
 - **WHMCS:** modul server yang membuat, men-suspend, mengaktifkan lagi, menghapus, dan mengganti paket atau password akun, login ke panel tanpa password dari WHMCS, dan sinkron pemakaian disk dan bandwidth. Unduh di [rayxopanel.com/download](https://rayxopanel.com/download/).
 - **Operasional:** REST API dengan login key, notifikasi email dan Telegram, tiket bantuan dengan lampiran, pesan massal, monitor layanan dengan watchdog, process monitor, editor file konfigurasi, riwayat login, task, dan audit log; update panel satu-klik dari panel (pilihan channel stable/beta, log langsung); deteksi config drift yang membandingkan konfigurasi yang dikelola panel dengan isi di server dan menawarkan tulis ulang.
 - **Software server:** admin memasang dan menghapus versi PHP (juga di luar 7.4–8.5, sejauh disediakan repo paketnya), memilih ekstensi PHP tambahan per versi (misalnya Memcached, MongoDB, IMAP, atau LDAP), menyalakan ionCube Loader, dan melihat versi software lain dari satu halaman. Versi yang masih dipakai website tidak bisa dihapus, ekstensi yang membuat PHP gagal jalan dicabut lagi sebelum website dimuat ulang, dan pilihan itu bertahan saat panel di-update.
@@ -124,6 +124,7 @@ Password baru ditampilkan sekali, dan semua session lama akun itu dikeluarkan.
 <summary><strong>Screenshot lainnya</strong></summary>
 
 <p align="center">
+  <img src=".github/screenshots/user-dashboard.png" alt="Halaman depan akun hosting" width="900">
   <img src=".github/screenshots/admin-accounts.png" alt="Daftar akun hosting" width="900">
   <img src=".github/screenshots/user-domains.png" alt="Domain milik user" width="900">
   <img src=".github/screenshots/user-files.png" alt="File manager" width="900">
@@ -156,17 +157,17 @@ Repo ini berisi kode sumber lengkap. Server tidak membangun apa pun: `setup.sh` 
 | Login      | Laravel Fortify                                             | Username/email, 2FA, passkey; pendaftaran publik dimatikan              |
 | Agent      | Go, satu binary, jalan sebagai root                         | Eksekusi tanpa shell, mudah dipasang                                    |
 | Web server | Nginx → Apache → PHP-FPM per user                           | Cepat, dan `.htaccess` tetap jalan untuk WordPress & pelanggan pindahan |
-| DNS        | PowerDNS                                                    | Ada API dan catalog zone untuk DNS cluster, siap DNSSEC                 |
+| DNS        | PowerDNS                                                    | Ada API, DNSSEC, dan catalog zone untuk DNS cluster                     |
 | Email      | Postfix + Dovecot + Rspamd + Roundcube                      | Standar industri                                                        |
 | FTP        | Pure-FTPd (auth MySQL)                                      | Akun FTP virtual per domain                                             |
 
 ## Berikutnya
 
-RAYXO 1.0.0 adalah rilis stabil pertama: seluruh target fitur sampai siap produksi sudah ada, plus beberapa fitur lanjutan yang dimajukan (Redis, ClamAV, PostgreSQL, aplikasi Node.js). RAYXO 1.1.0 menambahkan Composer untuk akun hosting dan avatar Gravatar di panel, RAYXO 1.2.0 menghadirkan panel dalam dua bahasa (Indonesia & English), RAYXO 1.3.0 menambahkan installer dan manager WordPress, RAYXO 1.4.0 menambahkan staging dan update otomatis WordPress serta installer aplikasi Laravel, RAYXO 1.5.0 membolehkan PHP website memakai `proc_open` (misalnya untuk antrean Laravel dan Composer) bila paketnya mengizinkan, RAYXO 1.6.0 menambahkan aplikasi Python (Flask, Django, FastAPI), RAYXO 1.7.0 memasukkan database PostgreSQL ke backup dan pindahan akun, RAYXO 1.8.0 menambahkan Git deploy dengan webhook, RAYXO 1.9.0 menambahkan terminal di browser, RAYXO 1.10.0 menambahkan pengelolaan versi dan ekstensi PHP dari panel, dan RAYXO 1.11.0 menambahkan DNS cluster. Rencana berikutnya:
+RAYXO 1.0.0 adalah rilis stabil pertama: seluruh target fitur sampai siap produksi sudah ada, plus beberapa fitur lanjutan yang dimajukan (Redis, ClamAV, PostgreSQL, aplikasi Node.js). RAYXO 1.1.0 menambahkan Composer untuk akun hosting dan avatar Gravatar di panel, RAYXO 1.2.0 menghadirkan panel dalam dua bahasa (Indonesia & English), RAYXO 1.3.0 menambahkan installer dan manager WordPress, RAYXO 1.4.0 menambahkan staging dan update otomatis WordPress serta installer aplikasi Laravel, RAYXO 1.5.0 membolehkan PHP website memakai `proc_open` (misalnya untuk antrean Laravel dan Composer) bila paketnya mengizinkan, RAYXO 1.6.0 menambahkan aplikasi Python (Flask, Django, FastAPI), RAYXO 1.7.0 memasukkan database PostgreSQL ke backup dan pindahan akun, RAYXO 1.8.0 menambahkan Git deploy dengan webhook, RAYXO 1.9.0 menambahkan terminal di browser, RAYXO 1.10.0 menambahkan pengelolaan versi dan ekstensi PHP dari panel, RAYXO 1.11.0 menambahkan DNS cluster, dan RAYXO 1.12.0 menambahkan DNSSEC, cek propagasi DNS, dan halaman depan baru. Rencana berikutnya:
 
-| Versi | Isi                                                                       |
-| ----- | ------------------------------------------------------------------------- |
-| Nanti | Installer aplikasi lain, DNSSEC, mailing list, multi-server, dan lainnya. |
+| Versi | Isi                                                                                    |
+| ----- | -------------------------------------------------------------------------------------- |
+| Nanti | Ganti username akun, mailing list, installer aplikasi lain, multi-server, dan lainnya. |
 
 Panel dirancang untuk menjual shared hosting (Admin → Reseller → User) di satu server; desain agent sudah disiapkan untuk multi-server.
 
