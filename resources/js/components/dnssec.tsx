@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { useClipboard } from '@/hooks/use-clipboard';
+import { formatDateTime } from '@/lib/format';
 import type { TranslationKey } from '@/lib/i18n';
 import { t, tk } from '@/lib/i18n';
 import type { RouteFormDefinition } from '@/wayfinder';
@@ -26,6 +27,7 @@ export type DnssecState =
     | 'off'
     | 'stray'
     | 'signing'
+    | 'settling'
     | 'ready'
     | 'active'
     | 'mismatch'
@@ -55,6 +57,8 @@ export type Dnssec = {
 export type DnssecStatus = {
     state: DnssecState;
     checked_at: string;
+    /** From when the DS record can go to the registrar, while `settling`. */
+    ready_at: string | null;
     nameservers: {
         name: string;
         address: string | null;
@@ -78,6 +82,7 @@ const states: Record<
     off: { status: 'cancelled', label: tk('Off') },
     stray: { status: 'failed', label: tk('Broken') },
     signing: { status: 'pending', label: tk('Being signed') },
+    settling: { status: 'pending', label: tk('Almost ready') },
     ready: { status: 'suspended', label: tk('Waiting for the DS record') },
     active: { status: 'active', label: tk('Protected') },
     mismatch: { status: 'failed', label: tk('Wrong DS record') },
@@ -140,8 +145,11 @@ export function DnssecPanel({
         wasSyncing.current = syncing;
     }, [syncing]);
 
-    // Every nameserver signs within a minute or two; follow that.
-    const signing = dnssec.enabled && status?.state === 'signing';
+    // Every nameserver signs within a minute or two, and the answers from
+    // before are gone after their TTL; follow that.
+    const waiting =
+        dnssec.enabled &&
+        (status?.state === 'signing' || status?.state === 'settling');
     const { start, stop } = usePoll(
         31000,
         { only: ['dnssec_status'] },
@@ -149,12 +157,12 @@ export function DnssecPanel({
     );
 
     useEffect(() => {
-        if (signing) {
+        if (waiting) {
             start();
         } else {
             stop();
         }
-    }, [signing, start, stop]);
+    }, [waiting, start, stop]);
 
     const busy = checking || syncing || status === undefined;
 
@@ -272,6 +280,9 @@ const explanations: Record<DnssecState, TranslationKey> = {
     signing: tk(
         'Not every nameserver answers with signatures yet. This usually takes a minute or two. Do not add the DS record at the registrar before this is done.',
     ),
+    settling: tk(
+        'Every nameserver answers with signatures, but resolvers may still keep answers from before, without them. With the DS record they would refuse :domain. Add it at the registrar from :time on.',
+    ),
     ready: tk(
         'Every nameserver answers with signatures. One step is left: add the DS record below at the registrar of :domain. It can take a few hours before the internet sees it.',
     ),
@@ -315,7 +326,10 @@ function Explanation({
     domain: string;
     status: DnssecStatus;
 }) {
-    const text = t(explanations[status.state], { domain });
+    const text = t(explanations[status.state], {
+        domain,
+        time: status.ready_at === null ? '' : formatDateTime(status.ready_at),
+    });
     const problems = status.nameservers.flatMap(({ state, ...nameserver }) =>
         state === 'signed' ? [] : [{ ...nameserver, state }],
     );

@@ -21,6 +21,12 @@ enum DnssecState: string
     /** Not every nameserver of the domain answers with signatures yet. */
     case Signing = 'signing';
 
+    /**
+     * Every nameserver signs, but resolvers may still have answers from
+     * before, which they would refuse with a DS record.
+     */
+    case Settling = 'settling';
+
     /** Every nameserver signs; the DS record can go to the registrar. */
     case Ready = 'ready';
 

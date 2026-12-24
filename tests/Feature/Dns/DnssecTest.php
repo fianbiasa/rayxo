@@ -102,9 +102,12 @@ class DnssecTest extends TestCase
         return app(DnssecService::class)->describe($this->zone->refresh())['ds']['record'];
     }
 
+    /**
+     * Sign the zone, so long ago that no resolver has an answer from before.
+     */
     private function sign(): void
     {
-        $this->zone->forceFill(['dnssec_enabled' => true, 'dnssec_key' => DnssecKey::generate()->private()])->save();
+        $this->zone->forceFill(['dnssec_enabled' => true, 'dnssec_key' => DnssecKey::generate()->private(), 'dnssec_signed_at' => now()->subDays(30)])->save();
     }
 
     private function state(): string
@@ -292,6 +295,130 @@ class DnssecTest extends TestCase
             'nobody knows its DS' => ['unknown', null],
             'the agent is down' => ['unknown', [], $own, ['agent' => 'down']],
         ];
+    }
+
+    public function test_the_ds_record_waits_until_resolvers_forgot_the_answers_without_signatures()
+    {
+        $this->zone->records()->createMany([
+            ['name' => 'example.com', 'type' => 'A', 'content' => '203.0.113.10', 'ttl' => 300],
+            ['name' => 'www.example.com', 'type' => 'A', 'content' => '203.0.113.10', 'ttl' => 3600],
+            // Resolvers follow these without looking at signatures.
+            ['name' => 'shop.example.com', 'type' => 'NS', 'content' => 'ns1.example.org', 'ttl' => 86400],
+        ]);
+        $this->registrar();
+        $this->actingAs($this->account)->post(route('dns.dnssec.store', $this->zone))->assertSessionHasNoErrors();
+
+        // It counts from when the last nameserver signs, not from the click.
+        $this->signatures = ['203.0.113.11' => 'unsigned'];
+        $this->assertSame('signing', $this->state());
+        $this->travelTo('2026-12-24 12:10:00');
+        $this->signatures = [];
+        $this->assertSame('settling', $this->state());
+        $this->assertSame('2026-12-24T13:10:00Z', app(DnssecService::class)->status($this->zone)['ready_at']);
+
+        $this->travelTo('2026-12-24 13:09:59');
+        $this->assertSame('settling', $this->state());
+
+        // The page does not keep that answer longer than the wait takes.
+        $this->travelTo('2026-12-24 13:10:01');
+        $status = app(DnssecService::class)->status($this->zone->refresh());
+        $this->assertSame(['ready', null], [$status['state'], $status['ready_at']]);
+
+        // A nameserver that forgets the signatures starts it again.
+        $this->signatures = ['203.0.113.10' => 'unsigned'];
+        $this->travelTo('2026-12-24 14:00:00');
+        $this->assertSame('signing', $this->state());
+        $this->signatures = ['203.0.113.10' => 'silent'];
+        $this->travelTo('2026-12-24 14:01:00');
+        $this->assertSame('signing', $this->state());
+        $this->signatures = [];
+        $this->travelTo('2026-12-24 14:02:00');
+        $this->assertSame('settling', $this->state());
+
+        // One that is only silent for a moment does not.
+        $this->signatures = ['203.0.113.10' => 'silent'];
+        $this->travelTo('2026-12-24 14:30:00');
+        $this->assertSame('signing', $this->state());
+        $this->signatures = [];
+        $this->travelTo('2026-12-24 15:02:01');
+        $this->assertSame('ready', $this->state());
+    }
+
+    public function test_the_wait_is_at_least_as_long_as_resolvers_remember_a_missing_name()
+    {
+        $this->zone->records()->create(['name' => 'example.com', 'type' => 'A', 'content' => '203.0.113.10', 'ttl' => 60]);
+        $this->registrar();
+        $this->actingAs($this->account)->post(route('dns.dnssec.store', $this->zone));
+
+        $this->assertSame('settling', $this->state());
+        $this->assertSame('2026-12-24T12:05:00Z', app(DnssecService::class)->status($this->zone)['ready_at']);
+    }
+
+    public function test_a_ttl_made_shorter_just_before_does_not_shorten_the_wait()
+    {
+        $record = $this->zone->records()->create(['name' => 'example.com', 'type' => 'A', 'content' => '203.0.113.10', 'ttl' => 3600]);
+        app(DnsService::class)->syncZone($this->zone, null);
+        $shorter = fn (int $ttl) => $this->actingAs($this->account)
+            ->put(route('dns.records.update', $record), ['type' => 'A', 'name' => '@', 'content' => '203.0.113.10', 'ttl' => $ttl])
+            ->assertSessionHasNoErrors();
+
+        // At 12:00, while resolvers may have it for an hour.
+        $shorter(600);
+        $this->travelTo('2026-12-24 12:05:00');
+        $this->registrar();
+        $this->actingAs($this->account)->post(route('dns.dnssec.store', $this->zone))->assertSessionHasNoErrors();
+        $this->assertSame('settling', $this->state());
+        $this->assertSame('2026-12-24T13:00:00Z', app(DnssecService::class)->status($this->zone)['ready_at']);
+
+        // Once it is signed, a shorter one leaves the wait as it was, and does
+        // not bring it back after it was over.
+        $this->travelTo('2026-12-24 12:06:00');
+        $shorter(300);
+        $this->assertSame('settling', $this->state());
+        $this->assertSame('2026-12-24T13:00:00Z', app(DnssecService::class)->status($this->zone)['ready_at']);
+        $this->travelTo('2026-12-24 13:00:01');
+        $this->assertSame('ready', $this->state());
+        $shorter(60);
+        $this->travelTo('2026-12-24 13:01:00');
+        $this->assertSame('ready', $this->state());
+    }
+
+    public function test_the_wait_starts_again_when_the_domain_comes_back_from_other_nameservers()
+    {
+        $this->sign();
+        $this->registrar([], ['ns.other.test.']);
+        $this->assertSame('elsewhere', $this->state());
+
+        $this->registrar();
+        $this->travel(1)->minutes();
+        $this->assertSame('settling', $this->state());
+    }
+
+    public function test_a_ds_record_that_is_there_already_is_not_waited_for()
+    {
+        $this->registrar();
+        $this->actingAs($this->account)->post(route('dns.dnssec.store', $this->zone));
+        $this->registrar([$this->ownDs()]);
+
+        $this->assertSame('active', $this->state());
+    }
+
+    public function test_the_zones_that_wait_are_looked_at_more_often()
+    {
+        $this->sign();
+        $waiting = ['--waiting' => true];
+        $this->registrar();
+
+        // One that was never looked at, one that waits, and then none.
+        $this->artisan('rayxo:check-dnssec', $waiting)->expectsOutput('Checked 1 zones.');
+        $this->assertSame(DnssecState::Ready, $this->zone->refresh()->dnssec_state);
+        $this->artisan('rayxo:check-dnssec', $waiting)->expectsOutput('Checked 0 zones.');
+
+        foreach ([DnssecState::Signing, DnssecState::Settling] as $state) {
+            $this->travel(1)->minutes();
+            $this->zone->forceFill(['dnssec_state' => $state])->save();
+            $this->artisan('rayxo:check-dnssec', $waiting)->expectsOutput('Checked 1 zones.');
+        }
     }
 
     public function test_the_dns_servers_of_a_cluster_are_its_nameservers_whatever_their_names()

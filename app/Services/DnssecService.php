@@ -10,6 +10,7 @@ use App\Models\DnsZone;
 use App\Models\User;
 use App\Support\DnssecKey;
 use App\Support\NotificationEvents;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -80,6 +81,7 @@ class DnssecService
                 'dnssec_key' => $zone->dnssec_key ?? DnssecKey::generate()->private(),
                 'dnssec_state' => null,
                 'dnssec_checked_at' => null,
+                'dnssec_signed_at' => null,
             ])->save();
 
             $this->audit->record('dns.dnssec_enabled', $zone, ['zone' => $zone->name], $actor);
@@ -108,7 +110,7 @@ class DnssecService
         }
 
         DB::transaction(function () use ($zone, $anyway, $actor): void {
-            $zone->forceFill(['dnssec_enabled' => false, 'dnssec_state' => null, 'dnssec_checked_at' => null])->save();
+            $zone->forceFill(['dnssec_enabled' => false, 'dnssec_state' => null, 'dnssec_checked_at' => null, 'dnssec_signed_at' => null])->save();
 
             $this->audit->record('dns.dnssec_disabled', $zone, ['zone' => $zone->name, ...($anyway ? ['anyway' => true] : [])], $actor);
             $this->dns->syncZone($zone, $actor);
@@ -147,11 +149,11 @@ class DnssecService
     /**
      * Where the zone stands as the internet sees it, kept for a few minutes.
      *
-     * @return array{state: string, checked_at: string, nameservers: list<array{name: string, address: string|null, state: string}>, ds: list<string>|null}
+     * @return array{state: string, checked_at: string, ready_at: string|null, nameservers: list<array{name: string, address: string|null, state: string}>, ds: list<string>|null}
      */
     public function status(DnsZone $zone, bool $fresh = false): array
     {
-        /** @var array{at: int, result: array{state: string, checked_at: string, nameservers: list<array{name: string, address: string|null, state: string}>, ds: list<string>|null}}|null $kept */
+        /** @var array{at: int, result: array{state: string, checked_at: string, ready_at: string|null, nameservers: list<array{name: string, address: string|null, state: string}>, ds: list<string>|null}}|null $kept */
         $kept = Cache::get($this->cacheKey($zone));
 
         if ($kept !== null && (! $fresh || $kept['at'] > now()->getTimestamp() - self::FRESH_AFTER_SECONDS)) {
@@ -159,9 +161,14 @@ class DnssecService
         }
 
         $result = $this->check($zone);
-        $settled = ! in_array($result['state'], [DnssecState::Signing->value, DnssecState::Unknown->value], true);
+        $seconds = match (DnssecState::from($result['state'])) {
+            DnssecState::Signing, DnssecState::Unknown => self::UNSETTLED_SECONDS,
+            // Until the wait is over at the latest.
+            DnssecState::Settling => max(1, min(self::CACHE_SECONDS, (int) now()->diffInSeconds($result['ready_at']))),
+            default => self::CACHE_SECONDS,
+        };
 
-        Cache::put($this->cacheKey($zone), ['at' => now()->getTimestamp(), 'result' => $result], $settled ? self::CACHE_SECONDS : self::UNSETTLED_SECONDS);
+        Cache::put($this->cacheKey($zone), ['at' => now()->getTimestamp(), 'result' => $result], $seconds);
 
         return $result;
     }
@@ -170,15 +177,20 @@ class DnssecService
      * Look again at every signed zone and alert the owner, their reseller and
      * the administrators about one that was refused at the last check too.
      *
+     * @param  bool  $waiting  Only the zones that wait for their signatures, or
+     *                         for the end of the answers from before.
      * @return int How many zones were looked at.
      */
-    public function checkAll(): int
+    public function checkAll(bool $waiting = false): int
     {
         $checked = 0;
 
         DnsZone::query()
             ->with('account.owner.resellerSetting')
             ->where('dnssec_enabled', true)
+            ->when($waiting, fn ($query) => $query->where(fn ($query) => $query
+                ->whereNull('dnssec_state')
+                ->orWhereIn('dnssec_state', [DnssecState::Signing, DnssecState::Settling])))
             ->whereHas('account', fn ($query) => $query->whereIn('status', [AccountStatus::Active, AccountStatus::Suspended]))
             ->lazyById(100)
             ->each(function (DnsZone $zone) use (&$checked): void {
@@ -293,7 +305,7 @@ class DnssecService
      * Ask the internet about the zone, and keep what a signed zone's check
      * found.
      *
-     * @return array{state: string, checked_at: string, nameservers: list<array{name: string, address: string|null, state: string}>, ds: list<string>|null}
+     * @return array{state: string, checked_at: string, ready_at: string|null, nameservers: list<array{name: string, address: string|null, state: string}>, ds: list<string>|null}
      */
     private function check(DnsZone $zone): array
     {
@@ -306,6 +318,7 @@ class DnssecService
             $zone->forceFill([
                 'dnssec_state' => $state,
                 'dnssec_checked_at' => now(),
+                'dnssec_signed_at' => $zone->dnssec_signed_at,
                 ...($ds !== null && $this->hasOwn($zone, $ds) ? ['dnssec_ds_seen_at' => now()] : []),
             ])->save();
         } else {
@@ -318,6 +331,7 @@ class DnssecService
         return [
             'state' => $state->value,
             'checked_at' => now()->toIso8601ZuluString(),
+            'ready_at' => $state === DnssecState::Settling ? $this->settledAt($zone)?->toIso8601ZuluString() : null,
             'nameservers' => $nameservers,
             'ds' => $ds,
         ];
@@ -341,6 +355,8 @@ class DnssecService
         }
 
         if (! $this->leadsHere($zone, $delegated)) {
+            $zone->forceFill(['dnssec_signed_at' => null]);
+
             return [DnssecState::Elsewhere, []];
         }
 
@@ -356,6 +372,12 @@ class DnssecService
         // wrong answer is what makes it refuse the domain.
         $wrong = array_intersect($states, ['unsigned', 'other_key', 'broken']) !== [];
 
+        if ($wrong) {
+            $zone->forceFill(['dnssec_signed_at' => null]);
+        } elseif ($signed && $zone->dnssec_signed_at === null) {
+            $zone->forceFill(['dnssec_signed_at' => now()]);
+        }
+
         return [match (true) {
             $ds === null => $wrong ? DnssecState::Signing : DnssecState::Unknown,
             $this->hasOwn($zone, $ds) => match (true) {
@@ -364,9 +386,22 @@ class DnssecService
                 default => DnssecState::Unknown,
             },
             $ds !== [] => DnssecState::Mismatch,
-            $signed => DnssecState::Ready,
+            $signed => $this->settledAt($zone)?->isFuture() ? DnssecState::Settling : DnssecState::Ready,
             default => DnssecState::Signing,
         }, $answers];
+    }
+
+    /**
+     * When no resolver has an answer from before the signatures any more: the
+     * longest TTL of the zone after every nameserver was seen to sign, or
+     * later when it had a longer one not long ago. With a DS record, a
+     * resolver that still has such an answer refuses the domain.
+     */
+    private function settledAt(DnsZone $zone): ?CarbonInterface
+    {
+        $settled = $zone->dnssec_signed_at?->copy()->addSeconds($zone->longestTtl());
+
+        return $settled !== null && $zone->old_answers_until?->isAfter($settled) ? $zone->old_answers_until : $settled;
     }
 
     /**

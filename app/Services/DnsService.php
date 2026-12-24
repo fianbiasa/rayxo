@@ -1066,6 +1066,10 @@ class DnsService
         $account = $zone->account;
         $key = $zone->signingKey();
 
+        if ($action === 'dns.sync_zone') {
+            $this->rememberOldAnswers($zone);
+        }
+
         $records = array_values($zone->records()
             ->orderBy('name')
             ->orderBy('type')
@@ -1081,6 +1085,28 @@ class DnsService
             'records' => $key === null ? $records : $this->withZonesBelow($zone, $records),
             ...($key === null ? [] : ['dnssec_key' => $key]),
         ], $account, $actor);
+    }
+
+    /**
+     * Keep until when resolvers may have answers with a longer TTL than the
+     * zone has from now on, for the DS record of DNSSEC: those from before the
+     * signatures have to be gone first ({@see DnssecService}).
+     */
+    private function rememberOldAnswers(DnsZone $zone): void
+    {
+        $longest = $zone->longestTtl();
+
+        if ($zone->longest_ttl === $longest) {
+            return;
+        }
+
+        if ($zone->longest_ttl > $longest) {
+            // Of a zone that is signed, only the answers from before that count.
+            $until = ($zone->dnssec_signed_at ?? now())->copy()->addSeconds($zone->longest_ttl);
+            $zone->forceFill(['old_answers_until' => $zone->old_answers_until?->isAfter($until) ? $zone->old_answers_until : $until]);
+        }
+
+        $zone->forceFill(['longest_ttl' => $longest])->save();
     }
 
     /**
