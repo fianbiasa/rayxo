@@ -23,12 +23,21 @@ import {
     Trash2,
     UserMinus,
     UserPlus,
-    Users,
 } from 'lucide-react';
 import { DailyBars } from '@/components/daily-bars';
+import { FeatureGrid } from '@/components/feature-grid';
+import type { BarTone } from '@/components/info-card';
+import {
+    InfoCard,
+    InfoRow,
+    MeterBar,
+    MeterRow,
+    quotaShare,
+    quotaTone,
+    UsedOfLimit,
+} from '@/components/info-card';
 import { PageHeader } from '@/components/page-header';
 import { Panel, PanelLink } from '@/components/panel';
-import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -36,13 +45,13 @@ import {
     formatBytes,
     formatCpuTime,
     formatMegabytes,
-    formatQuota,
     formatRelative,
     formatUptime,
     percentage,
     quotaKeys,
     quotaLabel,
 } from '@/lib/format';
+import { useNavigation } from '@/hooks/use-navigation';
 import type { TranslationKey } from '@/lib/i18n';
 import { intlLocale, t, tc, tk } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -88,15 +97,18 @@ type Activity = {
     created_at: string | null;
 };
 
-type DomainSummary = {
-    id: number;
-    name: string;
-    display_name: string;
-    status: string;
-    php_version: string;
-    is_primary: boolean;
-    ssl_active: boolean;
+type PreviousLogin = { ip_address: string | null; created_at: string } | null;
+
+/** What a hosting account needs to set up a website, FTP or a domain. */
+type AccountFacts = {
+    home: string;
+    ip_address: string | null;
+    nameservers: string[];
+    main_domain: { display_name: string; ssl_active: boolean } | null;
+    previous_login: PreviousLogin;
 };
+
+type ResellerFacts = { nameservers: string[]; previous_login: PreviousLogin };
 
 /** What a DNS server answers for. */
 type DnsServerStats =
@@ -118,7 +130,9 @@ type Props = {
         tasks?: { active: number; failed_24h: number; total_24h: number };
     };
     recentActivity?: Activity[];
-    domains?: DomainSummary[];
+    /** The server's main IP address, for an admin. */
+    serverAddress?: string | null;
+    account?: AccountFacts | ResellerFacts;
     limits?: AccountLimits;
     resellerLimits?: ResellerLimits;
     usageHistory?: {
@@ -151,7 +165,8 @@ export default function Dashboard({
     dnsServer,
     stats,
     recentActivity = [],
-    domains = [],
+    serverAddress,
+    account,
     limits,
     resellerLimits,
     usageHistory,
@@ -160,6 +175,7 @@ export default function Dashboard({
     announcements = [],
 }: Props) {
     const { auth, server_mode } = usePage().props;
+    const { featureGroups } = useNavigation();
     const firstName = auth.user.name.split(' ')[0];
 
     if (server_mode === 'dns-server') {
@@ -251,231 +267,155 @@ export default function Dashboard({
                 </Panel>
             )}
 
-            {isAdmin && stats?.accounts && stats.domains && stats.tasks && (
-                <>
-                    <section className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-4">
-                        <StatCard
-                            icon={Users}
-                            tone="blue"
-                            value={stats.accounts.total}
-                            label={t('Hosting Accounts')}
-                            footer={t(':active active · :suspended suspended', {
-                                active: stats.accounts.active ?? 0,
-                                suspended: stats.accounts.suspended ?? 0,
-                            })}
-                            ratio={ratio(
-                                stats.accounts.active,
-                                stats.accounts.total,
-                            )}
-                        />
-                        <StatCard
-                            icon={Globe}
-                            tone="purple"
-                            value={stats.domains.total}
-                            label={t('Total Domains')}
-                            footer={t(':active active · :failed failed', {
-                                active: stats.domains.active ?? 0,
-                                failed: stats.domains.failed ?? 0,
-                            })}
-                            ratio={ratio(
-                                stats.domains.active,
-                                stats.domains.total,
-                            )}
-                        />
-                        <StatCard
-                            icon={ListChecks}
-                            tone="teal"
-                            value={stats.tasks.active}
-                            label={t('Running Tasks')}
-                            footer={tc(
-                                ':count task in the last 24 hours|:count tasks in the last 24 hours',
-                                stats.tasks.total_24h,
-                            )}
-                        />
-                        <StatCard
-                            icon={AlertTriangle}
-                            tone="orange"
-                            value={stats.tasks.failed_24h}
-                            label={t('Failed Tasks (24 hours)')}
-                            footer={
-                                stats.tasks.failed_24h === 0
-                                    ? t('All tasks are running smoothly')
-                                    : t('Check the details on the Tasks page')
-                            }
-                            footerTone={
-                                stats.tasks.failed_24h === 0 ? 'good' : 'bad'
-                            }
-                        />
-                    </section>
+            <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px] xl:grid-rows-[auto_1fr]">
+                <FeatureGrid groups={featureGroups} />
 
-                    <section className="grid gap-5 xl:grid-cols-3">
-                        <Panel
-                            title={t('Server')}
-                            className="xl:col-span-2"
-                            action={
-                                <PanelLink href={tasksIndex()}>
-                                    {t('View tasks')}
-                                </PanelLink>
-                            }
-                        >
+                <aside className="grid items-start gap-4 md:grid-cols-2 xl:row-span-2 xl:grid-cols-1">
+                    {isAdmin && (
+                        <>
                             <Deferred
                                 data="systemInfo"
-                                fallback={<ServerSkeleton />}
+                                fallback={
+                                    <Skeleton className="h-80 rounded-2xl" />
+                                }
                             >
-                                <ServerPanel result={systemInfo} />
+                                <ServerCard
+                                    result={systemInfo}
+                                    address={serverAddress ?? null}
+                                />
                             </Deferred>
-                        </Panel>
-
-                        <Panel
-                            title={t('Recent Activity')}
-                            action={
-                                <PanelLink href={auditLogsIndex()}>
-                                    {t('View all')}
-                                </PanelLink>
-                            }
-                        >
-                            <ActivityList items={recentActivity} />
-                        </Panel>
-                    </section>
-                </>
-            )}
-
-            {isHosting && stats?.domains && (
-                <>
-                    <section className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-4">
-                        <StatCard
-                            icon={Globe}
-                            tone="blue"
-                            value={stats.domains.total}
-                            label={t('Total Domains')}
-                        />
-                        <StatCard
-                            icon={CircleCheck}
-                            tone="teal"
-                            value={stats.domains.active ?? 0}
-                            label={t('Active Domains')}
-                            ratio={ratio(
-                                stats.domains.active,
-                                stats.domains.total,
-                            )}
-                        />
-                        <StatCard
-                            icon={Server}
-                            tone="purple"
-                            value={stats.domains.pending ?? 0}
-                            label={t('Being Set Up')}
-                        />
-                        <StatCard
-                            icon={AlertTriangle}
-                            tone="orange"
-                            value={stats.domains.failed ?? 0}
-                            label={t('Failed')}
-                        />
-                    </section>
-
-                    <section className="grid gap-5 xl:grid-cols-3">
-                        <Panel
-                            title={t('Your Domains')}
-                            className="xl:col-span-2"
-                            action={
-                                <PanelLink href={domainsIndex()}>
-                                    {t('Manage domains')}
-                                </PanelLink>
-                            }
-                        >
-                            <DomainList domains={domains} />
-                        </Panel>
-
-                        {limits && (
-                            <Panel title={t('Your package')}>
-                                <PackageUsage limits={limits} />
-                                <Deferred
-                                    data="resourceUsage"
-                                    fallback={
-                                        <Skeleton className="mt-5 h-20 w-full rounded-xl" />
-                                    }
-                                >
-                                    <ResourceUsageNow usage={resourceUsage} />
-                                </Deferred>
-                            </Panel>
-                        )}
-                    </section>
-
-                    {usageHistory && (
-                        <Panel
-                            title={t('Usage over the last 30 days')}
-                            description={t(
-                                "Bandwidth from your website, email and FTP logs; disk from each day's last measurement; CPU and RAM from your PHP, cron jobs and SSH sessions, measured every 5 minutes.",
-                            )}
-                        >
-                            <div className="grid gap-8 lg:grid-cols-2">
-                                <DailyBars
-                                    title={t('Bandwidth per day')}
-                                    points={usageHistory.map((point) => ({
-                                        date: point.date,
-                                        value: point.bandwidth_bytes,
-                                    }))}
-                                    format={formatBytes}
-                                />
-                                <DailyBars
-                                    title={t('Disk used')}
-                                    points={usageHistory.map((point) => ({
-                                        date: point.date,
-                                        value: point.disk_kb,
-                                    }))}
-                                    format={(kilobytes) =>
-                                        formatBytes(kilobytes * 1024)
-                                    }
-                                />
-                                <DailyBars
-                                    title={t('CPU per day')}
-                                    points={usageHistory.map((point) => ({
-                                        date: point.date,
-                                        value: point.cpu_ms,
-                                    }))}
-                                    format={formatCpuTime}
-                                />
-                                <DailyBars
-                                    title={t('Peak RAM')}
-                                    points={usageHistory.map((point) => ({
-                                        date: point.date,
-                                        value: point.memory_peak_mb,
-                                    }))}
-                                    format={formatMegabytes}
-                                />
-                            </div>
-                        </Panel>
+                            {stats && <SummaryCard stats={stats} />}
+                            <SoftwareCard result={systemInfo} />
+                        </>
                     )}
-                </>
-            )}
 
-            {isReseller && resellerLimits && (
-                <Panel
-                    title={t('Reseller allowance')}
-                    description={
-                        resellerLimits.package === null
-                            ? t(
-                                  'No reseller package: you can create accounts and give out quota without limits.',
-                              )
-                            : resellerLimits.oversell
-                              ? t(
-                                    'Package :package · overselling on: account packages may add up to more than the allowance.',
-                                    { package: resellerLimits.package },
-                                )
-                              : t('Package :package.', {
-                                    package: resellerLimits.package,
-                                })
-                    }
-                    action={
-                        <PanelLink href={resellerAccountsIndex()}>
-                            {t('Manage accounts')}
-                        </PanelLink>
-                    }
-                >
-                    <ResellerUsage limits={resellerLimits} />
-                </Panel>
-            )}
+                    {isHosting && account && 'home' in account && limits && (
+                        <>
+                            <AccountCard
+                                account={account}
+                                limits={limits}
+                                domains={stats?.domains}
+                            />
+                            <UsageCard limits={limits} />
+                            <Deferred
+                                data="resourceUsage"
+                                fallback={
+                                    <Skeleton className="h-32 rounded-2xl" />
+                                }
+                            >
+                                <ResourceUsageNow usage={resourceUsage} />
+                            </Deferred>
+                        </>
+                    )}
+
+                    {isReseller && account && (
+                        <ResellerCard
+                            account={account}
+                            accounts={stats?.accounts}
+                            limits={resellerLimits}
+                        />
+                    )}
+                </aside>
+
+                {isAdmin && (
+                    <Panel
+                        title={t('Recent Activity')}
+                        action={
+                            <PanelLink href={auditLogsIndex()}>
+                                {t('View all')}
+                            </PanelLink>
+                        }
+                    >
+                        <ActivityList items={recentActivity} />
+                    </Panel>
+                )}
+
+                {isHosting && usageHistory && (
+                    <UsageHistoryPanel history={usageHistory} />
+                )}
+
+                {isReseller && resellerLimits && (
+                    <ResellerPanel limits={resellerLimits} />
+                )}
+            </div>
         </>
+    );
+}
+
+function UsageHistoryPanel({
+    history,
+}: {
+    history: NonNullable<Props['usageHistory']>;
+}) {
+    return (
+        <Panel
+            title={t('Usage over the last 30 days')}
+            description={t(
+                "Bandwidth from your website, email and FTP logs; disk from each day's last measurement; CPU and RAM from your PHP, cron jobs and SSH sessions, measured every 5 minutes.",
+            )}
+        >
+            <div className="grid gap-8 lg:grid-cols-2">
+                <DailyBars
+                    title={t('Bandwidth per day')}
+                    points={history.map((point) => ({
+                        date: point.date,
+                        value: point.bandwidth_bytes,
+                    }))}
+                    format={formatBytes}
+                />
+                <DailyBars
+                    title={t('Disk used')}
+                    points={history.map((point) => ({
+                        date: point.date,
+                        value: point.disk_kb,
+                    }))}
+                    format={(kilobytes) => formatBytes(kilobytes * 1024)}
+                />
+                <DailyBars
+                    title={t('CPU per day')}
+                    points={history.map((point) => ({
+                        date: point.date,
+                        value: point.cpu_ms,
+                    }))}
+                    format={formatCpuTime}
+                />
+                <DailyBars
+                    title={t('Peak RAM')}
+                    points={history.map((point) => ({
+                        date: point.date,
+                        value: point.memory_peak_mb,
+                    }))}
+                    format={formatMegabytes}
+                />
+            </div>
+        </Panel>
+    );
+}
+
+function ResellerPanel({ limits }: { limits: ResellerLimits }) {
+    return (
+        <Panel
+            title={t('Reseller allowance')}
+            description={
+                limits.package === null
+                    ? t(
+                          'No reseller package: you can create accounts and give out quota without limits.',
+                      )
+                    : limits.oversell
+                      ? t(
+                            'Package :package · overselling on: account packages may add up to more than the allowance.',
+                            { package: limits.package },
+                        )
+                      : t('Package :package.', { package: limits.package })
+            }
+            action={
+                <PanelLink href={resellerAccountsIndex()}>
+                    {t('Manage accounts')}
+                </PanelLink>
+            }
+        >
+            <ResellerUsage limits={limits} />
+        </Panel>
     );
 }
 
@@ -631,7 +571,6 @@ function ResellerUsage({ limits }: { limits: ResellerLimits }) {
                             used={quota.used}
                             limit={quota.limit}
                             format={format}
-                            tone={quotaTone}
                         />
                         {key !== 'accounts' && (
                             <p className="text-xs text-muted-foreground">
@@ -650,15 +589,11 @@ function ResellerUsage({ limits }: { limits: ResellerLimits }) {
     );
 }
 
-function ratio(part: number | undefined, total: number): number | undefined {
-    return total > 0 ? Math.round(((part ?? 0) / total) * 100) : undefined;
-}
-
 const toneStyles = {
-    blue: { icon: 'bg-chart-1/12 text-chart-1', bar: 'bg-chart-1' },
-    purple: { icon: 'bg-chart-2/12 text-chart-2', bar: 'bg-chart-2' },
-    teal: { icon: 'bg-chart-3/12 text-chart-3', bar: 'bg-chart-3' },
-    orange: { icon: 'bg-chart-4/12 text-chart-4', bar: 'bg-chart-4' },
+    blue: 'bg-chart-1/12 text-chart-1',
+    purple: 'bg-chart-2/12 text-chart-2',
+    teal: 'bg-chart-3/12 text-chart-3',
+    orange: 'bg-chart-4/12 text-chart-4',
 };
 
 function StatCard({
@@ -668,7 +603,6 @@ function StatCard({
     label,
     footer,
     footerTone,
-    ratio: share,
 }: {
     icon: LucideIcon;
     tone: keyof typeof toneStyles;
@@ -676,7 +610,6 @@ function StatCard({
     label: string;
     footer?: string;
     footerTone?: 'good' | 'bad';
-    ratio?: number;
 }) {
     return (
         <article className="flex flex-col gap-4 rounded-2xl border bg-card p-4 shadow-card sm:p-5">
@@ -684,7 +617,7 @@ function StatCard({
                 <span
                     className={cn(
                         'flex size-11 shrink-0 items-center justify-center rounded-full sm:size-14',
-                        toneStyles[tone].icon,
+                        toneStyles[tone],
                     )}
                 >
                     <Icon className="size-6" strokeWidth={1.8} />
@@ -698,36 +631,303 @@ function StatCard({
                     </div>
                 </div>
             </div>
-            {(footer !== undefined || share !== undefined) && (
-                <div className="space-y-2">
-                    {share !== undefined && (
-                        <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                            <div
-                                className={cn(
-                                    'h-full rounded-full',
-                                    toneStyles[tone].bar,
-                                )}
-                                style={{ width: `${share}%` }}
-                            />
-                        </div>
+            {footer !== undefined && (
+                <p
+                    className={cn(
+                        'truncate text-[13px] font-medium',
+                        footerTone === 'good' && 'text-success',
+                        footerTone === 'bad' && 'text-destructive-foreground',
+                        footerTone === undefined && 'text-muted-foreground',
                     )}
-                    {footer && (
-                        <p
-                            className={cn(
-                                'truncate text-[13px] font-medium',
-                                footerTone === 'good' && 'text-success',
-                                footerTone === 'bad' &&
-                                    'text-destructive-foreground',
-                                footerTone === undefined &&
-                                    'text-muted-foreground',
-                            )}
-                        >
-                            {footer}
-                        </p>
-                    )}
-                </div>
+                >
+                    {footer}
+                </p>
             )}
         </article>
+    );
+}
+
+function ServerUnavailable({ error }: { error: string | null }) {
+    return (
+        <div className="flex items-start gap-3 rounded-xl bg-destructive/8 p-4 text-sm">
+            <AlertTriangle className="mt-0.5 size-5 shrink-0 text-destructive-foreground" />
+            <div>
+                <p className="font-semibold text-destructive-foreground">
+                    {t('Server info unavailable')}
+                </p>
+                <p className="text-muted-foreground">
+                    {error ?? t('The agent sent no data.')}
+                </p>
+            </div>
+        </div>
+    );
+}
+
+/** The load of the last minute, in percent of what the cores can do. */
+function cpuLoad(info: SystemInfo): number {
+    return Math.min(
+        100,
+        Math.round((info.load[0] / Math.max(1, info.cpu.cores)) * 100),
+    );
+}
+
+/** CPU, memory and disk of the server: they need attention sooner than a quota. */
+function resourceTone(share: number): BarTone {
+    return share >= 90 ? 'danger' : share >= 75 ? 'warning' : 'normal';
+}
+
+/** The server at a glance, beside an administrator's features. */
+function ServerCard({
+    result,
+    address,
+}: {
+    result?: SystemInfoResult;
+    address: string | null;
+}) {
+    if (!result) {
+        return null;
+    }
+
+    if (result.error !== null || result.data === null) {
+        return <ServerUnavailable error={result.error} />;
+    }
+
+    const info = result.data;
+    const cpu = cpuLoad(info);
+
+    return (
+        <InfoCard
+            title={t('Server')}
+            footer={
+                info.simulated &&
+                t(
+                    'Simulated data: the agent is running in local development mode.',
+                )
+            }
+        >
+            <InfoRow label={t('Hostname')}>{info.hostname}</InfoRow>
+            {address && <InfoRow label={t('IP address')}>{address}</InfoRow>}
+            <InfoRow
+                label={t('System')}
+                title={t('kernel :version', { version: info.os.kernel })}
+            >
+                {info.os.name} {info.os.version}
+            </InfoRow>
+            <InfoRow label="RAYXO">{info.agent_version}</InfoRow>
+            <InfoRow label={t('Uptime')}>
+                {formatUptime(info.uptime_seconds)}
+            </InfoRow>
+            <MeterRow label="CPU" share={cpu} tone={resourceTone}>
+                {cpu}%{' '}
+                <span className="font-normal text-muted-foreground">
+                    {tc('of :count CPU|of :count CPUs', info.cpu.cores)}
+                </span>
+            </MeterRow>
+            <MeterRow
+                label={t('Memory')}
+                share={quotaShare(info.memory.used_mb, info.memory.total_mb)}
+                tone={resourceTone}
+            >
+                <UsedOfLimit
+                    used={info.memory.used_mb}
+                    limit={info.memory.total_mb}
+                    format={formatMegabytes}
+                />
+            </MeterRow>
+            <MeterRow
+                label={t('Disk :mount', { mount: info.disk.mount })}
+                share={quotaShare(info.disk.used_gb, info.disk.total_gb)}
+                tone={resourceTone}
+            >
+                <UsedOfLimit
+                    used={info.disk.used_gb * 1024}
+                    limit={info.disk.total_gb * 1024}
+                    format={formatMegabytes}
+                />
+            </MeterRow>
+        </InfoCard>
+    );
+}
+
+/** Accounts, domains and tasks of the whole server. */
+function SummaryCard({ stats }: { stats: NonNullable<Props['stats']> }) {
+    const { accounts, domains, tasks } = stats;
+
+    return (
+        <InfoCard title={t('Summary')}>
+            {accounts && (
+                <InfoRow label={t('Accounts')}>
+                    {t(':active active · :suspended suspended', {
+                        active: accounts.active ?? 0,
+                        suspended: accounts.suspended ?? 0,
+                    })}
+                </InfoRow>
+            )}
+            {domains && (
+                <InfoRow label={t('Domains')}>
+                    {t(':active active · :failed failed', {
+                        active: domains.active ?? 0,
+                        failed: domains.failed ?? 0,
+                    })}
+                </InfoRow>
+            )}
+            {tasks && (
+                <>
+                    <InfoRow label={t('Running Tasks')}>
+                        {tasks.active.toLocaleString(intlLocale())}
+                    </InfoRow>
+                    <InfoRow label={t('Failed Tasks (24 hours)')}>
+                        <Link
+                            href={tasksIndex()}
+                            className={cn(
+                                'hover:underline',
+                                tasks.failed_24h === 0
+                                    ? 'text-success'
+                                    : 'text-destructive-foreground',
+                            )}
+                        >
+                            {tasks.failed_24h.toLocaleString(intlLocale())}
+                        </Link>
+                    </InfoRow>
+                </>
+            )}
+        </InfoCard>
+    );
+}
+
+/** The server programs RAYXO runs and their versions. */
+function SoftwareCard({ result }: { result?: SystemInfoResult }) {
+    const software = result?.data?.software ?? [];
+
+    if (software.length === 0) {
+        return null;
+    }
+
+    return (
+        <InfoCard title={t('Software')}>
+            {software.map((program) => (
+                <InfoRow key={program.name} label={program.name}>
+                    {program.version}
+                </InfoRow>
+            ))}
+        </InfoCard>
+    );
+}
+
+function PreviousLoginRow({ login }: { login: PreviousLogin }) {
+    if (!login) {
+        return null;
+    }
+
+    return (
+        <InfoRow label={t('Previous login')}>
+            {login.ip_address}
+            <time
+                dateTime={login.created_at}
+                className="block text-xs font-normal text-muted-foreground"
+            >
+                {formatRelative(login.created_at)}
+            </time>
+        </InfoRow>
+    );
+}
+
+function NameserversRow({ nameservers }: { nameservers: string[] }) {
+    return (
+        <InfoRow label={t('Nameservers')}>
+            {nameservers.map((nameserver) => (
+                <span key={nameserver} className="block">
+                    {nameserver}
+                </span>
+            ))}
+        </InfoRow>
+    );
+}
+
+/** The facts of a hosting account. */
+function AccountCard({
+    account,
+    limits,
+    domains,
+}: {
+    account: AccountFacts;
+    limits: AccountLimits;
+    domains?: StatusCounts;
+}) {
+    const domain = account.main_domain;
+    const failed = domains?.failed ?? 0;
+    const pending = domains?.pending ?? 0;
+
+    return (
+        <InfoCard title={t('Account information')}>
+            <InfoRow label={t('Main domain')}>
+                {domain ? domain.display_name : t('None yet')}
+            </InfoRow>
+            {failed > 0 && (
+                <InfoRow label={t('Domains')}>
+                    <Link
+                        href={domainsIndex()}
+                        className="text-destructive-foreground hover:underline"
+                    >
+                        {t(':active active · :failed failed', {
+                            active: domains?.active ?? 0,
+                            failed,
+                        })}
+                    </Link>
+                </InfoRow>
+            )}
+            {pending > 0 && (
+                <InfoRow label={t('Being Set Up')}>
+                    {pending.toLocaleString(intlLocale())}
+                </InfoRow>
+            )}
+            <InfoRow label="SSL">
+                {domain?.ssl_active ? (
+                    <span className="text-success">{t('Active')}</span>
+                ) : limits.ssl ? (
+                    t('None yet')
+                ) : (
+                    t('Not included')
+                )}
+            </InfoRow>
+            {account.ip_address && (
+                <InfoRow label={t('IP address')}>{account.ip_address}</InfoRow>
+            )}
+            <NameserversRow nameservers={account.nameservers} />
+            <InfoRow label={t('Home folder')}>{account.home}</InfoRow>
+            <PreviousLoginRow login={account.previous_login} />
+        </InfoCard>
+    );
+}
+
+/** The facts of a reseller. */
+function ResellerCard({
+    account,
+    accounts,
+    limits,
+}: {
+    account: ResellerFacts;
+    accounts?: StatusCounts;
+    limits?: ResellerLimits;
+}) {
+    return (
+        <InfoCard title={t('Account information')}>
+            {accounts && (
+                <InfoRow label={t('Accounts')}>
+                    {t(':active active · :suspended suspended', {
+                        active: accounts.active ?? 0,
+                        suspended: accounts.suspended ?? 0,
+                    })}
+                </InfoRow>
+            )}
+            {limits && (
+                <InfoRow label={t('Package')}>
+                    {limits.package ?? t('Unlimited')}
+                </InfoRow>
+            )}
+            <NameserversRow nameservers={account.nameservers} />
+            <PreviousLoginRow login={account.previous_login} />
+        </InfoCard>
     );
 }
 
@@ -737,26 +937,11 @@ function ServerPanel({ result }: { result?: SystemInfoResult }) {
     }
 
     if (result.error !== null || result.data === null) {
-        return (
-            <div className="flex items-start gap-3 rounded-xl bg-destructive/8 p-4 text-sm">
-                <AlertTriangle className="mt-0.5 size-5 shrink-0 text-destructive-foreground" />
-                <div>
-                    <p className="font-semibold text-destructive-foreground">
-                        {t('Server info unavailable')}
-                    </p>
-                    <p className="text-muted-foreground">
-                        {result.error ?? t('The agent sent no data.')}
-                    </p>
-                </div>
-            </div>
-        );
+        return <ServerUnavailable error={result.error} />;
     }
 
     const info = result.data;
-    const cpu = Math.min(
-        100,
-        Math.round((info.load[0] / Math.max(1, info.cpu.cores)) * 100),
-    );
+    const cpu = cpuLoad(info);
     const memory = percentage(info.memory.used_mb, info.memory.total_mb);
     const disk = percentage(info.disk.used_gb, info.disk.total_gb);
 
@@ -935,22 +1120,16 @@ function ResourceUsageNow({ usage }: { usage?: ResourceUsage | null }) {
     }
 
     return (
-        <dl className="mt-5 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 border-t pt-4 text-sm">
-            <dt className="col-span-2 font-semibold">{t('Right now')}</dt>
-            <dt className="text-muted-foreground">CPU</dt>
-            <dd className="text-right font-mono">
+        <InfoCard title={t('Right now')}>
+            <InfoRow label="CPU">
                 {usage.cpu.toLocaleString(intlLocale())}%{' '}
-                <span className="text-xs text-muted-foreground">
+                <span className="font-normal text-muted-foreground">
                     {tc('of :count CPU|of :count CPUs', usage.cpus)}
                 </span>
-            </dd>
-            <dt className="text-muted-foreground">RAM</dt>
-            <dd className="text-right font-mono">
-                {formatBytes(usage.memory)}
-            </dd>
-            <dt className="text-muted-foreground">{t('Processes')}</dt>
-            <dd className="text-right">{usage.processes}</dd>
-        </dl>
+            </InfoRow>
+            <InfoRow label="RAM">{formatBytes(usage.memory)}</InfoRow>
+            <InfoRow label={t('Processes')}>{usage.processes}</InfoRow>
+        </InfoCard>
     );
 }
 
@@ -1032,236 +1211,105 @@ function ActivityList({ items }: { items: Activity[] }) {
     );
 }
 
-/** Quantities whose usage the dashboard shows as a bar rather than a plain limit. */
-const measuredQuotas: QuotaKey[] = ['domains', 'disk_mb', 'inodes'];
+/** What the usage card always shows; the rest only while the package limits it. */
+const mainQuotas: QuotaKey[] = [
+    'disk_mb',
+    'bandwidth_mb',
+    'domains',
+    'email_accounts',
+    'databases',
+];
 
 /**
- * The account's package: domain, disk and inode usage against their limits,
- * and the other limits as plain values (the panel cannot measure their
- * usage yet). The server measures disk space and inodes periodically, and
- * only once disk quotas are enabled on it.
+ * What the account uses of its package. The server measures disk space and
+ * inodes periodically, and only once disk quotas are enabled on it.
  */
-function PackageUsage({ limits }: { limits: AccountLimits }) {
-    const { domains, disk_mb: disk, inodes } = limits.quotas;
+function UsageCard({ limits }: { limits: AccountLimits }) {
     const quotaInactive = limits.quota_enabled === false;
+    const keys = quotaKeys.filter(
+        (key) => mainQuotas.includes(key) || limits.quotas[key].limit !== null,
+    );
 
     return (
-        <div className="flex flex-col gap-5">
-            <div className="flex items-center gap-3">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground">
-                    <Package className="size-4" />
-                </span>
-                <div className="min-w-0">
-                    <p className="text-xs text-muted-foreground">
-                        {t('Package')}
-                    </p>
-                    <p className="truncate font-semibold">
-                        {limits.package ?? t('Unlimited')}
-                    </p>
-                </div>
-            </div>
+        <InfoCard
+            title={
+                limits.package === null
+                    ? t('Usage')
+                    : t('Usage · :package', { package: limits.package })
+            }
+            footer={
+                quotaInactive
+                    ? t(
+                          'Disk quotas are not active on this server yet; usage is not measured.',
+                      )
+                    : limits.measured_at
+                      ? t('Disk measured :time', {
+                            time: formatRelative(limits.measured_at),
+                        })
+                      : t('Disk usage has not been measured yet.')
+            }
+        >
+            {keys.map((key) => {
+                const onDisk = key === 'disk_mb' || key === 'inodes';
+                const { limit } = limits.quotas[key];
+                const used =
+                    onDisk && quotaInactive ? null : limits.quotas[key].used;
 
-            <UsageBar
-                label={t('Domains')}
-                used={domains.used ?? 0}
-                limit={domains.limit}
-                tone={(share) => (share >= 100 ? 'warning' : 'normal')}
-            />
-
-            <div className="flex flex-col gap-3">
-                <UsageBar
-                    label={t('Disk')}
-                    used={quotaInactive ? null : disk.used}
-                    limit={disk.limit}
-                    format={formatMegabytes}
-                    tone={quotaTone}
-                />
-                {inodes.limit !== null && (
-                    <UsageBar
-                        label={t('Inodes')}
-                        used={quotaInactive ? null : inodes.used}
-                        limit={inodes.limit}
-                        tone={quotaTone}
-                    />
-                )}
-                <p className="text-xs text-muted-foreground">
-                    {quotaInactive
-                        ? t(
-                              'Disk quotas are not active on this server yet; usage is not measured.',
-                          )
-                        : limits.measured_at
-                          ? t('Updated :time', {
-                                time: (
-                                    <time dateTime={limits.measured_at}>
-                                        {formatRelative(limits.measured_at)}
-                                    </time>
-                                ),
-                            })
-                          : t('Disk usage has not been measured yet.')}
-                </p>
-            </div>
-
-            {limits.package === null ? (
-                <p className="text-sm text-muted-foreground">
-                    {t('Your account is not limited by a package.')}
-                </p>
-            ) : (
-                <>
-                    <dl className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl bg-muted/60 p-4 text-sm">
-                        {quotaKeys
-                            .filter((key) => !measuredQuotas.includes(key))
-                            .map((key) => (
-                                <Fact
-                                    key={key}
-                                    label={quotaLabel(key)}
-                                    value={formatQuota(
-                                        key,
-                                        limits.quotas[key].limit,
-                                    )}
-                                />
-                            ))}
-                        <Fact
-                            label="SSL"
-                            value={
-                                limits.ssl ? t('Included') : t('Not included')
+                return (
+                    <MeterRow
+                        key={key}
+                        label={quotaLabel(key)}
+                        share={quotaShare(used, limit)}
+                        // Only disk space and inodes are worth a warning
+                        // before they run out: the server refuses writes.
+                        tone={onDisk ? quotaTone : reachedTone}
+                    >
+                        <UsedOfLimit
+                            used={used}
+                            limit={limit}
+                            format={
+                                key === 'disk_mb' || key === 'bandwidth_mb'
+                                    ? formatMegabytes
+                                    : undefined
                             }
                         />
-                    </dl>
-                </>
-            )}
-        </div>
+                    </MeterRow>
+                );
+            })}
+        </InfoCard>
     );
 }
 
-type BarTone = 'normal' | 'warning' | 'danger';
-
-const barToneStyles: Record<BarTone, string> = {
-    normal: 'bg-chart-1',
-    warning: 'bg-warning',
-    danger: 'bg-destructive',
-};
-
-/** Disk space and inodes: warn from 80%; at 100% the server refuses writes. */
-function quotaTone(share: number): BarTone {
-    if (share >= 100) {
-        return 'danger';
-    }
-
-    return share >= 80 ? 'warning' : 'normal';
+/** A quantity the account may use up: marked once there is no room left. */
+function reachedTone(share: number): BarTone {
+    return share >= 100 ? 'warning' : 'normal';
 }
 
-/**
- * "120 MB / 1 GB" with a bar while the quantity is limited. `used` is null
- * while it has not been measured.
- */
+/** A quantity of the reseller's allowance, with a bar while it is limited. */
 function UsageBar({
     label,
     used,
     limit,
-    format = (value) => value.toLocaleString(intlLocale()),
-    tone,
+    format,
 }: {
     label: string;
     used: number | null;
     limit: number | null;
     format?: (value: number) => string;
-    tone: (share: number) => BarTone;
 }) {
-    const share =
-        used === null || limit === null
-            ? undefined
-            : limit === 0
-              ? 100
-              : (used / limit) * 100;
+    const share = quotaShare(used, limit);
 
     return (
         <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-3 text-sm">
                 <span className="font-medium">{label}</span>
-                <span className="text-muted-foreground">
-                    <span className="font-semibold text-foreground">
-                        {used === null ? '—' : format(used)}
-                    </span>{' '}
-                    / {limit === null ? t('Unlimited') : format(limit)}
+                <span className="font-semibold">
+                    <UsedOfLimit used={used} limit={limit} format={format} />
                 </span>
             </div>
             {share !== undefined && (
-                <div
-                    className="h-1.5 overflow-hidden rounded-full bg-muted"
-                    role="meter"
-                    aria-label={label}
-                    aria-valuemin={0}
-                    aria-valuemax={limit ?? undefined}
-                    aria-valuenow={used ?? undefined}
-                >
-                    <div
-                        className={cn(
-                            'h-full rounded-full',
-                            barToneStyles[tone(share)],
-                        )}
-                        style={{ width: `${Math.min(100, share)}%` }}
-                    />
-                </div>
+                <MeterBar label={label} share={share} tone={quotaTone(share)} />
             )}
         </div>
-    );
-}
-
-function DomainList({ domains }: { domains: DomainSummary[] }) {
-    if (domains.length === 0) {
-        return (
-            <div className="flex flex-col items-center gap-3 py-8 text-center">
-                <span className="flex size-14 items-center justify-center rounded-full bg-accent text-accent-foreground">
-                    <Globe className="size-6" />
-                </span>
-                <p className="text-sm text-muted-foreground">
-                    {t(
-                        'No domains yet. Add your first domain to start building a website.',
-                    )}
-                </p>
-                <Button asChild className="rounded-xl">
-                    <Link href={domainsIndex()}>
-                        <Plus /> {t('Add domain')}
-                    </Link>
-                </Button>
-            </div>
-        );
-    }
-
-    return (
-        <ul className="-my-1 divide-y">
-            {domains.map((domain) => (
-                <li key={domain.id} className="flex items-center gap-3 py-3">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground">
-                        <Globe className="size-4" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold">
-                            {domain.display_name}
-                            {domain.ssl_active && (
-                                <span title={t('SSL active')}>
-                                    <Lock
-                                        className="ml-1.5 inline size-3.5 -translate-y-px text-success"
-                                        aria-hidden
-                                    />
-                                    <span className="sr-only">
-                                        {t('SSL active')}
-                                    </span>
-                                </span>
-                            )}
-                            {domain.is_primary && (
-                                <span className="ml-2 text-xs font-medium text-muted-foreground">
-                                    {t('primary')}
-                                </span>
-                            )}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                            PHP {domain.php_version}
-                        </p>
-                    </div>
-                    <StatusBadge status={domain.status} />
-                </li>
-            ))}
-        </ul>
     );
 }
