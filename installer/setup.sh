@@ -60,6 +60,8 @@ readonly INSTALL_LOG="/var/log/rayxo-install.log"
 # /etc/modsecurity/crs/crs-setup.conf would stop the next update there.
 readonly -a APT_GET=(apt-get -y -q -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
 readonly ACME_DIR="/var/www/rayxo-acme"
+# The page visitors of a DNS server's host name see, written by rayxod.
+readonly DNS_INFO_DIR="/var/www/rayxo-dns-info"
 # phpMyAdmin runs as its own user, which can read neither the panel's
 # configuration nor customer files. These paths are also in
 # installer/files/php-fpm-phpmyadmin.conf, phpmyadmin-config.inc.php and
@@ -246,7 +248,7 @@ Syarat sebelum instalasi:
   - PTR (reverse DNS) IP publik -> hostname, diatur lewat provider VPS (tidak perlu untuk
     --mode dns-server)
   - Port 80, 443 dan 2222 terbuka dari internet (untuk SSL Let's Encrypt, website, dan panel);
-    untuk --mode dns-server: port 53 (TCP dan UDP), 80 dan 2222
+    untuk --mode dns-server: port 53 (TCP dan UDP), 80, 443 dan 2222
 
 Lainnya:
   --hostname NAME       hostname server (default: hasil `hostname -f`)
@@ -348,6 +350,25 @@ quietly() {
     fi
 }
 
+# Start the given services at every boot. systemctl enable reloads systemd,
+# more than once for a service that also has an init script, and every reload
+# holds up the whole of systemd: on a server with many accounts, an update kept
+# it so busy that cron jobs started before they were in their account's slice.
+# So services that start at boot already are left alone.
+enable_services() {
+    local service missing=()
+
+    for service in "$@"; do
+        if [[ "$(systemctl is-enabled "$service" 2>/dev/null || true)" != enabled ]]; then
+            missing+=("$service")
+        fi
+    done
+
+    if ((${#missing[@]} > 0)); then
+        quietly systemctl enable "${missing[@]}"
+    fi
+}
+
 # Set KEY=VALUE in the panel's .env, replacing the line or appending it.
 set_env_value() {
     if grep -q "^$1=" "$ENV_FILE"; then
@@ -393,6 +414,7 @@ render() {
         -e "s|{{LOG_DIR}}|$LOG_DIR|g" \
         -e "s|{{HOSTNAME}}|$server_hostname|g" \
         -e "s|{{ACME_DIR}}|$ACME_DIR|g" \
+        -e "s|{{DNS_INFO_DIR}}|$DNS_INFO_DIR|g" \
         "$1" >"$2"
 
     if grep -q '{{[A-Z_]*}}' "$2"; then
@@ -1380,7 +1402,8 @@ install_dns_server_packages() {
     remove_policy_rc
     quietly "${apt[@]}" install fail2ban nftables
 
-    quietly systemctl enable --now mariadb nginx "php$PHP_VERSION-fpm"
+    enable_services mariadb nginx "php$PHP_VERSION-fpm"
+    quietly systemctl start mariadb nginx "php$PHP_VERSION-fpm"
     info "PowerDNS, Nginx, MariaDB dan PHP $PHP_VERSION terpasang"
 }
 
@@ -1502,7 +1525,8 @@ DEBCONF
     quietly "${apt[@]}" install --no-install-recommends goaccess
 
     # cron runs the cron jobs of hosting accounts (the agent writes their crontabs).
-    quietly systemctl enable --now mariadb postgresql nginx cron "php$PHP_VERSION-fpm"
+    enable_services mariadb postgresql nginx cron "php$PHP_VERSION-fpm"
+    quietly systemctl start mariadb postgresql nginx cron "php$PHP_VERSION-fpm"
     info "Nginx, Apache, MariaDB, Postfix, Dovecot, Rspamd, Pure-FTPd, PowerDNS dan PHP $PHP_VERSION terpasang"
 }
 
@@ -2083,7 +2107,7 @@ CONF
     install -d -m 0750 -o opendkim -g opendkim /var/spool/postfix/opendkim
     usermod -aG opendkim postfix
 
-    quietly systemctl enable opendkim
+    enable_services opendkim
     systemctl restart opendkim
 
     # The public key for the DNS record, derived from the private key itself.
@@ -2116,7 +2140,7 @@ configure_mail() {
         "non_smtpd_milters = \$smtpd_milters" \
         "milter_default_action = accept"
     quietly postfix check
-    quietly systemctl enable postfix
+    enable_services postfix
     systemctl restart postfix
     info "Postfix hanya menerima email dari server ini (127.0.0.1)"
 
@@ -2356,15 +2380,21 @@ prune_releases() {
     fi
 }
 
-# Port 80 for the hostname: Let's Encrypt challenges, and a redirect to the
-# panel for everything else.
+# Port 80 for the hostname: Let's Encrypt challenges, and for everything else a
+# redirect to the panel, or on a DNS server its information page.
 configure_acme_site() {
     step "Menyiapkan $server_hostname di port 80"
 
     install -d -m 0755 -o root -g root "$ACME_DIR"
 
     local site=/etc/nginx/sites-available/rayxo-hostname.conf
-    render "$release_dir/config/nginx-hostname.conf" "$site"
+    if is_dns_server; then
+        install -d -m 0755 -o root -g root "$DNS_INFO_DIR" /etc/nginx/snippets
+        render "$release_dir/config/nginx-dns-info-page.conf" /etc/nginx/snippets/rayxo-dns-info.conf
+        render "$release_dir/config/nginx-dns-hostname.conf" "$site"
+    else
+        render "$release_dir/config/nginx-hostname.conf" "$site"
+    fi
 
     if ! grep -q . /proc/net/if_inet6 2>/dev/null; then
         sed -i '/listen \[::\]/d' "$site"
@@ -2375,7 +2405,30 @@ configure_acme_site() {
 
     quietly nginx -t
     systemctl reload nginx
-    info "http://$server_hostname diarahkan ke panel; dipakai juga untuk verifikasi Let's Encrypt"
+    if is_dns_server; then
+        info "http://$server_hostname menampilkan halaman info; dipakai juga untuk verifikasi Let's Encrypt"
+    else
+        info "http://$server_hostname diarahkan ke panel; dipakai juga untuk verifikasi Let's Encrypt"
+    fi
+}
+
+# Port 443 of a DNS server: the information page of port 80 (configure_acme_site)
+# over HTTPS, now that there is a certificate.
+configure_dns_info_page() {
+    step "Mengatur halaman info di https://$server_hostname"
+
+    local site=/etc/nginx/sites-available/rayxo-dns-info.conf
+    render "$release_dir/config/nginx-dns-info.conf" "$site"
+
+    if ! grep -q . /proc/net/if_inet6 2>/dev/null; then
+        sed -i '/listen \[::\]/d' "$site"
+    fi
+
+    ln -sfn "$site" /etc/nginx/sites-enabled/rayxo-dns-info.conf
+
+    quietly nginx -t
+    systemctl reload nginx
+    info "Pengunjung melihat nama nameserver dan statusnya, bukan halaman login panel"
 }
 
 # Get (or renew) the hostname certificate from Let's Encrypt through the port
@@ -2683,7 +2736,7 @@ OPTIONS
     )
     mv -f "$FTP_CERTIFICATE.new" "$FTP_CERTIFICATE"
 
-    quietly systemctl enable pure-ftpd-mysql
+    enable_services pure-ftpd-mysql
     systemctl restart pure-ftpd-mysql
     info "FTP aktif di port 21: wajib TLS, passive ${FTP_PASSIVE_PORTS/ /-}, login dibuat customer di panel"
 }
@@ -2847,7 +2900,7 @@ F2B_WORDPRESS
         install -o "$PANEL_USER" -g "$PANEL_USER" -m 0640 /dev/null "$DATA_DIR/storage/logs/auth.log"
     fi
 
-    quietly systemctl enable fail2ban
+    enable_services fail2ban
     systemctl restart fail2ban
     if is_dns_server; then
         info "fail2ban aktif (SSH, login panel)"
@@ -2977,7 +3030,7 @@ CONF
     chown root:pdns "$PDNS_CONF.new"
     mv -f "$PDNS_CONF.new" "$PDNS_CONF"
 
-    quietly systemctl enable pdns
+    enable_services pdns
     if ! systemctl restart pdns; then
         die "PowerDNS tidak bisa berjalan; mungkin port 53 dipakai program lain (cek: journalctl -u pdns, ss -lnup 'sport = :53')"
     fi
@@ -3568,7 +3621,7 @@ CONF
     printf '# Written by RAYXO setup.sh on every run.\nuse = ["x-spamd-bar", "x-spam-level", "authentication-results"];\nskip_local = true;\nskip_authenticated = true;\n' \
         >/etc/rspamd/local.d/milter_headers.conf
 
-    quietly systemctl enable redis-server rspamd dovecot
+    enable_services redis-server rspamd dovecot
     systemctl restart redis-server
     quietly rspamadm configtest || die "konfigurasi Rspamd ditolak (cek: rspamadm configtest)"
     systemctl restart rspamd
@@ -3754,7 +3807,7 @@ CONF
 
     quietly apache2ctl configtest
     quietly nginx -t
-    quietly systemctl enable apache2
+    enable_services apache2
     # Starts Apache on a fresh install; applies config changes on a re-run.
     quietly systemctl reload-or-restart apache2
     systemctl reload nginx
@@ -4045,7 +4098,18 @@ configure_clamav() {
         return
     fi
 
-    systemctl disable --now clamav-daemon.service clamav-daemon.socket clamav-freshclam.service >/dev/null 2>&1 || true
+    # Off already after the first install; disabling again would only reload
+    # systemd (see enable_services).
+    local unit started=()
+    for unit in clamav-daemon.service clamav-daemon.socket clamav-freshclam.service; do
+        if systemctl is-active --quiet "$unit" || systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+            started+=("$unit")
+        fi
+    done
+
+    if ((${#started[@]} > 0)); then
+        systemctl disable --now "${started[@]}" >/dev/null 2>&1 || true
+    fi
 
     info "ClamAV terpasang; nyalakan dari Pengaturan Server saat dibutuhkan"
 }
@@ -4443,10 +4507,12 @@ verify_dns_server() {
     verify_panel
     verify_panel_certificate
 
-    local listeners
-    listeners="$(ss -ltnpH 'sport = :80')"
-    [[ "$listeners" == *'"nginx"'* ]] ||
-        die "Nginx tidak mendengar di port 80 (cek: journalctl -u nginx dan ss -ltnp)"
+    local port listeners
+    for port in 80 443; do
+        listeners="$(ss -ltnpH "sport = :$port")"
+        [[ "$listeners" == *'"nginx"'* ]] ||
+            die "Nginx tidak mendengar di port $port (cek: journalctl -u nginx dan ss -ltnp)"
+    done
 
     systemctl is-active --quiet pdns || die "PowerDNS tidak berjalan (cek: journalctl -u pdns)"
     local protocol
@@ -4458,6 +4524,27 @@ verify_dns_server() {
     info "PowerDNS menjawab di port 53 (TCP dan UDP)"
 
     finish_verification
+}
+
+# The information page is there once the panel gave the agent its settings
+# (sync_dns_cluster). Without it the DNS server works all the same.
+verify_dns_info_page() {
+    local scheme port page
+
+    for scheme in http https; do
+        port=80
+        if [[ "$scheme" == https ]]; then
+            port=443
+        fi
+
+        page="$(curl -sk --max-time 15 --resolve "$server_hostname:$port:127.0.0.1" "$scheme://$server_hostname/" || true)"
+        if [[ "$page" != *'class="status'*"$server_hostname"* ]]; then
+            warn "halaman info di $scheme://$server_hostname belum tampil (cek: journalctl -u rayxod)"
+            return
+        fi
+    done
+
+    info "https://$server_hostname menampilkan halaman info server DNS"
 }
 
 verify_install() {
@@ -4707,6 +4794,7 @@ summary_sign_in() {
 dns_server_summary() {
     printf '\n%s✔ RAYXO DNS server %s terpasang%s\n\n' "$green" "$version" "$reset"
     info "Panel    : https://$server_hostname:$PANEL_PORT"
+    info "Halaman  : https://$server_hostname (yang dilihat pengunjung; nama bisnisnya diisi di Pengaturan Server)"
     summary_sign_in
 
     printf '\n'
@@ -4717,7 +4805,7 @@ dns_server_summary() {
 
     printf '\n'
     info "Catatan:"
-    info "- Pastikan port 53 (TCP & UDP), 80, $PANEL_PORT dan 22 (SSH) terbuka di firewall / security group provider VPS."
+    info "- Pastikan port 53 (TCP & UDP), 80, 443, $PANEL_PORT dan 22 (SSH) terbuka di firewall / security group provider VPS."
     info "- Panel ini belum bisa mengirim email (notifikasi, reset password) sampai SMTP diisi di Pengaturan Server."
     info "- Cek agent: rayxo ping"
     info "- Lupa password admin: rayxo reset-password $admin_user (sebagai root)"
@@ -4782,12 +4870,14 @@ set_up_dns_server() {
     configure_ssl
     configure_php_fpm
     configure_nginx
+    configure_dns_info_page
     configure_dns
     configure_logrotate
     configure_fail2ban
     install_services
     verify_dns_server
     sync_dns_cluster
+    verify_dns_info_page
     create_admin
     prune_releases || warn "rilis lama tidak bisa dibersihkan; hapus manual di $INSTALL_DIR/releases"
     dns_server_summary

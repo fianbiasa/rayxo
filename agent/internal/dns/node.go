@@ -31,6 +31,9 @@ const (
 
 	// lookupTimeout bounds asking the internet for a domain's nameservers.
 	lookupTimeout = 5 * time.Second
+
+	// maxAsked is the most zones Answers asks about before it gives up.
+	maxAsked = 100
 )
 
 // Source is a server whose zones this DNS server answers for.
@@ -655,4 +658,53 @@ func (m *Manager) LookupDomain(ctx context.Context, domain string, servers []Loo
 	wait.Wait()
 
 	return lookup, ctx.Err()
+}
+
+// Answers returns an error unless PowerDNS on this server answers as it
+// should: for one of its zones or, as long as it has none, at all. A zone
+// that is not answered is no reason to say so of the server: its hosting
+// server may be gone for longer than a copy lasts.
+func (m *Manager) Answers(ctx context.Context) error {
+	// From PowerDNS's database, so this fails when that is down.
+	zones, err := m.listZones(ctx)
+	if err != nil {
+		return err
+	}
+
+	server := netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), dnsPort)
+	asked := 0
+
+	for _, zone := range zones {
+		// Without a serial, nothing was copied yet.
+		if isCatalog(zone) || zone.Serial == 0 {
+			continue
+		}
+
+		if asked == maxAsked {
+			break
+		}
+
+		asked++
+
+		name := strings.TrimSuffix(zone.Name, ".")
+
+		answer, err := m.config.Ask(ctx, server, name, dnsquery.TypeSOA)
+		if err != nil {
+			return fmt.Errorf("ask about %s: %w", name, err)
+		}
+
+		if _, found := soaSerial(answer, name); found && answer.Code == dnsquery.Success && answer.Authoritative {
+			return nil
+		}
+	}
+
+	if asked > 0 {
+		return fmt.Errorf("%w: it answers for none of its zones (%d asked)", ErrServer, asked)
+	}
+
+	if _, err := m.config.Ask(ctx, server, "rayxo.invalid", dnsquery.TypeSOA); err != nil {
+		return fmt.Errorf("ask for any answer: %w", err)
+	}
+
+	return nil
 }

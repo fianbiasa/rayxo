@@ -9,7 +9,9 @@ use App\Models\AuditLog;
 use App\Models\DnsSource;
 use App\Models\LoginKey;
 use App\Models\NotificationChannel;
+use App\Models\Setting;
 use App\Models\User;
+use App\Services\DnsInfoPageService;
 use App\Services\DnsSourceService;
 use App\Support\DnsJoinCode;
 use App\Support\NotificationEvents;
@@ -58,6 +60,9 @@ class DnsServerModeTest extends TestCase
 
             public ?string $failure = null;
 
+            /** The only method that fails, or every one. */
+            public ?string $failing = null;
+
             /** @param array<string, mixed> $status */
             public function __construct(public array $status) {}
 
@@ -71,7 +76,7 @@ class DnsServerModeTest extends TestCase
         $this->mock(AgentClient::class, fn (MockInterface $mock) => $mock->shouldReceive('call')->andReturnUsing(function (string $method, array $params = []) use ($agent): array {
             $agent->calls[] = ['method' => $method, 'params' => $params];
 
-            if ($agent->failure !== null) {
+            if ($agent->failure !== null && in_array($agent->failing, [null, $method], true)) {
                 throw new AgentException($agent->failure);
             }
 
@@ -397,6 +402,102 @@ class DnsServerModeTest extends TestCase
         $agent->failure = 'no answer';
         $this->artisan('rayxo:sync-dns-cluster')->assertFailed();
         $this->artisan('rayxo:refresh-dns-sources')->assertSuccessful();
+    }
+
+    public function test_the_information_page_shows_the_hosting_business()
+    {
+        $agent = $this->agent();
+        $this->actingAs($this->admin());
+
+        $this->get(route('admin.server-settings.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('info_page', ['name' => '', 'website' => '', 'url' => 'https://ns1.example.org/']));
+
+        // A website typed without https:// gets it.
+        $this->put(route('admin.dns-server.info-page'), ['name' => '  Contoh   Hosting ', 'website' => 'www.example.org/id'])
+            ->assertSessionHasNoErrors()->assertRedirect();
+
+        $this->assertSame([
+            'hostname' => 'ns1.example.org',
+            'address' => '192.0.2.1',
+            'name' => 'Contoh Hosting',
+            'website' => 'https://www.example.org/id',
+            'locale' => 'en',
+        ], $agent->last('dns.info_page'));
+
+        $this->get(route('admin.server-settings.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('info_page.name', 'Contoh Hosting')
+            ->where('info_page.website', 'https://www.example.org/id'));
+
+        $this->assertSame(['name' => 'Contoh Hosting', 'website' => 'https://www.example.org/id'], AuditLog::query()->where('action', 'dns.info_page_changed')->sole()->changes);
+
+        // Both can be taken off again.
+        $this->put(route('admin.dns-server.info-page'), ['name' => '', 'website' => ''])->assertSessionHasNoErrors();
+        $this->assertSame(['', ''], [$agent->last('dns.info_page')['name'], $agent->last('dns.info_page')['website']]);
+    }
+
+    public function test_what_the_information_page_cannot_show_is_refused()
+    {
+        $agent = $this->agent();
+        $this->actingAs($this->admin());
+
+        foreach ([
+            ['name' => str_repeat('a', 81)],
+            ['name' => "Contoh\u{202E}Hosting"],
+            ['name' => ['Contoh']],
+            ['website' => 'javascript:alert(1)'],
+            ['website' => 'ftp://example.org'],
+            ['website' => 'https://admin:secret@example.org'],
+            ['website' => 'https://example.org/'.str_repeat('a', 200)],
+            ['website' => 'not a website'],
+        ] as $input) {
+            $this->put(route('admin.dns-server.info-page'), $input)->assertSessionHasErrors(array_keys($input));
+        }
+
+        $this->assertNull($agent->last('dns.info_page'));
+    }
+
+    public function test_the_information_page_stays_as_it_is_when_the_agent_cannot_write_it()
+    {
+        $agent = $this->agent();
+        $agent->failure = 'no answer';
+
+        $this->actingAs($this->admin())
+            ->put(route('admin.dns-server.info-page'), ['name' => 'Contoh Hosting'])
+            ->assertSessionHasErrors('name');
+
+        $this->assertDatabaseMissing('settings', ['key' => DnsInfoPageService::SETTING]);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'dns.info_page_changed']);
+    }
+
+    public function test_the_information_page_follows_an_update_and_the_default_language()
+    {
+        $agent = $this->agent();
+        Setting::query()->create(['key' => DnsInfoPageService::SETTING, 'value' => ['name' => 'Contoh Hosting', 'website' => '']]);
+
+        $this->artisan('rayxo:sync-dns-cluster')->assertSuccessful();
+        $this->assertSame(['Contoh Hosting', 'en'], [$agent->last('dns.info_page')['name'], $agent->last('dns.info_page')['locale']]);
+
+        $this->actingAs($this->admin())->put(route('admin.server-settings.locale'), ['locale' => 'id'])->assertSessionHasNoErrors();
+        $this->assertSame(['Contoh Hosting', 'id'], [$agent->last('dns.info_page')['name'], $agent->last('dns.info_page')['locale']]);
+
+        // The DNS server itself does not need the page.
+        $agent->failure = 'no answer';
+        $agent->failing = 'dns.info_page';
+        $this->artisan('rayxo:sync-dns-cluster')->assertSuccessful();
+        $this->put(route('admin.server-settings.locale'), ['locale' => 'en'])->assertSessionHasNoErrors()->assertRedirect();
+    }
+
+    public function test_a_hosting_server_has_no_information_page()
+    {
+        config(['hosting.mode' => 'hosting']);
+        $agent = $this->agent();
+        $this->actingAs($this->admin());
+
+        $this->put(route('admin.dns-server.info-page'), ['name' => 'Contoh Hosting'])->assertNotFound();
+        $this->put(route('admin.server-settings.locale'), ['locale' => 'id'])->assertSessionHasNoErrors();
+        $this->artisan('rayxo:sync-dns-cluster')->assertSuccessful();
+
+        $this->assertNull($agent->last('dns.info_page'));
     }
 
     public function test_only_alerts_that_can_happen_are_offered()

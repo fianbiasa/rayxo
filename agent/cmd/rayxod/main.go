@@ -19,8 +19,10 @@ import (
 
 	"rayxo/agent/internal/actions"
 	"rayxo/agent/internal/cgroup"
+	"rayxo/agent/internal/dns"
 	"rayxo/agent/internal/files"
 	"rayxo/agent/internal/firewall"
+	"rayxo/agent/internal/infopage"
 	"rayxo/agent/internal/jail"
 	"rayxo/agent/internal/panelport"
 	"rayxo/agent/internal/peercred"
@@ -169,6 +171,7 @@ func run(logger *slog.Logger, cfg config) error {
 	}
 
 	jails := jail.New(jail.DefaultConfig())
+	page := infopage.New(infopage.DefaultConfig(dns.New(dns.DefaultConfig()).Answers))
 
 	terminals, err := listenTerminals(logger, cfg, executable, jails)
 	if err != nil {
@@ -195,6 +198,7 @@ func run(logger *slog.Logger, cfg config) error {
 		PanelPort:   ports,
 		Firewall:    fw,
 		Jails:       jails,
+		InfoPage:    page,
 	}
 
 	if terminals != nil {
@@ -222,6 +226,10 @@ func run(logger *slog.Logger, cfg config) error {
 	// Reverts a firewall change tried but not confirmed in time, also after
 	// the agent restarted in the meantime.
 	go fw.Watch(ctx, 15*time.Second)
+
+	// Keeps the page at a DNS server's host name saying whether it answers; a
+	// hosting server has no such page.
+	go page.Watch(ctx, time.Minute)
 
 	var serving sync.WaitGroup
 

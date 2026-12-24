@@ -127,6 +127,7 @@ export const auditActionLabels: Record<string, TranslationKey> = {
     'dns.source_code_shown': tk('Join code shown'),
     'dns.source_code_renewed': tk('New join code made'),
     'dns.source_removed': tk('Hosting server removed'),
+    'dns.info_page_changed': tk('Information page changed'),
     'dns.zone_claimed': tk('Domain taken from another server'),
     'mail_domain.enabled': tk('Domain email turned on'),
     'mail_domain.mode_updated': tk('Domain mail receiver changed'),

@@ -18,6 +18,7 @@ import (
 	"rayxo/agent/internal/files"
 	"rayxo/agent/internal/firewall"
 	"rayxo/agent/internal/gitdeploy"
+	"rayxo/agent/internal/infopage"
 	"rayxo/agent/internal/ioncube"
 	"rayxo/agent/internal/jail"
 	"rayxo/agent/internal/mail"
@@ -62,6 +63,9 @@ type Config struct {
 	// Jails holds the SSH jails; web terminals start in them, so rayxod uses
 	// the same manager for both. nil makes one for the real server.
 	Jails *jail.Manager
+	// InfoPage is the page at the host name of a DNS server; rayxod also keeps
+	// it current. nil makes one for the real server.
+	InfoPage *infopage.Manager
 	// Terminals hands out the tickets of web terminals; nil when this server
 	// cannot serve them.
 	Terminals terminalServer
@@ -139,7 +143,14 @@ func Register(registry *rpc.Registry, config Config) {
 		registry.Register(name, method)
 	}
 
-	for name, method := range dnsMethods(dns.New(dns.DefaultConfig())) {
+	names := dns.New(dns.DefaultConfig())
+
+	page := config.InfoPage
+	if page == nil {
+		page = infopage.New(infopage.DefaultConfig(names.Answers))
+	}
+
+	for name, method := range dnsMethods(names, page) {
 		registry.Register(name, method)
 	}
 

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="{{.Settings.Locale}}">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="robots" content="noindex, nofollow" />
+        <meta http-equiv="refresh" content="60" />
+        <title>
+            {{with .Settings.Name}}{{.}} · {{end}}{{.Settings.Hostname}}
+        </title>
+        <link rel="icon" href="data:," />
+        <style>
+            :root {
+                color-scheme: light dark;
+                --page: #f4f6f9;
+                --card: #fff;
+                --line: #e3e7ee;
+                --ink: #182234;
+                --quiet: #5a6679;
+                --link: #1f5fd0;
+                --good: #0f7a4d;
+                --good-soft: #e5f5ed;
+                --bad: #b3261e;
+                --bad-soft: #fcebea;
+            }
+            @media (prefers-color-scheme: dark) {
+                :root {
+                    --page: #0f141d;
+                    --card: #171e2a;
+                    --line: #283243;
+                    --ink: #e9edf4;
+                    --quiet: #9aa7bb;
+                    --link: #8db4ff;
+                    --good: #5fd3a0;
+                    --good-soft: #12301f;
+                    --bad: #ff9c94;
+                    --bad-soft: #3a1917;
+                }
+            }
+            * {
+                box-sizing: border-box;
+            }
+            body {
+                margin: 0;
+                min-height: 100vh;
+                display: grid;
+                place-items: center;
+                padding: 24px 16px;
+                background: var(--page);
+                color: var(--ink);
+                font:
+                    16px/1.55 system-ui,
+                    -apple-system,
+                    'Segoe UI',
+                    Roboto,
+                    'Helvetica Neue',
+                    Arial,
+                    sans-serif;
+            }
+            main {
+                width: 100%;
+                max-width: 480px;
+                background: var(--card);
+                border: 1px solid var(--line);
+                border-radius: 14px;
+                padding: 28px;
+            }
+            h1 {
+                margin: 0;
+                font-size: 24px;
+                line-height: 1.25;
+                overflow-wrap: anywhere;
+            }
+            .kind {
+                margin: 4px 0 0;
+                color: var(--quiet);
+            }
+            .status {
+                display: flex;
+                gap: 12px;
+                margin: 22px 0;
+                padding: 14px 16px;
+                border-radius: 10px;
+                background: var(--good-soft);
+            }
+            .status svg {
+                flex: none;
+                width: 22px;
+                height: 22px;
+                margin-top: 1px;
+                color: var(--good);
+            }
+            .status strong {
+                display: block;
+                color: var(--good);
+            }
+            .status span {
+                font-size: 15px;
+            }
+            .trouble {
+                background: var(--bad-soft);
+            }
+            .trouble svg,
+            .trouble strong {
+                color: var(--bad);
+            }
+            dl {
+                margin: 0;
+            }
+            dl div {
+                display: flex;
+                flex-wrap: wrap;
+                justify-content: space-between;
+                gap: 2px 16px;
+                padding: 10px 0;
+                border-top: 1px solid var(--line);
+            }
+            dt {
+                color: var(--quiet);
+            }
+            dd {
+                margin: 0;
+                overflow-wrap: anywhere;
+                font-variant-numeric: tabular-nums;
+            }
+            a {
+                color: var(--link);
+            }
+            footer {
+                margin-top: 14px;
+                color: var(--quiet);
+                font-size: 14px;
+            }
+        </style>
+    </head>
+    <body>
+        <main>
+            <h1>{{or .Settings.Name .Settings.Hostname}}</h1>
+            <p class="kind">{{.Text.Server}}</p>
+            {{- if .Answers}}
+            <div class="status">
+                <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                >
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="m8.5 12.5 2.5 2.5 5-5.5" />
+                </svg>
+                <div>
+                    <strong>{{.Text.Working}}</strong
+                    ><span>{{.Text.WorkingDetail}}</span>
+                </div>
+            </div>
+            {{- else}}
+            <div class="status trouble">
+                <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                >
+                    <path d="M12 3 2 20.5h20z" />
+                    <path d="M12 10v4.5" />
+                    <path d="M12 17.5h.01" />
+                </svg>
+                <div>
+                    <strong>{{.Text.Trouble}}</strong
+                    ><span>{{.Text.TroubleDetail}}</span>
+                </div>
+            </div>
+            {{- end}}
+            <dl>
+                <div>
+                    <dt>{{.Text.Nameserver}}</dt>
+                    <dd>{{.Settings.Hostname}}</dd>
+                </div>
+                {{- with .Settings.Address}}
+                <div>
+                    <dt>{{$.Text.Address}}</dt>
+                    <dd>{{.}}</dd>
+                </div>
+                {{- end}} {{- if .Settings.Website}}
+                <div>
+                    <dt>{{.Text.Website}}</dt>
+                    <dd>
+                        <a href="{{.Settings.Website}}" rel="noopener"
+                            >{{.WebsiteHost}}</a
+                        >
+                    </dd>
+                </div>
+                {{- end}}
+                <div>
+                    <dt>{{.Text.Checked}}</dt>
+                    <dd>
+                        <time datetime="{{.CheckedISO}}">{{.Checked}}</time>
+                    </dd>
+                </div>
+            </dl>
+            <footer>{{.Text.Footer}}</footer>
+        </main>
+    </body>
+</html>

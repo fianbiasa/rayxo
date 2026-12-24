@@ -47,7 +47,7 @@ func TestACronJobMovesIntoTheAccountsSlice(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := "/usr/bin/busctl call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartTransientUnit ssa(sv)a(sa(sv)) rayxo-cron-budi-4242.scope fail 4 PIDs au 1 4242 Slice s rayxo-budi.slice Description s Cron job of budi (rayxo) OOMPolicy s continue 0"
+	want := "/usr/bin/busctl call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartTransientUnit ssa(sv)a(sa(sv)) rayxo-cron-budi-4242.scope fail 5 PIDs au 1 4242 Slice s rayxo-budi.slice Description s Cron job of budi (rayxo) OOMPolicy s continue CollectMode s inactive-or-failed 0"
 	if len(*calls) != 1 || (*calls)[0] != want {
 		t.Errorf("calls = %q", *calls)
 	}
@@ -60,7 +60,7 @@ func TestAWebTerminalMovesIntoTheAccountsSlice(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := "/usr/bin/busctl call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartTransientUnit ssa(sv)a(sa(sv)) rayxo-terminal-budi-4242.scope fail 4 PIDs au 1 4242 Slice s rayxo-budi.slice Description s Web terminal of budi (rayxo) OOMPolicy s continue 0"
+	want := "/usr/bin/busctl call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartTransientUnit ssa(sv)a(sa(sv)) rayxo-terminal-budi-4242.scope fail 5 PIDs au 1 4242 Slice s rayxo-budi.slice Description s Web terminal of budi (rayxo) OOMPolicy s continue CollectMode s inactive-or-failed 0"
 	if len(*calls) != 1 || (*calls)[0] != want {
 		t.Errorf("calls = %q", *calls)
 	}

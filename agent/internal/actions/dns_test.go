@@ -9,6 +9,7 @@ import (
 
 	"rayxo/agent/internal/dns"
 	"rayxo/agent/internal/drift"
+	"rayxo/agent/internal/infopage"
 	"rayxo/agent/internal/rpc"
 )
 
@@ -95,7 +96,7 @@ func callDNS(t *testing.T, server *fakeDNSServer, method string, params any) err
 		t.Fatal(err)
 	}
 
-	handler := dnsMethods(server)[method]
+	handler := dnsMethods(server, &fakeInfoPage{})[method]
 
 	key, err := handler.LockKey(raw)
 	if err != nil {
@@ -118,6 +119,7 @@ func TestDNSMethodsAreRegistered(t *testing.T) {
 	for _, name := range []string{
 		"dns.sync_zone", "dns.delete_zone", "dns.cluster_apply", "dns.cluster_status", "dns.sources_apply",
 		"dns.sources_status", "dns.sources_refresh", "dns.claim_zone", "dns.zone_records", "dns.lookup",
+		"dns.info_page",
 	} {
 		if !slices.Contains(registry.Names(), name) {
 			t.Fatalf("%s is not registered", name)
@@ -197,7 +199,11 @@ func TestDNSServerErrorsFailTheAction(t *testing.T) {
 // clusterCall calls a method that needs no account and returns its answer as
 // JSON.
 func clusterCall(server *fakeDNSServer, method, params string) (string, error) {
-	result, err := dnsMethods(server)[method].Handler(context.Background(), json.RawMessage(params))
+	return infoPageCall(server, &fakeInfoPage{}, method, params)
+}
+
+func infoPageCall(server *fakeDNSServer, page infoPage, method, params string) (string, error) {
+	result, err := dnsMethods(server, page)[method].Handler(context.Background(), json.RawMessage(params))
 	if err != nil {
 		return "", err
 	}
@@ -278,5 +284,42 @@ func TestAFailedDNSClusterChangeSaysWhy(t *testing.T) {
 	var failure *rpc.Error
 	if !errors.As(err, &failure) || failure.Code != rpc.CodeActionFailed || failure.Message != "PowerDNS is down" {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// fakeInfoPage keeps the settings it is given.
+type fakeInfoPage struct {
+	applied []infopage.Settings
+}
+
+func (f *fakeInfoPage) Apply(_ context.Context, settings infopage.Settings) error {
+	f.applied = append(f.applied, settings)
+
+	return nil
+}
+
+func TestTheInfoPageGetsOnlySettingsItCanShow(t *testing.T) {
+	page := &fakeInfoPage{}
+
+	if _, err := infoPageCall(&fakeDNSServer{}, page, "dns.info_page", `{"hostname": "ns1.example.net", "address": "192.0.2.1", "name": "Contoh Hosting", "website": "https://example.net", "locale": "id"}`); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, params := range []string{
+		`{"hostname": "ns1.example.net", "website": "javascript:alert(1)", "locale": "id"}`,
+		`{"hostname": "../etc", "locale": "id"}`,
+		`{"hostname": "ns1.example.net", "locale": "id", "page": "/etc/passwd"}`,
+	} {
+		_, err := infoPageCall(&fakeDNSServer{}, page, "dns.info_page", params)
+
+		var failure *rpc.Error
+		if !errors.As(err, &failure) || failure.Code != rpc.CodeInvalidParams {
+			t.Errorf("%s: %v", params, err)
+		}
+	}
+
+	want := infopage.Settings{Hostname: "ns1.example.net", Address: "192.0.2.1", Name: "Contoh Hosting", Website: "https://example.net", Locale: "id"}
+	if !slices.Equal(page.applied, []infopage.Settings{want}) {
+		t.Fatalf("applied = %+v", page.applied)
 	}
 }

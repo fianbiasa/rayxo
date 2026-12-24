@@ -6,6 +6,7 @@ import (
 
 	"rayxo/agent/internal/dns"
 	"rayxo/agent/internal/drift"
+	"rayxo/agent/internal/infopage"
 	"rayxo/agent/internal/rpc"
 	"rayxo/agent/internal/validate"
 )
@@ -27,6 +28,12 @@ type dnsServer interface {
 	ZoneRecords(ctx context.Context, name string) ([]dns.ZoneRecord, bool, error)
 
 	LookupDomain(ctx context.Context, domain string, servers []dns.LookupServer) (dns.Lookup, error)
+}
+
+// infoPage is the page at a DNS server's host name. infopage.Manager
+// implements it.
+type infoPage interface {
+	Apply(ctx context.Context, settings infopage.Settings) error
 }
 
 // syncZoneParams are the params of dns.sync_zone: a zone of the account
@@ -63,13 +70,14 @@ func (p deleteZoneParams) validate() error {
 // dnsActions implements the dns.* methods.
 type dnsActions struct {
 	server dnsServer
+	page   infoPage
 }
 
 // dnsMethods returns the dns.* methods by name. They lock the account like
 // the web.* methods. Zones live in PowerDNS only, so they need no Linux
 // account: the zones of an account that is already gone can be deleted.
-func dnsMethods(server dnsServer) map[string]rpc.Method {
-	actions := dnsActions{server: server}
+func dnsMethods(server dnsServer, page infoPage) map[string]rpc.Method {
+	actions := dnsActions{server: server, page: page}
 
 	return map[string]rpc.Method{
 		"dns.sync_zone":   {Handler: actions.syncZone, LockKey: webLockKey[syncZoneParams]},
@@ -86,6 +94,7 @@ func dnsMethods(server dnsServer) map[string]rpc.Method {
 		"dns.sources_refresh": {Handler: actions.refreshSources},
 		"dns.claim_zone":      {Handler: actions.claimZone},
 		"dns.zone_records":    {Handler: actions.zoneRecords},
+		"dns.info_page":       {Handler: actions.applyInfoPage},
 
 		"dns.lookup": {Handler: actions.lookup},
 	}
@@ -187,6 +196,21 @@ func (d dnsActions) sourcesStatus(ctx context.Context, raw json.RawMessage) (any
 	}
 
 	return dnsResult(d.server.SourcesStatus(ctx))
+}
+
+// applyInfoPage implements dns.info_page: what visitors of this DNS server's
+// host name see.
+func (d dnsActions) applyInfoPage(ctx context.Context, raw json.RawMessage) (any, error) {
+	var settings infopage.Settings
+	if err := rpc.DecodeParams(raw, &settings); err != nil {
+		return nil, err
+	}
+
+	if err := settings.Validate(); err != nil {
+		return nil, rpc.Errorf(rpc.CodeInvalidParams, "invalid params: %v", err)
+	}
+
+	return dnsResult(struct{}{}, d.page.Apply(ctx, settings))
 }
 
 // refreshSources implements dns.sources_refresh: zones whose first owner let

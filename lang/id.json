@@ -3784,5 +3784,16 @@
     "Check them on the Servers page": "Cek di halaman Server",
     "Every domain has one server": "Setiap domain ada di satu server",
     "Choose which one answers": "Pilih yang menjawab",
-    "A DNS server and a hosting server stop answering each other, or do not give the same answers.": "DNS server dan server hosting berhenti saling menjawab, atau jawabannya tidak sama."
+    "A DNS server and a hosting server stop answering each other, or do not give the same answers.": "DNS server dan server hosting berhenti saling menjawab, atau jawabannya tidak sama.",
+    "Information page changed": "Halaman info diganti",
+    "Information page": "Halaman info",
+    "Visitors who open this server's hostname see this page: whose server it is and whether DNS works, checked every minute. It does not say where the panel is.": "Pengunjung yang membuka hostname server ini melihat halaman ini: milik siapa servernya dan apakah DNS berjalan, dicek setiap menit. Alamat panel tidak disebutkan.",
+    "Business name (optional)": "Nama bisnis (opsional)",
+    "Website (optional)": "Website (opsional)",
+    "Save page": "Simpan halaman",
+    "Open the page": "Buka halaman",
+    "Information page saved.": "Halaman info disimpan.",
+    "The information page could not be changed: :detail": "Halaman info tidak bisa diubah: :detail",
+    "Enter the website without a username or password.": "Isi alamat website tanpa username atau password.",
+    "Enter the full address of a website, such as https://example.com.": "Isi alamat lengkap website, misalnya https://example.com."
 }
