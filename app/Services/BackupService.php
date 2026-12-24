@@ -61,6 +61,7 @@ class BackupService
         private PostgresService $postgres,
         private GitDeployService $git,
         private DnssecService $dnssec,
+        private DnsBackupService $dnsRecords,
     ) {}
 
     /**
@@ -456,6 +457,9 @@ class BackupService
             // The keys of the zones with DNSSEC, so that an account made
             // again still fits the DS records at the registrars.
             'dnssec' => $this->dnssec->backupSettings($account),
+            // The records of the zones, so that those the owner added come
+            // back, also on another server.
+            'dns' => $this->dnsRecords->backupSettings($account),
             // Each Node.js app's entry and environment, so a restore runs it
             // again.
             'node_apps' => $this->nodeApps->backupSettings($account),
@@ -486,6 +490,9 @@ class BackupService
                     'password' => $user->password,
                     'databases' => $user->databases->pluck('name')->sort()->values()->all(),
                 ])->all(),
+            // The domains whose mail is set up, and which leave it to another
+            // service.
+            'mail_domains' => $this->mail->backupSettings($account),
             'mailboxes' => $mailboxes->map(fn (Mailbox $mailbox): array => [
                 'domain' => $mailbox->mailDomain->domain->name,
                 'local_part' => $mailbox->local_part,

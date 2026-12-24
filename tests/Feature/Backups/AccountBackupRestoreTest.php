@@ -223,8 +223,9 @@ class AccountBackupRestoreTest extends TestCase
 
         $restore = AccountRestore::query()->sole();
         $this->assertSame(AccountRestore::STATUS_WAITING, $restore->status);
-        $this->assertCount(1, $restore->skipped);
+        $this->assertCount(2, $restore->skipped);
         $this->assertStringStartsWith('taken.example: ', $restore->skipped[0]);
+        $this->assertStringStartsWith('DNS records: the backup was made before backups held them', $restore->skipped[1]);
         $this->assertSame(['account.create'], Task::query()->pluck('action')->all());
         $this->assertDatabaseHas(AuditLog::class, ['action' => 'backup.account_restored', 'actor_id' => $this->admin->id]);
 
@@ -241,7 +242,7 @@ class AccountBackupRestoreTest extends TestCase
         $this->assertSame(1, $account->cronJobs()->where('enabled', false)->count());
         $this->assertSame(['billing', 'sales'], $account->domains()->where('name', 'lama.example')->sole()->mailDomain->forwarders()->orderBy('local_part')->pluck('local_part')->all());
         $this->assertSame('owner@example.net,boss@example.net', $account->domains()->where('name', 'lama.example')->sole()->mailDomain->forwarders()->where('local_part', 'billing')->value('destinations'));
-        $this->assertStringStartsWith('broken@lama.example: ', $restore->fresh()->skipped[1]);
+        $this->assertStringStartsWith('broken@lama.example: ', $restore->fresh()->skipped[2]);
 
         $restoreTask = Task::query()->where('action', 'backup.server_restore')->sole();
         $this->assertSame(['username' => 'lama', 'name' => $backup->name, 'files' => true, 'email' => true, 'databases' => ['lama_shop']], $restoreTask->payload);

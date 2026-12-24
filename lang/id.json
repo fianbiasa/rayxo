@@ -3883,5 +3883,13 @@
     "Digest": "Digest",
     "Flags": "Flags",
     "Protocol": "Protocol",
-    "Public Key": "Public Key"
+    "Public Key": "Public Key",
+    "This account was deleted. It is created again with the same username under :owner, then its domains (:domains) with their DNS records, databases (:databases), email accounts (:mailboxes), forwarders, cron jobs, files and email contents come back. DNS records that pointed at the server of the backup point at this one. FTP accounts, SSH keys and redirects have to be set up again.": "Akun ini sudah dihapus. Akun dibuat lagi dengan username yang sama untuk :owner, lalu domain (:domains) beserta record DNS-nya, database (:databases), akun email (:mailboxes), forwarder, cron job, file, dan isi email kembali. Record DNS yang tadinya mengarah ke server asal backup jadi mengarah ke server ini. Akun FTP, SSH key, dan redirect perlu diatur lagi.",
+    "DNS records: the backup was made before backups held them, so the domains have the default ones. Add your own records again.": "Record DNS: backup ini dibuat sebelum record DNS ikut disimpan, jadi domainnya memakai record bawaan. Tambahkan lagi record buatan sendiri.",
+    "DNS records of :domain: there were too many to keep in the backup, so it has the default ones.": "Record DNS :domain: terlalu banyak untuk disimpan di backup, jadi domain ini memakai record bawaan.",
+    "DNS records of :domain: only the first :max came back.": "Record DNS :domain: hanya :max yang pertama yang kembali.",
+    "More DNS records left out: :count.": "Record DNS lain yang tidak ikut: :count.",
+    "A DNS record of :domain": "Sebuah record DNS :domain",
+    "It is not a record this panel can read.": "Isinya bukan record yang bisa dibaca panel ini.",
+    "DNS record :name (:type) of :domain": "Record DNS :name (:type) milik :domain"
 }

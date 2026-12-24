@@ -23,12 +23,13 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Deleted hosting accounts made again from a backup the server keeps, with
- * the username they had. The account and its websites are created first,
- * from the panel's settings in the backup; the websites get no default
- * page when their files come from the backup. Once the account exists on the
- * server, its databases with their users, its mailboxes, forwarders and
- * cron jobs come back, and then its files, mail and the data of its
- * databases, in a task that waits for everything before it. Its Node.js
+ * the username they had. The account, its websites and their DNS records
+ * are created first, from the panel's settings in the backup; the websites
+ * get no default page when their files come from the backup. Once the
+ * account exists on the server, its databases with their users, its
+ * mailboxes, forwarders and cron jobs come back, and then its files, mail
+ * and the data of its databases, in a task that waits for everything
+ * before it. Its Node.js
  * apps come back too, and are turned on once that task is done.
  */
 class AccountRestoreService
@@ -48,6 +49,8 @@ class AccountRestoreService
         private PythonAppService $pythonApps,
         private GitDeployService $git,
         private DnssecService $dnssec,
+        private DnsBackupService $dnsRecords,
+        private MailService $mail,
     ) {}
 
     /**
@@ -149,6 +152,7 @@ class AccountRestoreService
                 'status' => AccountRestore::STATUS_WAITING,
                 'skipped' => [
                     ...$this->bringBackDomains($account, $domains, $primary['name'] ?? null, $actor),
+                    ...$this->dnsRecords->bringBack($account, $described['settings']),
                     ...$this->dnssec->bringBack($account, $described['settings']),
                 ],
             ])->save();
@@ -180,6 +184,7 @@ class AccountRestoreService
 
             DB::transaction(function () use ($account, $restore, $backup, $described, $actor): void {
                 [$files, $email, $postgres, $ownerless] = $this->backups->prepareRestore($account, $described, $described['files'], $described['email'], $described['databases'], $described['postgres_databases'], $actor);
+                $this->mail->bringBackDomains($account, $described['settings'], $actor);
 
                 $skipped = [
                     ...($restore->skipped ?? []),

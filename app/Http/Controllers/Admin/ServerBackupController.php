@@ -487,6 +487,9 @@ class ServerBackupController extends Controller
                 'package_id' => $packages->firstWhere('name', $saved['package'])?->id,
                 'packages' => $packages->map(fn (Package $package): array => ['id' => $package->id, 'name' => $package->name])->all(),
                 'domains' => collect((array) ($inspected['settings']['domains'] ?? []))->pluck('name')->filter(fn (mixed $name): bool => is_string($name))->values()->all(),
+                // Backups made before they held the DNS records bring back
+                // the default ones.
+                'dns_records' => is_array($inspected['settings']['dns'] ?? null),
             ],
         ];
     }
