@@ -41,9 +41,22 @@ class DnsService
     public const NAMESERVERS = 'dns.nameservers';
 
     /**
-     * The TTL of the records the template makes, in seconds.
+     * The TTL of the records the panel makes, in seconds: a change is on the
+     * whole internet within minutes.
      */
-    public const DEFAULT_TTL = 3600;
+    public const DEFAULT_TTL = 300;
+
+    /**
+     * The TTL of NS records, which hardly ever change; the agent gives those
+     * of the zone itself the same.
+     */
+    public const NAMESERVER_TTL = 3600;
+
+    /**
+     * How long resolvers remember that a name does not exist, in seconds (the
+     * last number of the SOA, which the agent writes).
+     */
+    public const NEGATIVE_TTL = 300;
 
     /**
      * The template RAYXO ships, which the admin can go back to. Names are
@@ -1053,6 +1066,10 @@ class DnsService
         $account = $zone->account;
         $key = $zone->signingKey();
 
+        if ($action === 'dns.sync_zone') {
+            $this->rememberOldAnswers($zone);
+        }
+
         $records = array_values($zone->records()
             ->orderBy('name')
             ->orderBy('type')
@@ -1068,6 +1085,28 @@ class DnsService
             'records' => $key === null ? $records : $this->withZonesBelow($zone, $records),
             ...($key === null ? [] : ['dnssec_key' => $key]),
         ], $account, $actor);
+    }
+
+    /**
+     * Keep until when resolvers may have answers with a longer TTL than the
+     * zone has from now on, for the DS record of DNSSEC: those from before the
+     * signatures have to be gone first ({@see DnssecService}).
+     */
+    private function rememberOldAnswers(DnsZone $zone): void
+    {
+        $longest = $zone->longestTtl();
+
+        if ($zone->longest_ttl === $longest) {
+            return;
+        }
+
+        // The answers of a zone that is signed already have signatures.
+        if ($zone->longest_ttl > $longest && $zone->dnssec_settled_at === null) {
+            $until = now()->addSeconds($zone->longest_ttl);
+            $zone->forceFill(['old_answers_until' => $zone->old_answers_until?->isAfter($until) ? $zone->old_answers_until : $until]);
+        }
+
+        $zone->forceFill(['longest_ttl' => $longest])->save();
     }
 
     /**
@@ -1101,7 +1140,7 @@ class DnsService
             $records = array_values(array_filter($records, fn (array $record): bool => $record['name'] !== $other->name && ! str_ends_with($record['name'], '.'.$other->name)));
 
             foreach ($this->nameserversFor($other->account) as $nameserver) {
-                $records[] = ['name' => $other->name, 'type' => 'NS', 'content' => $nameserver, 'ttl' => self::DEFAULT_TTL, 'priority' => 0];
+                $records[] = ['name' => $other->name, 'type' => 'NS', 'content' => $nameserver, 'ttl' => self::NAMESERVER_TTL, 'priority' => 0];
             }
         }
 

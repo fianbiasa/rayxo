@@ -227,7 +227,7 @@ class DnsRecordBackupTest extends TestCase
     {
         $this->makeAgain($this->settings(array_fill(0, DnsBackupService::MAX_NOTES + 5, ['www.lama.example', 'A', 'broken'])));
 
-        $this->assertContains(['www.lama.example', 'A', '198.51.100.20', 3600, null], $this->recordsOf('lama.example'));
+        $this->assertContains(['www.lama.example', 'A', '198.51.100.20', 300, null], $this->recordsOf('lama.example'));
 
         $skipped = AccountRestore::query()->sole()->skipped;
         $this->assertCount(DnsBackupService::MAX_NOTES + 1, $skipped);
@@ -254,7 +254,7 @@ class DnsRecordBackupTest extends TestCase
 
         $this->restoreAccount($backup);
 
-        $this->assertContains(['www.lama.example', 'A', '198.51.100.20', 3600, null], $this->recordsOf('lama.example'));
+        $this->assertContains(['www.lama.example', 'A', '198.51.100.20', 300, null], $this->recordsOf('lama.example'));
         $this->assertSame(['DNS records: the backup was made before backups held them, so the domains have the default ones. Add your own records again.'], AccountRestore::query()->sole()->skipped);
     }
 
@@ -270,7 +270,7 @@ class DnsRecordBackupTest extends TestCase
 
         $this->restoreAccount($backup);
 
-        $this->assertContains(['www.lama.example', 'A', '198.51.100.20', 3600, null], $this->recordsOf('lama.example'));
+        $this->assertContains(['www.lama.example', 'A', '198.51.100.20', 300, null], $this->recordsOf('lama.example'));
         $this->assertSame(['DNS records of lama.example: there were too many to keep in the backup, so it has the default ones.'], AccountRestore::query()->sole()->skipped);
     }
 
@@ -278,7 +278,7 @@ class DnsRecordBackupTest extends TestCase
     {
         $this->makeAgain([...$this->settings([]), 'dns' => null]);
 
-        $this->assertContains(['www.lama.example', 'A', '198.51.100.20', 3600, null], $this->recordsOf('lama.example'));
+        $this->assertContains(['www.lama.example', 'A', '198.51.100.20', 300, null], $this->recordsOf('lama.example'));
         $this->assertSame([], AccountRestore::query()->sole()->skipped);
     }
 
@@ -306,10 +306,10 @@ class DnsRecordBackupTest extends TestCase
         event(new AgentTaskFinished($applied));
 
         $this->assertSame([
-            ['_dmarc.lama.example', 'TXT', 'v=DMARC1; p=none', 3600, null],
+            ['_dmarc.lama.example', 'TXT', 'v=DMARC1; p=none', 300, null],
             ['lama.example', 'MX', 'smtp.google.com', 3600, 1],
             ['lama.example', 'TXT', 'v=spf1 include:_spf.google.com -all', 3600, null],
-            ['rayxo._domainkey.lama.example', 'TXT', 'v=DKIM1; k=rsa; p=bmV3', 3600, null],
+            ['rayxo._domainkey.lama.example', 'TXT', 'v=DKIM1; k=rsa; p=bmV3', 300, null],
         ], $this->recordsOf('lama.example'));
     }
 

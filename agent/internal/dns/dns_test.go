@@ -380,7 +380,7 @@ func TestSyncCreatesTheZoneInPowerDNSForm(t *testing.T) {
 		"example.com. MX 3600 10 mail.example.com.",
 		"example.com. NS 3600 ns1.example.net.",
 		"example.com. NS 3600 ns2.example.net.",
-		"example.com. SOA 3600 ns1.example.net. hostmaster.example.com. 1 10800 3600 604800 3600",
+		"example.com. SOA 3600 ns1.example.net. hostmaster.example.com. 1 10800 3600 604800 300",
 		`example.com. TXT 3600 "v=spf1 a mx ~all"`,
 		"ftp.example.com. CNAME 600 example.com.",
 		"www.example.com. A 3600 203.0.113.10",
@@ -431,7 +431,7 @@ func TestSyncReplacesChangedRecordsAndRemovesOldOnes(t *testing.T) {
 		"example.com. A 3600 203.0.113.10",
 		"example.com. NS 3600 ns1.example.net.",
 		"example.com. NS 3600 ns2.example.net.",
-		"example.com. SOA 3600 ns1.example.net. hostmaster.example.com. 2 10800 3600 604800 3600",
+		"example.com. SOA 3600 ns1.example.net. hostmaster.example.com. 2 10800 3600 604800 300",
 		"www.example.com. A 300 203.0.113.20",
 		"www.example.com. A 300 203.0.113.21",
 	}
@@ -462,7 +462,7 @@ func TestNewNameserversMoveTheSOA(t *testing.T) {
 	got := strings.Join(fake.records("example.com."), "\n")
 	for _, line := range []string{
 		"example.com. NS 3600 ns1.example.org.",
-		"example.com. SOA 3600 ns1.example.org. hostmaster.example.com. 2 10800 3600 604800 3600",
+		"example.com. SOA 3600 ns1.example.org. hostmaster.example.com. 2 10800 3600 604800 300",
 	} {
 		if !strings.Contains(got, line) {
 			t.Fatalf("records lack %q:\n%s", line, got)

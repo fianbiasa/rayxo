@@ -40,6 +40,7 @@ Schedule::command('rayxo:clean-transfers')->hourly()->withoutOverlapping();
 Schedule::command('rayxo:run-backups')->hourly()->withoutOverlapping();
 Schedule::command('rayxo:measure-domain-disk')->hourly()->withoutOverlapping();
 Schedule::command('rayxo:check-dnssec')->hourlyAt(25)->withoutOverlapping(120);
+Schedule::command('rayxo:check-dnssec --waiting')->everyFiveMinutes()->withoutOverlapping(10);
 Schedule::command('model:prune', ['--model' => [WebmailSession::class, BandwidthUsage::class, DomainBandwidth::class, UsageSnapshot::class, ResourceUsage::class]])->hourly()->withoutOverlapping();
 Schedule::command('rayxo:recount-ftp-quotas')->dailyAt('03:40')->withoutOverlapping();
 Schedule::command('rayxo:sync-mail-ssl')->dailyAt('04:20')->withoutOverlapping();

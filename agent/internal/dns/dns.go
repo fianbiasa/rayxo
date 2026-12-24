@@ -54,8 +54,9 @@ const (
 	MaxTXT = 4000
 
 	// soaTimers are the SOA's refresh, retry, expire and negative-answer
-	// TTL; zoneTTL is the TTL of the SOA and the zone's NS records.
-	soaTimers = "10800 3600 604800 3600"
+	// TTL (DnsService::NEGATIVE_TTL in the panel); zoneTTL is the TTL of the
+	// SOA and the zone's NS records.
+	soaTimers = "10800 3600 604800 300"
 	zoneTTL   = 3600
 
 	// challengeTTL is the TTL of an ACME challenge record.

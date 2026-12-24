@@ -45,12 +45,12 @@ class DnsZoneTest extends TestCase
             'zone' => 'example.com',
             'nameservers' => ['ns1.example.net', 'ns2.example.net'],
             'records' => [
-                ['name' => 'example.com', 'type' => 'A', 'content' => '203.0.113.10', 'ttl' => 3600, 'priority' => 0],
-                ['name' => 'example.com', 'type' => 'MX', 'content' => 'mail.example.com', 'ttl' => 3600, 'priority' => 10],
-                ['name' => 'example.com', 'type' => 'TXT', 'content' => 'v=spf1 a mx ip4:203.0.113.10 ~all', 'ttl' => 3600, 'priority' => 0],
-                ['name' => 'ftp.example.com', 'type' => 'A', 'content' => '203.0.113.10', 'ttl' => 3600, 'priority' => 0],
-                ['name' => 'mail.example.com', 'type' => 'A', 'content' => '203.0.113.10', 'ttl' => 3600, 'priority' => 0],
-                ['name' => 'www.example.com', 'type' => 'A', 'content' => '203.0.113.10', 'ttl' => 3600, 'priority' => 0],
+                ['name' => 'example.com', 'type' => 'A', 'content' => '203.0.113.10', 'ttl' => 300, 'priority' => 0],
+                ['name' => 'example.com', 'type' => 'MX', 'content' => 'mail.example.com', 'ttl' => 300, 'priority' => 10],
+                ['name' => 'example.com', 'type' => 'TXT', 'content' => 'v=spf1 a mx ip4:203.0.113.10 ~all', 'ttl' => 300, 'priority' => 0],
+                ['name' => 'ftp.example.com', 'type' => 'A', 'content' => '203.0.113.10', 'ttl' => 300, 'priority' => 0],
+                ['name' => 'mail.example.com', 'type' => 'A', 'content' => '203.0.113.10', 'ttl' => 300, 'priority' => 0],
+                ['name' => 'www.example.com', 'type' => 'A', 'content' => '203.0.113.10', 'ttl' => 300, 'priority' => 0],
             ],
         ], Task::query()->where('action', 'dns.sync_zone')->sole()->payload);
     }

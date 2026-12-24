@@ -3850,6 +3850,8 @@
     "Broken": "Bermasalah",
     "Being signed": "Sedang ditandatangani",
     "Waiting for the DS record": "Menunggu DS record",
+    "Almost ready": "Hampir siap",
+    "Every nameserver answers with signatures, but resolvers may still keep answers from before, without them. With the DS record they would refuse :domain. Add it at the registrar from :time on.": "Semua nameserver sudah menjawab dengan tanda tangan, tetapi resolver mungkin masih menyimpan jawaban lama yang belum bertanda tangan. Kalau DS record sudah terpasang, resolver itu akan menolak :domain. Pasang di registrar mulai :time.",
     "Protected": "Terlindungi",
     "Wrong DS record": "DS record salah",
     "Other nameservers": "Nameserver lain",
