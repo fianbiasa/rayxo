@@ -486,10 +486,15 @@ function HostnamePanel({
                             {t('Reissue SSL for :hostname?', { hostname })}
                         </DialogTitle>
                         <DialogDescription>
-                            {t(
-                                "Let's Encrypt first checks that :hostname reaches this server through port 80. A certificate that is still valid for more than 30 days is reused; the panel and FTP then use that Let's Encrypt certificate.",
-                                { hostname },
-                            )}
+                            {isDnsServer
+                                ? t(
+                                      "Let's Encrypt first checks that :hostname reaches this server through port 80. A certificate that is still valid for more than 30 days is reused.",
+                                      { hostname },
+                                  )
+                                : t(
+                                      "Let's Encrypt first checks that :hostname reaches this server through port 80. A certificate that is still valid for more than 30 days is reused; the panel and FTP then use that Let's Encrypt certificate.",
+                                      { hostname },
+                                  )}
                         </DialogDescription>
                     </DialogHeader>
                     {actionError && (
@@ -530,9 +535,13 @@ function HostnameChangePanel({
     return (
         <Panel
             title={t('Change hostname')}
-            description={t(
-                "Everything that uses the hostname changes along with it: the panel's SSL, phpMyAdmin, FTP, the panel's email (Postfix & DKIM) and the panel's address.",
-            )}
+            description={
+                isDnsServer
+                    ? t("The panel's SSL and address change along with it.")
+                    : t(
+                          "Everything that uses the hostname changes along with it: the panel's SSL, phpMyAdmin, FTP, the panel's email (Postfix & DKIM) and the panel's address.",
+                      )
+            }
             action={
                 <Button
                     variant="secondary"

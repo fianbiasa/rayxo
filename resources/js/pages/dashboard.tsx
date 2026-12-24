@@ -568,7 +568,7 @@ function DnsServerCards({ stats }: { stats?: DnsServerStats }) {
                 icon={AlertTriangle}
                 tone="orange"
                 value={stats.silent}
-                label={t('Servers not answering')}
+                label={t('Not answering')}
                 footer={
                     stats.silent === 0
                         ? t('All servers answer')
@@ -580,7 +580,7 @@ function DnsServerCards({ stats }: { stats?: DnsServerStats }) {
                 icon={ListChecks}
                 tone="teal"
                 value={stats.clashes}
-                label={t('Domains on two servers')}
+                label={t('On two servers')}
                 footer={
                     stats.clashes === 0
                         ? t('Every domain has one server')

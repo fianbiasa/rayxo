@@ -212,7 +212,7 @@ for arch in $ARCHES; do
         "$SRC/installer/files/nginx-phpmyadmin.conf" "$SRC/installer/files/phpmyadmin-config.inc.php" \
         "$SRC/installer/files/php-fpm-webmail.conf" "$SRC/installer/files/roundcube-config.inc.php" \
         "$SRC/installer/files/pure-ftpd-mysql.conf" "$SRC/installer/files/sshd-sftp.conf" \
-        "$SRC/installer/files/logrotate.conf" "$stage/config/"
+        "$SRC/installer/files/logrotate.conf" "$SRC/installer/files/logrotate-hosting.conf" "$stage/config/"
     stamp_setup "$stage/setup.sh"
     printf '%s\n' "$VERSION" >"$stage/VERSION"
     # AGPL-3.0 asks that the license text travel with every copy.
