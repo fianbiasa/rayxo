@@ -41,9 +41,22 @@ class DnsService
     public const NAMESERVERS = 'dns.nameservers';
 
     /**
-     * The TTL of the records the template makes, in seconds.
+     * The TTL of the records the panel makes, in seconds: a change is on the
+     * whole internet within minutes.
      */
-    public const DEFAULT_TTL = 3600;
+    public const DEFAULT_TTL = 300;
+
+    /**
+     * The TTL of NS records, which hardly ever change; the agent gives those
+     * of the zone itself the same.
+     */
+    public const NAMESERVER_TTL = 3600;
+
+    /**
+     * How long resolvers remember that a name does not exist, in seconds (the
+     * last number of the SOA, which the agent writes).
+     */
+    public const NEGATIVE_TTL = 300;
 
     /**
      * The template RAYXO ships, which the admin can go back to. Names are
@@ -1101,7 +1114,7 @@ class DnsService
             $records = array_values(array_filter($records, fn (array $record): bool => $record['name'] !== $other->name && ! str_ends_with($record['name'], '.'.$other->name)));
 
             foreach ($this->nameserversFor($other->account) as $nameserver) {
-                $records[] = ['name' => $other->name, 'type' => 'NS', 'content' => $nameserver, 'ttl' => self::DEFAULT_TTL, 'priority' => 0];
+                $records[] = ['name' => $other->name, 'type' => 'NS', 'content' => $nameserver, 'ttl' => self::NAMESERVER_TTL, 'priority' => 0];
             }
         }
 

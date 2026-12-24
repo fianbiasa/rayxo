@@ -48,6 +48,9 @@ const contentPlaceholders: Record<string, string> = {
 
 const withPriority = ['MX', 'SRV'];
 
+/** The TTL of a new record, in seconds (DnsService::DEFAULT_TTL). */
+const DEFAULT_TTL = 300;
+
 /** The usual TTLs in minutes, hours or a day; any other in seconds. */
 export function ttlLabel(ttl: number): string {
     switch (ttl) {
@@ -331,7 +334,7 @@ export function DnsRecordForm({
                                 inputMode="numeric"
                                 min={60}
                                 max={604800}
-                                defaultValue={record?.ttl ?? 3600}
+                                defaultValue={record?.ttl ?? DEFAULT_TTL}
                                 required
                                 aria-invalid={errors.ttl ? true : undefined}
                             />
