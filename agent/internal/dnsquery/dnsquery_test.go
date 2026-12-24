@@ -117,7 +117,7 @@ func TestASilentServerIsAnError(t *testing.T) {
 }
 
 func TestBrokenAnswersAreErrorsNotPanics(t *testing.T) {
-	question, _, err := newQuestion("example.com", TypeSOA)
+	question, _, err := newQuestion("example.com", TypeSOA, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,15 +136,84 @@ func TestBrokenAnswersAreErrorsNotPanics(t *testing.T) {
 }
 
 func FuzzParse(f *testing.F) {
-	question, _, _ := newQuestion("example.com", TypeTXT)
+	question, _, _ := newQuestion("example.com", TypeTXT, Options{})
 	f.Add(answerWith(question, 0, TypeTXT, []byte{3, 'a', 'b', 'c'}))
 	f.Fuzz(func(_ *testing.T, message []byte) { _, _ = parse(message) })
 }
 
 func TestNamesThatAreNotDNSNamesAreRefused(t *testing.T) {
 	for _, name := range []string{"", "a..b", string(make([]byte, 64)) + ".com"} {
-		if _, _, err := newQuestion(name, TypeSOA); err == nil {
+		if _, _, err := newQuestion(name, TypeSOA, Options{}); err == nil {
 			t.Errorf("%q was accepted", name)
 		}
+	}
+}
+
+func TestTheValueOfEveryTypeIsRead(t *testing.T) {
+	host := []byte{4, 'm', 'a', 'i', 'l', 0xc0, headerSize}
+
+	for _, test := range []struct {
+		kind uint16
+		data []byte
+		want string
+	}{
+		{TypeA, []byte{192, 0, 2, 1}, "192.0.2.1"},
+		{TypeAAAA, []byte{0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, "2001:db8::1"},
+		{TypeNS, host, "mail.example.com"},
+		{TypeCNAME, host, "mail.example.com"},
+		{TypeMX, append([]byte{0, 10}, host...), "10 mail.example.com"},
+		{TypeSRV, append([]byte{0, 10, 0, 5, 0x13, 0xc4}, host...), "10 5 5060 mail.example.com"},
+		{TypeCAA, []byte("\x00\x05issueletsencrypt.org"), "0 issue letsencrypt.org"},
+	} {
+		server := serve(t, func(question []byte) [][]byte {
+			return [][]byte{answerWith(question, 0, test.kind, test.data)}
+		})
+
+		answer, err := Ask(context.Background(), server, "example.com", test.kind)
+		if err != nil || len(answer.Records) != 1 || answer.Records[0].Text != test.want || answer.Records[0].TTL != 300 {
+			t.Errorf("type %d: answer = %+v, %v, want %q", test.kind, answer, err, test.want)
+		}
+
+		question, _, _ := newQuestion("example.com", test.kind, Options{})
+		whole := answerWith(question, 0, test.kind, test.data)
+
+		// A value cut short is an error or shorter, never a panic.
+		for size := range len(test.data) {
+			cut := append([]byte(nil), whole[:len(whole)-len(test.data)+size]...)
+			binary.BigEndian.PutUint16(cut[len(cut)-size-2:], uint16(size))
+
+			_, _ = parse(cut)
+		}
+	}
+}
+
+func TestOptionsAreAskedForAndTheAnswerIsStillRecognised(t *testing.T) {
+	// Room for the times a question is asked again.
+	questions := make(chan []byte, 8)
+
+	server := serve(t, func(question []byte) [][]byte {
+		questions <- question
+
+		// The answer to a question with options comes without them here.
+		end := headerSize + len("\x07example\x03com\x00") + 4
+		reply := answerWith(question[:end], 0, TypeA, []byte{192, 0, 2, 1})
+		reply[11] = 0
+
+		return [][]byte{reply}
+	})
+
+	answer, err := Query(context.Background(), server, "example.com", TypeA, Options{Recurse: true, Signatures: true})
+	if err != nil || len(answer.Records) != 1 {
+		t.Fatalf("answer = %+v, %v", answer, err)
+	}
+
+	asked := <-questions
+
+	if asked[2]&recursionDesired == 0 {
+		t.Error("the resolver was not asked to look elsewhere")
+	}
+
+	if options := asked[len(asked)-11:]; asked[11] != 1 || binary.BigEndian.Uint16(options[1:]) != typeOPT || options[7]&0x80 == 0 {
+		t.Errorf("the signatures were not asked for: %x", options)
 	}
 }

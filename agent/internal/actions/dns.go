@@ -28,6 +28,8 @@ type dnsServer interface {
 	ZoneRecords(ctx context.Context, name string) ([]dns.ZoneRecord, bool, error)
 
 	LookupDomain(ctx context.Context, domain string, servers []dns.LookupServer) (dns.Lookup, error)
+	CheckSignatures(ctx context.Context, zone, publicKey string, servers []dns.LookupServer) ([]dns.SignatureAnswer, error)
+	Query(ctx context.Context, name, kind string, servers []dns.QueryServer) ([]dns.QueryAnswer, error)
 }
 
 // infoPage is the page at a DNS server's host name. infopage.Manager
@@ -43,6 +45,9 @@ type syncZoneParams struct {
 	Zone        string       `json:"zone"`
 	Nameservers []string     `json:"nameservers"`
 	Records     []dns.Record `json:"records"`
+	// DNSSECKey is the key the zone is signed with; without one it has no
+	// signatures.
+	DNSSECKey string `json:"dnssec_key"`
 }
 
 func (p syncZoneParams) account() string { return p.Username }
@@ -52,7 +57,7 @@ func (p syncZoneParams) validate() error {
 }
 
 func (p syncZoneParams) zone() dns.Zone {
-	return dns.Zone{Name: p.Zone, Nameservers: p.Nameservers, Records: p.Records}
+	return dns.Zone{Name: p.Zone, Nameservers: p.Nameservers, Records: p.Records, SigningKey: p.DNSSECKey}
 }
 
 // deleteZoneParams are the params of dns.delete_zone.
@@ -96,7 +101,9 @@ func dnsMethods(server dnsServer, page infoPage) map[string]rpc.Method {
 		"dns.zone_records":    {Handler: actions.zoneRecords},
 		"dns.info_page":       {Handler: actions.applyInfoPage},
 
-		"dns.lookup": {Handler: actions.lookup},
+		"dns.lookup":           {Handler: actions.lookup},
+		"dns.check_signatures": {Handler: actions.checkSignatures},
+		"dns.query":            {Handler: actions.query},
 	}
 }
 
@@ -293,6 +300,45 @@ func (d dnsActions) lookup(ctx context.Context, raw json.RawMessage) (any, error
 	}
 
 	return dnsResult(d.server.LookupDomain(ctx, params.Domain, params.Servers))
+}
+
+// checkSignatures implements dns.check_signatures: whether the nameservers
+// given answer for a zone with DNSSEC the way a resolver accepts.
+func (d dnsActions) checkSignatures(ctx context.Context, raw json.RawMessage) (any, error) {
+	var params struct {
+		Zone      string             `json:"zone"`
+		PublicKey string             `json:"public_key"`
+		Servers   []dns.LookupServer `json:"servers"`
+	}
+
+	if err := rpc.DecodeParams(raw, &params); err != nil {
+		return nil, err
+	}
+
+	if err := validate.Domain(params.Zone); err != nil {
+		return nil, rpc.Errorf(rpc.CodeInvalidParams, "invalid params: %v", err)
+	}
+
+	servers, err := d.server.CheckSignatures(ctx, params.Zone, params.PublicKey, params.Servers)
+
+	return dnsResult(map[string][]dns.SignatureAnswer{"servers": servers}, err)
+}
+
+// query implements dns.query: what the servers given answer for a record.
+func (d dnsActions) query(ctx context.Context, raw json.RawMessage) (any, error) {
+	var params struct {
+		Name    string            `json:"name"`
+		Type    string            `json:"type"`
+		Servers []dns.QueryServer `json:"servers"`
+	}
+
+	if err := rpc.DecodeParams(raw, &params); err != nil {
+		return nil, err
+	}
+
+	answers, err := d.server.Query(ctx, params.Name, params.Type, params.Servers)
+
+	return dnsResult(map[string][]dns.QueryAnswer{"answers": answers}, err)
 }
 
 // dnsResult is result, unless the DNS server failed.

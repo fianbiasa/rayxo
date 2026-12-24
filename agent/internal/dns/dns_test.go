@@ -30,6 +30,8 @@ type fakePowerDNS struct {
 	// the TSIG keys by name.
 	settings map[string]apiZone
 	keys     map[string]apiKey
+	// zoneKeys are the DNSSEC keys of each zone.
+	zoneKeys map[string][]apiCryptoKey
 	requests []string
 	failWith string
 	restarts int
@@ -38,7 +40,8 @@ type fakePowerDNS struct {
 	// retrieve stands for PowerDNS copying a zone again.
 	retrieve func(f *fakePowerDNS, zone string)
 	// ask answers for the DNS servers.
-	ask askFunc
+	ask   askFunc
+	query queryFunc
 }
 
 func newFakePowerDNS(t *testing.T) (*fakePowerDNS, *Manager) {
@@ -46,6 +49,7 @@ func newFakePowerDNS(t *testing.T) (*fakePowerDNS, *Manager) {
 
 	fake := &fakePowerDNS{
 		zones: map[string]map[string]apiRRset{}, settings: map[string]apiZone{}, keys: map[string]apiKey{},
+		zoneKeys: map[string][]apiCryptoKey{},
 	}
 	server := httptest.NewServer(http.HandlerFunc(fake.serve))
 	t.Cleanup(server.Close)
@@ -67,6 +71,9 @@ func newFakePowerDNS(t *testing.T) (*fakePowerDNS, *Manager) {
 		},
 		Ask: func(ctx context.Context, server netip.AddrPort, name string, kind uint16) (dnsquery.Answer, error) {
 			return fake.ask(ctx, server, name, kind)
+		},
+		Query: func(ctx context.Context, server netip.AddrPort, name string, kind uint16, options dnsquery.Options) (dnsquery.Answer, error) {
+			return fake.query(ctx, server, name, kind, options)
 		},
 	})
 }
@@ -133,6 +140,8 @@ func (f *fakePowerDNS) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"count": 1, "result": "Flushed cache."})
 	case !exists:
 		http.Error(w, `{"error": "Not Found"}`, http.StatusNotFound)
+	case strings.HasPrefix(action, "cryptokeys"):
+		f.serveZoneKeys(w, r, name, strings.TrimPrefix(action, "cryptokeys/"))
 	case r.Method == http.MethodPut && action == "notify":
 	case r.Method == http.MethodPut && action == "axfr-retrieve":
 		if f.retrieve != nil {
@@ -145,10 +154,39 @@ func (f *fakePowerDNS) serve(w http.ResponseWriter, r *http.Request) {
 			Masters []string  `json:"masters"`
 			Give    *[]string `json:"master_tsig_key_ids"`
 			Take    *[]string `json:"slave_tsig_key_ids"`
+			DNSSEC  *bool     `json:"dnssec"`
+			NSEC3   *string   `json:"nsec3param"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&change)
 
 		settings := f.settings[name]
+
+		if change.DNSSEC != nil && !*change.DNSSEC {
+			delete(f.zoneKeys, name)
+
+			settings.NSEC3Param = ""
+			f.settings[name] = settings
+			f.moveSerial(name)
+			w.WriteHeader(http.StatusNoContent)
+
+			return
+		}
+
+		if change.NSEC3 != nil {
+			if len(f.zoneKeys[name]) == 0 {
+				http.Error(w, `{"error": "NSEC3PARAMs provided for zone, but zone is not DNSSEC secured."}`, http.StatusUnprocessableEntity)
+
+				return
+			}
+
+			settings.NSEC3Param = *change.NSEC3
+			f.settings[name] = settings
+			f.moveSerial(name)
+			w.WriteHeader(http.StatusNoContent)
+
+			return
+		}
+
 		settings.Kind = change.Kind
 
 		if change.Catalog != nil {
@@ -171,7 +209,7 @@ func (f *fakePowerDNS) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodGet:
 		zone := f.settings[name]
-		zone.Name = name
+		zone.Name, zone.DNSSEC = name, len(f.zoneKeys[name]) > 0
 		for _, rrset := range rrsets {
 			zone.RRsets = append(zone.RRsets, rrset)
 		}
@@ -196,22 +234,63 @@ func (f *fakePowerDNS) serve(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if !setsSOA {
-			for key, rrset := range rrsets {
-				if rrset.Type == "SOA" {
-					fields := strings.Fields(rrset.Records[0].Content)
-					serial, _ := strconv.Atoi(fields[2])
-					fields[2] = strconv.Itoa(serial + 1)
-					rrset.Records[0].Content = strings.Join(fields, " ")
-					rrsets[key] = rrset
-				}
-			}
+			f.moveSerial(name)
 		}
 
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodDelete:
 		delete(f.zones, name)
 		delete(f.settings, name)
+		delete(f.zoneKeys, name)
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// moveSerial raises the serial of the zone by one.
+func (f *fakePowerDNS) moveSerial(zone string) {
+	for key, rrset := range f.zones[zone] {
+		if rrset.Type == "SOA" {
+			fields := strings.Fields(rrset.Records[0].Content)
+			serial, _ := strconv.Atoi(fields[2])
+			fields[2] = strconv.Itoa(serial + 1)
+			rrset.Records[0].Content = strings.Join(fields, " ")
+			f.zones[zone][key] = rrset
+		}
+	}
+}
+
+// serveZoneKeys keeps the zone's DNSSEC keys; like PowerDNS, it works out the
+// public half itself and does not list the private one.
+func (f *fakePowerDNS) serveZoneKeys(w http.ResponseWriter, r *http.Request, zone, id string) {
+	switch r.Method {
+	case http.MethodPost:
+		var key apiCryptoKey
+		_ = json.NewDecoder(r.Body).Decode(&key)
+
+		_, private, _ := strings.Cut(strings.TrimSpace(key.PrivateKey), "PrivateKey: ")
+
+		pair, err := parseSigningKey(private)
+		if err != nil {
+			http.Error(w, `{"error": "Key could not be parsed. Make sure your key format is correct."}`, http.StatusUnprocessableEntity)
+
+			return
+		}
+
+		key.PrivateKey, key.DNSKey = "", "257 3 13 "+pair.public
+		for _, other := range f.zoneKeys[zone] {
+			key.ID = max(key.ID, other.ID)
+		}
+
+		key.ID++
+		f.zoneKeys[zone] = append(f.zoneKeys[zone], key)
+
+		w.WriteHeader(http.StatusCreated)
+	case http.MethodDelete:
+		f.zoneKeys[zone] = slices.DeleteFunc(f.zoneKeys[zone], func(key apiCryptoKey) bool { return strconv.Itoa(key.ID) == id })
+
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		_ = json.NewEncoder(w).Encode(append([]apiCryptoKey{}, f.zoneKeys[zone]...))
 	}
 }
 

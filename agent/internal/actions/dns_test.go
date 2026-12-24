@@ -66,6 +66,24 @@ func (f *fakeDNSServer) ZoneRecords(_ context.Context, name string) ([]dns.ZoneR
 	return []dns.ZoneRecord{{Name: name, Type: "A", TTL: 300, Content: "192.0.2.1"}}, true, f.fail
 }
 
+func (f *fakeDNSServer) CheckSignatures(_ context.Context, _, _ string, servers []dns.LookupServer) ([]dns.SignatureAnswer, error) {
+	answers := []dns.SignatureAnswer{}
+	for _, server := range servers {
+		answers = append(answers, dns.SignatureAnswer{Name: server.Name, Address: server.Address, State: dns.SignaturesGood})
+	}
+
+	return answers, f.fail
+}
+
+func (f *fakeDNSServer) Query(_ context.Context, name, _ string, servers []dns.QueryServer) ([]dns.QueryAnswer, error) {
+	answers := []dns.QueryAnswer{}
+	for _, server := range servers {
+		answers = append(answers, dns.QueryAnswer{Address: server.Address, Answered: true, Values: []string{name}, TTL: 60})
+	}
+
+	return answers, f.fail
+}
+
 func (f *fakeDNSServer) LookupDomain(_ context.Context, _ string, servers []dns.LookupServer) (dns.Lookup, error) {
 	return dns.Lookup{Servers: make([]dns.LookupAnswer, len(servers))}, f.fail
 }
@@ -119,7 +137,7 @@ func TestDNSMethodsAreRegistered(t *testing.T) {
 	for _, name := range []string{
 		"dns.sync_zone", "dns.delete_zone", "dns.cluster_apply", "dns.cluster_status", "dns.sources_apply",
 		"dns.sources_status", "dns.sources_refresh", "dns.claim_zone", "dns.zone_records", "dns.lookup",
-		"dns.info_page",
+		"dns.info_page", "dns.check_signatures", "dns.query",
 	} {
 		if !slices.Contains(registry.Names(), name) {
 			t.Fatalf("%s is not registered", name)
@@ -138,6 +156,7 @@ func TestSyncZoneSendsTheWholeZone(t *testing.T) {
 			{"name": "example.com", "type": "A", "content": "203.0.113.10", "ttl": 3600},
 			{"name": "example.com", "type": "MX", "content": "mail.example.com", "ttl": 3600, "priority": 10},
 		},
+		"dnssec_key": testDNSKey,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +167,7 @@ func TestSyncZoneSendsTheWholeZone(t *testing.T) {
 	}
 
 	zone := server.synced[0]
-	if zone.Name != "example.com" || len(zone.Nameservers) != 2 || len(zone.Records) != 2 || zone.Records[1].Priority != 10 {
+	if zone.Name != "example.com" || len(zone.Nameservers) != 2 || len(zone.Records) != 2 || zone.Records[1].Priority != 10 || zone.SigningKey != testDNSKey {
 		t.Fatalf("zone = %+v", zone)
 	}
 }
@@ -248,6 +267,14 @@ func TestDNSClusterAnswers(t *testing.T) {
 		{"dns.sources_refresh", `{"sources": []}`, `{"zones":["freed.example"]}`},
 		{"dns.zone_records", `{"zone": "missing.example"}`, `{"records":null}`},
 		{"dns.zone_records", `{"zone": "one.example"}`, `{"records":[{"name":"one.example","type":"A","ttl":300,"content":"192.0.2.1"}]}`},
+		{
+			"dns.check_signatures", `{"zone": "one.example", "public_key": "a", "servers": [{"name": "ns1.example.net", "address": "192.0.2.1"}]}`,
+			`{"servers":[{"name":"ns1.example.net","address":"192.0.2.1","state":"signed"}]}`,
+		},
+		{
+			"dns.query", `{"name": "one.example", "type": "A", "servers": [{"address": "192.0.2.1", "recurse": true}]}`,
+			`{"answers":[{"address":"192.0.2.1","answered":true,"values":["one.example"],"ttl":60}]}`,
+		},
 	} {
 		if answer, err := clusterCall(&fakeDNSServer{}, test.method, test.params); err != nil || answer != test.want {
 			t.Errorf("%s %s = %s, %v", test.method, test.params, answer, err)
@@ -264,6 +291,7 @@ func TestDNSClusterMethodsRefuseInvalidParams(t *testing.T) {
 		{"dns.claim_zone", `{"zone": "../both", "source": "web1.example.net"}`},
 		{"dns.zone_records", `{"zone": ""}`},
 		{"dns.lookup", `{"domain": "a b", "servers": []}`},
+		{"dns.check_signatures", `{"zone": "a b", "public_key": "", "servers": []}`},
 	} {
 		_, err := clusterCall(server, test.method, test.params)
 
