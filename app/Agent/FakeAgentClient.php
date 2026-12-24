@@ -98,6 +98,14 @@ final class FakeAgentClient implements AgentClient
             'dns.sources_status' => $this->dnsSourcesReport(),
             'dns.sources_refresh' => ['zones' => [], 'simulated' => true],
             'dns.zone_records' => ['records' => $this->dnsZoneRecords((string) ($params['zone'] ?? '')), 'simulated' => true],
+            'dns.check_signatures' => [
+                'servers' => array_map(fn (array $server): array => [...$server, 'state' => 'signed'], (array) ($params['servers'] ?? [])),
+                'simulated' => true,
+            ],
+            'dns.query' => [
+                'answers' => array_map(fn (array $server): array => ['address' => $server['address'], 'answered' => true, 'values' => [], 'ttl' => 0], (array) ($params['servers'] ?? [])),
+                'simulated' => true,
+            ],
             'dns.lookup' => [
                 'servers' => array_map(fn (array $server): array => [...$server, 'state' => 'synced', 'serial' => 2026122401], (array) ($params['servers'] ?? [])),
                 'nameservers' => DnsSource::query()->exists() ? ['ns1.example.test', 'ns2.example.test'] : [],

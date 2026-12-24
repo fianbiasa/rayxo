@@ -7,6 +7,7 @@ use App\Http\Requests\Admin\DnsTemplateRecordRequest;
 use App\Models\DnsRecord;
 use App\Models\DnsTemplateRecord;
 use App\Models\DnsZone;
+use App\Services\DnssecService;
 use App\Services\DnsService;
 use App\Support\DnsRecordInput;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,7 +24,7 @@ use Inertia\Response;
  */
 class DnsController extends Controller
 {
-    public function __construct(private DnsService $dns) {}
+    public function __construct(private DnsService $dns, private DnssecService $dnssec) {}
 
     /**
      * List the zones, newest first, optionally filtered by zone name or
@@ -52,6 +53,9 @@ class DnsController extends Controller
                 'account' => $zone->account->username,
                 'account_status' => $zone->account->status->value,
                 'records' => $zone->records_count,
+                // What the last check found; a zone that was just signed has
+                // not been looked at yet.
+                'dnssec' => $zone->dnssec_enabled ? ($zone->dnssec_state->value ?? 'on') : null,
             ]);
 
         return Inertia::render('admin/dns/index', [
@@ -77,7 +81,7 @@ class DnsController extends Controller
     /**
      * The records of one zone, which the admin may change.
      */
-    public function show(DnsZone $dnsZone): Response
+    public function show(Request $request, DnsZone $dnsZone): Response
     {
         $account = $dnsZone->account;
 
@@ -106,6 +110,8 @@ class DnsController extends Controller
             'types' => DnsRecordInput::TYPES,
             'max_records' => DnsRecordInput::MAX_RECORDS,
             'sync' => $this->dns->syncState($account),
+            'dnssec' => $this->dnssec->describe($dnsZone),
+            'dnssec_status' => Inertia::defer(fn (): array => $this->dnssec->status($dnsZone, $request->boolean('fresh'))),
         ]);
     }
 

@@ -24,22 +24,24 @@ class PublicDns
      *
      * @var array<string, int>
      */
-    private const TYPES = ['A' => 1, 'MX' => 15, 'TXT' => 16];
+    private const TYPES = ['A' => 1, 'NS' => 2, 'MX' => 15, 'TXT' => 16, 'DS' => 43];
 
     /**
      * The records of name and type (TXT strings joined), [] when there are
-     * none, or null when no resolver answered.
+     * none, or null when no resolver answered. The resolvers check DNSSEC and
+     * give no answer for a domain whose signatures do not hold; without
+     * $verified they pass on what they found all the same.
      *
      * @param  key-of<self::TYPES>  $type
      * @return list<string>|null
      */
-    public function lookup(string $name, string $type): ?array
+    public function lookup(string $name, string $type, bool $verified = true): ?array
     {
         foreach (self::RESOLVERS as $resolver) {
             try {
                 $response = Http::timeout(5)
                     ->withHeaders(['Accept' => 'application/dns-json'])
-                    ->get($resolver, ['name' => $name, 'type' => $type]);
+                    ->get($resolver, ['name' => $name, 'type' => $type, ...($verified ? [] : ['cd' => 1])]);
             } catch (ConnectionException) {
                 continue;
             }

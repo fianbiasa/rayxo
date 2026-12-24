@@ -94,6 +94,7 @@ type DomainRow = {
     /** What deleting it takes along, counted over it and its subdomains and pointers. */
     deleted_with: {
         dns_zone: boolean;
+        dnssec: boolean;
         mailboxes: number;
         forwarders: number;
         ftp_accounts: number;
@@ -1521,6 +1522,16 @@ function deletedWith(
         lines.push({
             key: 'dns',
             text: t('Its DNS zone with every record in it'),
+        });
+    }
+
+    if (deleted.dnssec) {
+        lines.push({
+            key: 'dnssec',
+            text: t(
+                'The DNSSEC key of the domain. Remove its DS record at the registrar as well, or the domain will not work with another provider',
+            ),
+            danger: true,
         });
     }
 

@@ -51,6 +51,9 @@ final class NotificationEvents
      */
     public const DNS_CLUSTER = 'dns_cluster';
 
+    /** Resolvers that check DNSSEC refuse a domain. */
+    public const DNSSEC = 'dnssec';
+
     /**
      * The alerts a server that only answers DNS has a reason to send.
      */
@@ -76,6 +79,7 @@ final class NotificationEvents
         self::VIRUS_FOUND => [Role::Admin],
         self::WORDPRESS => [Role::Admin, Role::Reseller, Role::User],
         self::DNS_CLUSTER => [Role::Admin],
+        self::DNSSEC => [Role::Admin, Role::Reseller, Role::User],
     ];
 
     /**

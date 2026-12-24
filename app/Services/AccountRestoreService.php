@@ -47,6 +47,7 @@ class AccountRestoreService
         private NodeAppService $nodeApps,
         private PythonAppService $pythonApps,
         private GitDeployService $git,
+        private DnssecService $dnssec,
     ) {}
 
     /**
@@ -130,7 +131,7 @@ class AccountRestoreService
         $primary = collect($domains)->first(fn (array $domain): bool => $domain['is_primary'] && $domain['type'] === DomainType::Domain->value)
             ?? collect($domains)->firstWhere('type', DomainType::Domain->value);
 
-        return DB::transaction(function () use ($backup, $data, $actor, $owner, $saved, $email, $password, $domains, $primary): User {
+        return DB::transaction(function () use ($backup, $data, $actor, $owner, $saved, $email, $password, $domains, $primary, $described): User {
             $account = $this->accounts->create([
                 'username' => $backup->username,
                 'name' => $saved['name'] ?? $backup->username,
@@ -146,7 +147,10 @@ class AccountRestoreService
                 'user_id' => $account->id,
                 'actor_id' => $actor->id,
                 'status' => AccountRestore::STATUS_WAITING,
-                'skipped' => $this->bringBackDomains($account, $domains, $primary['name'] ?? null, $actor),
+                'skipped' => [
+                    ...$this->bringBackDomains($account, $domains, $primary['name'] ?? null, $actor),
+                    ...$this->dnssec->bringBack($account, $described['settings']),
+                ],
             ])->save();
 
             $this->audit->record('backup.account_restored', $account, ['name' => $backup->name, 'username' => $account->username], $actor);

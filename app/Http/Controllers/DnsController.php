@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\DnsRecordRequest;
 use App\Models\DnsRecord;
 use App\Models\DnsZone;
+use App\Services\DnssecService;
 use App\Services\DnsService;
 use App\Support\DnsRecordInput;
 use Illuminate\Http\RedirectResponse;
@@ -15,7 +16,7 @@ use Inertia\Response;
 
 class DnsController extends Controller
 {
-    public function __construct(private DnsService $dns) {}
+    public function __construct(private DnsService $dns, private DnssecService $dnssec) {}
 
     /**
      * The signed-in account's DNS zones, the records of the chosen one, and
@@ -48,6 +49,8 @@ class DnsController extends Controller
             'types' => DnsRecordInput::TYPES,
             'max_records' => DnsRecordInput::MAX_RECORDS,
             'sync' => $this->dns->syncState($account),
+            'dnssec' => $zone === null ? null : $this->dnssec->describe($zone),
+            'dnssec_status' => $zone === null ? null : Inertia::defer(fn (): array => $this->dnssec->status($zone, $request->boolean('fresh'))),
         ]);
     }
 
