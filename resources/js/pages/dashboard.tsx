@@ -52,6 +52,7 @@ import {
     index as resellerAccountsIndex,
 } from '@/routes/reseller/accounts';
 import { index as auditLogsIndex } from '@/routes/admin/audit-logs';
+import { index as dnsServersIndex } from '@/routes/admin/dns-server/servers';
 import { index as tasksIndex } from '@/routes/admin/tasks';
 import { index as announcementsIndex } from '@/routes/announcements';
 import { index as domainsIndex } from '@/routes/domains';
@@ -97,7 +98,20 @@ type DomainSummary = {
     ssl_active: boolean;
 };
 
+/** What a DNS server answers for. */
+type DnsServerStats =
+    | {
+          servers: number;
+          /** Added, but its zones never arrived. */
+          waiting: number;
+          silent: number;
+          domains: number;
+          clashes: number;
+      }
+    | { error: string };
+
 type Props = {
+    dnsServer?: DnsServerStats;
     stats?: {
         accounts?: StatusCounts;
         domains?: StatusCounts;
@@ -134,6 +148,7 @@ type ResourceUsage = {
 };
 
 export default function Dashboard({
+    dnsServer,
     stats,
     recentActivity = [],
     domains = [],
@@ -144,8 +159,20 @@ export default function Dashboard({
     resourceUsage,
     announcements = [],
 }: Props) {
-    const { auth } = usePage().props;
+    const { auth, server_mode } = usePage().props;
     const firstName = auth.user.name.split(' ')[0];
+
+    if (server_mode === 'dns-server') {
+        return (
+            <DnsServerDashboard
+                name={firstName}
+                stats={dnsServer}
+                systemInfo={systemInfo}
+                recentActivity={recentActivity}
+            />
+        );
+    }
+
     const isAdmin = auth.user.role === 'admin';
     const isHosting = auth.user.role === 'user';
     const isReseller = auth.user.role === 'reseller';
@@ -449,6 +476,119 @@ export default function Dashboard({
                 </Panel>
             )}
         </>
+    );
+}
+
+/** The dashboard of a server that only answers DNS. */
+function DnsServerDashboard({
+    name,
+    stats,
+    systemInfo,
+    recentActivity,
+}: {
+    name: string;
+    stats?: DnsServerStats;
+    systemInfo?: SystemInfoResult;
+    recentActivity: Activity[];
+}) {
+    return (
+        <>
+            <Head title={t('Dashboard')} />
+
+            <PageHeader
+                title={<>{t('Hello, :name', { name })} 👋</>}
+                description={t(
+                    'This DNS server answers for the domains of the hosting servers connected to it.',
+                )}
+                actions={
+                    <Button asChild size="lg" className="rounded-xl">
+                        <Link href={dnsServersIndex()}>
+                            <Server /> {t('Servers')}
+                        </Link>
+                    </Button>
+                }
+            />
+
+            <Deferred
+                data="dnsServer"
+                fallback={<Skeleton className="h-36 w-full rounded-2xl" />}
+            >
+                <DnsServerCards stats={stats} />
+            </Deferred>
+
+            <section className="grid gap-5 xl:grid-cols-3">
+                <Panel title={t('Server')} className="xl:col-span-2">
+                    <Deferred data="systemInfo" fallback={<ServerSkeleton />}>
+                        <ServerPanel result={systemInfo} />
+                    </Deferred>
+                </Panel>
+                <Panel
+                    title={t('Recent Activity')}
+                    action={
+                        <PanelLink href={auditLogsIndex()}>
+                            {t('View all')}
+                        </PanelLink>
+                    }
+                >
+                    <ActivityList items={recentActivity} />
+                </Panel>
+            </section>
+        </>
+    );
+}
+
+function DnsServerCards({ stats }: { stats?: DnsServerStats }) {
+    // Without an answer, the server card below says why.
+    if (!stats || 'error' in stats) {
+        return null;
+    }
+
+    return (
+        <section className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-4">
+            <StatCard
+                icon={Server}
+                tone="blue"
+                value={stats.servers}
+                label={t('Hosting servers')}
+                footer={
+                    stats.waiting > 0
+                        ? t(':count waiting to connect', {
+                              count: stats.waiting,
+                          })
+                        : undefined
+                }
+            />
+            <StatCard
+                icon={Globe}
+                tone="purple"
+                value={stats.domains}
+                label={t('Total Domains')}
+            />
+            <StatCard
+                icon={AlertTriangle}
+                tone="orange"
+                value={stats.silent}
+                label={t('Servers not answering')}
+                footer={
+                    stats.silent === 0
+                        ? t('All servers answer')
+                        : t('Check them on the Servers page')
+                }
+                footerTone={stats.silent === 0 ? 'good' : 'bad'}
+            />
+            <StatCard
+                icon={ListChecks}
+                tone="teal"
+                value={stats.clashes}
+                label={t('Domains on two servers')}
+                footer={
+                    stats.clashes === 0
+                        ? t('Every domain has one server')
+                        : t('Choose a copy on the Domain names page')
+                }
+                footerTone={stats.clashes === 0 ? 'good' : 'bad'}
+            />
+        </section>
     );
 }
 

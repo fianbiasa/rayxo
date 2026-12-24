@@ -4,6 +4,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Server mode
+    |--------------------------------------------------------------------------
+    |
+    | What this server was installed as, written by the installer: "hosting"
+    | for websites, email and databases, or "dns-server" for a server that
+    | only answers DNS for the zones of other RAYXO servers.
+    |
+    */
+
+    'mode' => env('RAYXO_MODE', 'hosting'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Default PHP version
     |--------------------------------------------------------------------------
     |

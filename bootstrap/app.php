@@ -7,6 +7,7 @@ use App\Http\Middleware\EnsureLoginKeyAllows;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\LimitToServerMode;
 use App\Http\Middleware\RequireTwoFactor;
 use App\Http\Middleware\SetLocale;
 use Illuminate\Foundation\Application;
@@ -35,6 +36,7 @@ return Application::configure(basePath: dirname(__DIR__))
             HandleAppearance::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
+            LimitToServerMode::class,
             EnsureAccountIsActive::class,
             EnsureImpersonationIsValid::class,
             RequireTwoFactor::class,
@@ -42,6 +44,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->api(append: [
             SetLocale::class,
+            LimitToServerMode::class,
         ]);
 
         $middleware->alias([
@@ -65,7 +68,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // api_key is another panel's access key entered to move an account in;
         // secret_key is an S3 secret for remote backups. Neither must be kept
         // as old input in the session when a form fails validation.
-        $exceptions->dontFlash(['private_key', 'certificate', 'api_key', 'secret_key']);
+        // code can be the join code of a DNS server, which holds a key.
+        $exceptions->dontFlash(['private_key', 'certificate', 'api_key', 'secret_key', 'code']);
 
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),

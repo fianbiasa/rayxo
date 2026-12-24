@@ -6,6 +6,9 @@ use App\Enums\AccountStatus;
 use App\Enums\DatabaseStatus;
 use App\Enums\Role;
 use App\Models\Database;
+use App\Models\DnsNode;
+use App\Models\DnsSource;
+use App\Models\DnsZone;
 use App\Models\Domain;
 use App\Models\PostgresDatabase;
 use App\Models\User;
@@ -90,6 +93,16 @@ final class FakeAgentClient implements AgentClient
             'clamav.quarantine.restore', 'clamav.quarantine.delete' => ['simulated' => true],
             'waf.status' => ['mode' => 'off', 'simulated' => true],
             'waf.apply' => ['mode' => in_array($params['mode'] ?? 'off', ['off', 'detection', 'on'], true) ? $params['mode'] : 'off', 'simulated' => true],
+            'dns.cluster_apply', 'dns.sources_apply', 'dns.claim_zone' => ['simulated' => true],
+            'dns.cluster_status' => $this->dnsClusterReport(),
+            'dns.sources_status' => $this->dnsSourcesReport(),
+            'dns.sources_refresh' => ['zones' => [], 'simulated' => true],
+            'dns.zone_records' => ['records' => $this->dnsZoneRecords((string) ($params['zone'] ?? '')), 'simulated' => true],
+            'dns.lookup' => [
+                'servers' => array_map(fn (array $server): array => [...$server, 'state' => 'synced', 'serial' => 2026122401], (array) ($params['servers'] ?? [])),
+                'nameservers' => DnsSource::query()->exists() ? ['ns1.example.test', 'ns2.example.test'] : [],
+                'simulated' => true,
+            ],
             'web.check_domain', 'dns.check_zone', 'mail.check_sieve', 'waf.check',
             'account.check_slice', 'redis.check', 'nodeapp.check', 'pyapp.check', 'panel.check_login_domain' => ['targets' => [], 'simulated' => true],
             'nodeapp.provision', 'nodeapp.deprovision', 'nodeapp.restart' => ['simulated' => true],
@@ -124,6 +137,63 @@ final class FakeAgentClient implements AgentClient
             ],
             default => ['simulated' => true],
         };
+    }
+
+    /**
+     * Every joined DNS server answers like this server.
+     *
+     * @return array<string, mixed>
+     */
+    private function dnsClusterReport(): array
+    {
+        $zones = DnsZone::query()->count();
+
+        return [
+            'server' => (string) DnsNode::query()->value('server'),
+            'zones' => $zones,
+            'nodes' => DnsNode::query()->orderBy('id')->get()->map(fn (DnsNode $node): array => [
+                'name' => $node->name,
+                'address' => $node->address,
+                'reachable' => true,
+                'synced' => $zones,
+                'problems' => [],
+                'problem_count' => 0,
+            ])->all(),
+            'simulated' => true,
+        ];
+    }
+
+    /**
+     * Every server has joined, each with two domains of its own.
+     *
+     * @return array<string, mixed>
+     */
+    private function dnsSourcesReport(): array
+    {
+        $sources = DnsSource::query()->orderBy('id')->get();
+
+        return [
+            'sources' => $sources->map(fn (DnsSource $source): array => ['name' => $source->name, 'reachable' => true, 'joined' => true, 'zones' => 2])->all(),
+            'zones' => $sources->flatMap(fn (DnsSource $source): array => array_map(
+                fn (string $name): array => ['name' => $name.'-'.$source->id.'.example', 'source' => $source->name, 'serial' => 2026122401, 'checked_at' => now()->subMinutes(5)->getTimestamp()],
+                ['shop', 'blog'],
+            ))->values()->all(),
+            'clashes' => [],
+            'simulated' => true,
+        ];
+    }
+
+    /**
+     * @return list<array{name: string, type: string, ttl: int, content: string}>
+     */
+    private function dnsZoneRecords(string $zone): array
+    {
+        return [
+            ['name' => '@', 'type' => 'SOA', 'ttl' => 3600, 'content' => "ns1.example.test hostmaster.{$zone} 2026122401 10800 3600 604800 3600"],
+            ['name' => '@', 'type' => 'NS', 'ttl' => 3600, 'content' => 'ns1.example.test'],
+            ['name' => '@', 'type' => 'A', 'ttl' => 14400, 'content' => '203.0.113.10'],
+            ['name' => 'www', 'type' => 'CNAME', 'ttl' => 14400, 'content' => $zone],
+        ];
     }
 
     /**

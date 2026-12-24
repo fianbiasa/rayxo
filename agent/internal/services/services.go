@@ -69,6 +69,7 @@ func Catalog() []Service {
 		{Unit: "apache2.service", Label: "Apache", CanControl: true, CanStop: true, Test: []string{apachectlProgram, "configtest"}},
 		{Unit: "php" + PanelPHPVersion + "-fpm.service", Label: "PHP-FPM (panel & phpMyAdmin)", CanControl: true, Panel: true},
 		{Unit: "mariadb.service", Label: "MariaDB", CanControl: true, Panel: true},
+		{Unit: "pdns.service", Label: "PowerDNS", CanControl: true, CanStop: true},
 		{Unit: "postfix.service", Label: "Postfix", CanControl: true, CanStop: true},
 		{Unit: "opendkim.service", Label: "OpenDKIM", CanControl: true, CanStop: true},
 		// Postfix asks it about every recipient: while it is down, mail

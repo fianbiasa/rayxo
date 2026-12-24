@@ -46,6 +46,22 @@ final class NotificationEvents
     public const WORDPRESS = 'wordpress';
 
     /**
+     * A DNS server and a server it answers for do not agree, or one of them
+     * does not answer.
+     */
+    public const DNS_CLUSTER = 'dns_cluster';
+
+    /**
+     * The alerts a server that only answers DNS has a reason to send.
+     */
+    private const DNS_SERVER = [
+        self::SERVICE_FAILED,
+        self::DISK_FULL,
+        self::UPDATE_AVAILABLE,
+        self::DNS_CLUSTER,
+    ];
+
+    /**
      * @var array<string, list<Role>>
      */
     public const ALL = [
@@ -59,15 +75,18 @@ final class NotificationEvents
         self::CONFIG_DRIFTED => [Role::Admin],
         self::VIRUS_FOUND => [Role::Admin],
         self::WORDPRESS => [Role::Admin, Role::Reseller, Role::User],
+        self::DNS_CLUSTER => [Role::Admin],
     ];
 
     /**
-     * The alerts an account with role may get.
+     * The alerts an account with role may get on this kind of server.
      *
      * @return list<string>
      */
     public static function for(Role $role): array
     {
-        return array_keys(array_filter(self::ALL, fn (array $roles): bool => in_array($role, $roles, true)));
+        $events = array_keys(array_filter(self::ALL, fn (array $roles): bool => in_array($role, $roles, true)));
+
+        return ServerMode::isDnsServer() ? array_values(array_intersect($events, self::DNS_SERVER)) : $events;
     }
 }

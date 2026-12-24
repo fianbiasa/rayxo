@@ -3,6 +3,7 @@ import { Bell, KeyRound, Palette, ShieldCheck, UserRound } from 'lucide-react';
 import type { PropsWithChildren } from 'react';
 import { PageHeader } from '@/components/page-header';
 import { useCurrentUrl } from '@/hooks/use-current-url';
+import { useIsDnsServer } from '@/hooks/use-is-dns-server';
 import type { TranslationKey } from '@/lib/i18n';
 import { t, tk } from '@/lib/i18n';
 import { cn, toUrl } from '@/lib/utils';
@@ -47,6 +48,11 @@ const sidebarNavItems: (NavItem & { title: TranslationKey })[] = [
  */
 export default function SettingsLayout({ children }: PropsWithChildren) {
     const { isCurrentOrParentUrl } = useCurrentUrl();
+    // Login keys are for the API, which a DNS server does not have.
+    const isDnsServer = useIsDnsServer();
+    const items = sidebarNavItems.filter(
+        (item) => !isDnsServer || toUrl(item.href) !== toUrl(loginKeysIndex()),
+    );
 
     return (
         <>
@@ -61,7 +67,7 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
                         className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-2xl border bg-card p-2 shadow-card xl:w-full xl:flex-col"
                         aria-label={t('Settings')}
                     >
-                        {sidebarNavItems.map((item, index) => {
+                        {items.map((item, index) => {
                             const isActive = isCurrentOrParentUrl(item.href);
 
                             return (

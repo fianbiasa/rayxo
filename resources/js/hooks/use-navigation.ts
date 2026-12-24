@@ -32,12 +32,15 @@ import {
     PackageOpen,
     Palette,
     ScrollText,
+    SearchCheck,
+    Server,
     Settings,
     ShieldBan,
     SlidersHorizontal,
     SquareTerminal,
     Terminal,
     Users,
+    Waypoints,
 } from 'lucide-react';
 import { t } from '@/lib/i18n';
 import { dashboard } from '@/routes';
@@ -59,6 +62,10 @@ import { index as adminWordpressIndex } from '@/routes/admin/wordpress';
 import { index as ipAddressesIndex } from '@/routes/admin/ip-addresses';
 import { index as loginHistoryIndex } from '@/routes/admin/login-history';
 import { index as adminDnsIndex } from '@/routes/admin/dns';
+import { index as dnsClusterIndex } from '@/routes/admin/dns-cluster';
+import { check as dnsServerCheck } from '@/routes/admin/dns-server';
+import { index as dnsServerDomainsIndex } from '@/routes/admin/dns-server/domains';
+import { index as dnsServerServersIndex } from '@/routes/admin/dns-server/servers';
 import { index as mailQueueIndex } from '@/routes/admin/mail-queue';
 import { index as packagesIndex } from '@/routes/admin/packages';
 import { index as processesIndex } from '@/routes/admin/processes';
@@ -97,7 +104,8 @@ export type NavSection = {
 };
 
 /**
- * The menu for the signed-in account's role. The sidebar, the dock and the
+ * The menu for the signed-in account's role, or of a DNS server, which has
+ * only its administrator. The sidebar, the dock and the
  * search all read it, so they always offer the same pages, in the same
  * order. Only pages that exist are listed; new features add their entry here.
  */
@@ -106,7 +114,7 @@ export function useNavigation(): {
     dockItems: NavItem[];
     allItems: NavItem[];
 } {
-    const { auth } = usePage().props;
+    const { auth, server_mode } = usePage().props;
     const role = auth.user.role;
 
     const dashboardItem: NavItem = {
@@ -135,7 +143,51 @@ export function useNavigation(): {
 
     const sections: NavSection[] = [];
 
-    if (role === 'admin') {
+    if (server_mode === 'dns-server') {
+        sections.push(
+            {
+                label: t('Menu'),
+                items: [
+                    dashboardItem,
+                    {
+                        title: t('Servers'),
+                        href: dnsServerServersIndex(),
+                        icon: Server,
+                    },
+                    {
+                        title: t('Domain names'),
+                        href: dnsServerDomainsIndex(),
+                        icon: Globe,
+                    },
+                    {
+                        title: t('Check a domain'),
+                        href: dnsServerCheck(),
+                        icon: SearchCheck,
+                    },
+                ],
+            },
+            {
+                label: t('Server'),
+                items: [
+                    {
+                        title: t('Server Settings'),
+                        href: serverSettingsIndex(),
+                        icon: SlidersHorizontal,
+                    },
+                    {
+                        title: t('Audit Log'),
+                        href: auditLogsIndex(),
+                        icon: ScrollText,
+                    },
+                    {
+                        title: t('Login History'),
+                        href: loginHistoryIndex(),
+                        icon: History,
+                    },
+                ],
+            },
+        );
+    } else if (role === 'admin') {
         const accounts: NavItem = {
             title: t('Accounts'),
             href: accountsIndex(),
@@ -145,6 +197,11 @@ export function useNavigation(): {
             title: 'DNS',
             href: adminDnsIndex(),
             icon: Network,
+        };
+        const dnsCluster: NavItem = {
+            title: t('DNS cluster'),
+            href: dnsClusterIndex(),
+            icon: Waypoints,
         };
         const packages: NavItem = {
             title: t('Packages'),
@@ -268,6 +325,7 @@ export function useNavigation(): {
                     software,
                     mailQueue,
                     ipAddresses,
+                    dnsCluster,
                     serverBackups,
                     transfers,
                     serverSettings,

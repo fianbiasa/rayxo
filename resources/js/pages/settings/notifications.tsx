@@ -92,6 +92,12 @@ const eventLabels: Record<
             'The automatic nightly update of a WordPress site does not finish.',
         ),
     },
+    dns_cluster: {
+        title: tk('DNS cluster'),
+        description: tk(
+            'A DNS server and a hosting server stop answering each other, or do not give the same answers.',
+        ),
+    },
     virus_found: {
         title: tk('Antivirus'),
         description: tk(

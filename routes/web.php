@@ -6,7 +6,10 @@ use App\Http\Controllers\Admin\AntivirusController;
 use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\BrandingController;
 use App\Http\Controllers\Admin\BruteForceController;
+use App\Http\Controllers\Admin\DnsClusterController;
 use App\Http\Controllers\Admin\DnsController as AdminDnsController;
+use App\Http\Controllers\Admin\DnsServer\DomainController as DnsServerDomainController;
+use App\Http\Controllers\Admin\DnsServer\ServerController as DnsServerServerController;
 use App\Http\Controllers\Admin\FirewallController;
 use App\Http\Controllers\Admin\IpAddressController;
 use App\Http\Controllers\Admin\LoginHistoryController;
@@ -425,6 +428,23 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('dns/template/reset', [AdminDnsController::class, 'resetTemplate'])->name('dns.template.reset');
         Route::put('dns/template/{dnsTemplateRecord}', [AdminDnsController::class, 'updateTemplate'])->name('dns.template.update');
         Route::delete('dns/template/{dnsTemplateRecord}', [AdminDnsController::class, 'destroyTemplate'])->name('dns.template.destroy');
+        Route::get('dns-cluster', [DnsClusterController::class, 'index'])->middleware('throttle:60,1,admin-dns-cluster')->name('dns-cluster.index');
+        Route::post('dns-cluster/nodes', [DnsClusterController::class, 'store'])->middleware('throttle:10,1,admin-dns-cluster-join')->name('dns-cluster.nodes.store');
+        Route::delete('dns-cluster/nodes/{dnsNode}', [DnsClusterController::class, 'destroy'])->name('dns-cluster.nodes.destroy');
+
+        // The panel of a DNS server; a hosting server does not have these.
+        Route::prefix('dns-server')->name('dns-server.')->group(function () {
+            Route::get('servers', [DnsServerServerController::class, 'index'])->name('servers.index');
+            Route::post('servers', [DnsServerServerController::class, 'store'])->middleware('throttle:20,1,dns-server-change')->name('servers.store');
+            Route::put('servers/{dnsSource}', [DnsServerServerController::class, 'update'])->middleware('throttle:20,1,dns-server-change')->name('servers.update');
+            Route::post('servers/{dnsSource}/code', [DnsServerServerController::class, 'code'])->middleware('throttle:20,1,dns-server-code')->name('servers.code');
+            Route::post('servers/{dnsSource}/renew', [DnsServerServerController::class, 'renew'])->middleware('throttle:20,1,dns-server-change')->name('servers.renew');
+            Route::delete('servers/{dnsSource}', [DnsServerServerController::class, 'destroy'])->middleware('throttle:20,1,dns-server-change')->name('servers.destroy');
+            Route::get('check', [DnsServerDomainController::class, 'check'])->middleware('throttle:30,1,dns-server-check')->name('check');
+            Route::get('domains', [DnsServerDomainController::class, 'index'])->middleware('throttle:60,1,dns-server-domains')->name('domains.index');
+            Route::get('domains/{domain}', [DnsServerDomainController::class, 'show'])->where('domain', '[a-z0-9.-]{3,253}')->middleware('throttle:60,1,dns-server-domains')->name('domains.show');
+            Route::post('domains/{domain}/claim', [DnsServerDomainController::class, 'claim'])->where('domain', '[a-z0-9.-]{3,253}')->middleware('throttle:20,1,dns-server-change')->name('domains.claim');
+        });
         Route::get('mail-queue', [MailQueueController::class, 'index'])->name('mail-queue.index');
         Route::post('mail-queue/retry', [MailQueueController::class, 'retry'])
             ->middleware('throttle:30,1,mail-queue')

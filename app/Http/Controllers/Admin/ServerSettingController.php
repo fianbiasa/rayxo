@@ -13,6 +13,7 @@ use App\Http\Requests\Admin\UpdatePhpUploadLimitsRequest;
 use App\Http\Requests\Admin\UpdateSecurityPolicyRequest;
 use App\Http\Requests\Admin\UpdateServerHostnameRequest;
 use App\Http\Requests\Admin\UpdateServerTimezoneRequest;
+use App\Models\DnsNode;
 use App\Services\AuditLogger;
 use App\Services\BandwidthService;
 use App\Services\DatabaseToolsService;
@@ -95,6 +96,7 @@ class ServerSettingController extends Controller
                 'max_min' => ServerSettingsService::MAX_PASSWORD_MIN_LENGTH,
             ],
             'default_locale' => $this->settings->defaultLocale(),
+            'dns_servers' => DnsNode::query()->orderBy('id')->pluck('name'),
         ]);
     }
 
