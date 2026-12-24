@@ -819,11 +819,11 @@ class DnsService
             }
         }
 
-        $hostname = parse_url((string) config('app.url'), PHP_URL_HOST);
+        $hostname = $this->hostname();
         $srv = "_autodiscover._tcp.{$domain}";
 
-        if (is_string($hostname) && $hostname !== '' && ! $zone->records()->where('name', $srv)->exists()) {
-            $zone->records()->create($this->record($srv, 'SRV', '0 443 '.strtolower($hostname), 0));
+        if ($hostname !== null && ! $zone->records()->where('name', $srv)->exists()) {
+            $zone->records()->create($this->record($srv, 'SRV', '0 443 '.$hostname, 0));
             $added = true;
         }
 
@@ -933,18 +933,36 @@ class DnsService
             ->when($ignoreId !== null, fn ($query) => $query->whereKeyNot($ignoreId))
             ->get();
 
-        $name = DnsRecordInput::relativeName($record['name'], $zone->name);
-
-        $message = match (true) {
-            $others->contains(fn (DnsRecord $other): bool => $other->type === $record['type'] && $other->content === $record['content']) => ['content' => __('This record already exists.')],
-            $record['type'] === 'CNAME' && $others->isNotEmpty() => ['name' => __(':name already has other records, so it cannot be a CNAME.', ['name' => $name])],
-            $record['type'] !== 'CNAME' && $others->contains('type', 'CNAME') => ['name' => __(':name is a CNAME, so it can have no other record.', ['name' => $name])],
-            default => null,
-        };
+        $message = $this->conflict($zone->name, $record, array_values($others->map(fn (DnsRecord $other): array => ['type' => $other->type, 'content' => $other->content])->all()));
 
         if ($message !== null) {
             throw ValidationException::withMessages($message);
         }
+    }
+
+    /**
+     * Why a record cannot be next to the others of its name, by field: it
+     * is already there, it is a CNAME, or one of them is. Null when it can.
+     *
+     * @param  array{name: string, type: string, content: string, ttl: int, priority: int|null}  $record
+     * @param  list<array{type: string, content: string}>  $others
+     * @return array<string, string>|null
+     */
+    public function conflict(string $zone, array $record, array $others): ?array
+    {
+        $name = DnsRecordInput::relativeName($record['name'], $zone);
+
+        foreach ($others as $other) {
+            if ($other['type'] === $record['type'] && $other['content'] === $record['content']) {
+                return ['content' => __('This record already exists.')];
+            }
+        }
+
+        return match (true) {
+            $record['type'] === 'CNAME' && $others !== [] => ['name' => __(':name already has other records, so it cannot be a CNAME.', ['name' => $name])],
+            $record['type'] !== 'CNAME' && in_array('CNAME', array_column($others, 'type'), true) => ['name' => __(':name is a CNAME, so it can have no other record.', ['name' => $name])],
+            default => null,
+        };
     }
 
     /**
@@ -1176,7 +1194,7 @@ class DnsService
      * @param  list<array{name: string, type: string, content: string, ttl: int, priority: int|null}>  $records
      * @return list<array{name: string, type: string, content: string, ttl: int, priority: int|null}>
      */
-    private function withAccountAddresses(array $records, ?User $account): array
+    public function withAccountAddresses(array $records, ?User $account): array
     {
         $ipv4 = $account?->ipv4Address?->address;
         $ipv6 = $account?->ipv6Address?->address;
@@ -1252,10 +1270,20 @@ class DnsService
     /**
      * The server's public IPv4 address, as setup.sh found it.
      */
-    private function publicIp(): ?string
+    public function publicIp(): ?string
     {
         $ip = config('hosting.public_ip');
 
         return is_string($ip) && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false ? $ip : null;
+    }
+
+    /**
+     * The server's hostname, which is the panel's.
+     */
+    public function hostname(): ?string
+    {
+        $hostname = parse_url((string) config('app.url'), PHP_URL_HOST);
+
+        return is_string($hostname) && $hostname !== '' ? strtolower($hostname) : null;
     }
 }

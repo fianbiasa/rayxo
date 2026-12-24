@@ -203,11 +203,20 @@ class TransferTest extends TestCase
 
     public function test_a_move_backs_the_account_up_there_downloads_it_and_makes_it_again_here()
     {
+        config(['hosting.public_ip' => '198.51.100.20']);
         $package = Package::factory()->for($this->admin, 'owner')->create(['name' => 'Bisnis']);
         $transfer = AccountTransfer::factory()->create(['username' => 'lama', 'source_url' => self::SOURCE, 'api_key' => self::KEY, 'actor_id' => $this->admin->id]);
         $meta = [
             'manifest' => (string) json_encode(['format' => 1, 'username' => 'lama', 'files' => true, 'email' => true, 'databases' => []]),
-            'settings' => (string) json_encode(['format' => 1, 'account' => ['name' => 'Pak Lama', 'email' => 'lama@example.com', 'password_hash' => Hash::make('Old-Password-123'), 'package' => 'Bisnis'], 'domains' => []]),
+            'settings' => (string) json_encode([
+                'format' => 1,
+                'account' => ['name' => 'Pak Lama', 'email' => 'lama@example.com', 'password_hash' => Hash::make('Old-Password-123'), 'package' => 'Bisnis'],
+                'domains' => [['name' => 'lama.example', 'type' => 'domain', 'parent' => null, 'php_version' => '8.4', 'is_primary' => true]],
+                'dns' => ['address' => '203.0.113.10', 'ipv4' => null, 'ipv6' => null, 'hostname' => 'old.example.net', 'zones' => [['name' => 'lama.example', 'records' => [
+                    ['name' => 'lama.example', 'type' => 'A', 'content' => '203.0.113.10', 'ttl' => 3600, 'priority' => null],
+                    ['name' => 'shop.lama.example', 'type' => 'CNAME', 'content' => 'shops.example.org', 'ttl' => 300, 'priority' => null],
+                ]]]],
+            ]),
         ];
         $this->answers['backup.server_import'] = fn (array $params): array => ['name' => $params['name'], 'size' => 7, ...$meta];
         $this->answers['backup.server_inspect'] = $meta;
@@ -232,6 +241,7 @@ class TransferTest extends TestCase
         $account = User::query()->where('username', 'lama')->sole();
         $this->assertSame([AccountStatus::Pending, $package->id, $this->admin->id, $transfer->user_id], [$account->status, $account->package_id, $account->owner_id, $account->id]);
         $this->assertTrue(Hash::check('Old-Password-123', $account->password));
+        $this->assertSame(['lama.example' => '198.51.100.20', 'shop.lama.example' => 'shops.example.org'], $account->dnsZones()->sole()->records()->pluck('content', 'name')->all());
         $this->assertSame(AccountRestore::STATUS_WAITING, AccountRestore::query()->sole()->status);
         $this->assertSame('lama', ServerBackup::query()->findOrFail($transfer->server_backup_id)->username);
     }

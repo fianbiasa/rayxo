@@ -241,6 +241,8 @@ abstract class ForeignBackup
                     'document_root' => $roots[$domain['name']] ?? null,
                     'is_primary' => $domain['is_primary'],
                 ], $domains),
+                // The zones are made new here, which a note above says.
+                'dns' => null,
                 'databases' => array_column($databases, 'to'),
                 'database_users' => $users,
                 'mailboxes' => $mailboxes,

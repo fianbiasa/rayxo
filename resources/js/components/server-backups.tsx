@@ -82,6 +82,8 @@ type SavedAccount = {
     package_id: number | null;
     packages: { id: number; name: string }[];
     domains: string[];
+    /** Whether the backup holds the DNS records of the domains. */
+    dns_records: boolean;
 };
 
 export type InspectedServerBackup = InspectedBackup & {
@@ -614,6 +616,20 @@ function RestoreAccountDialog({
         );
     };
 
+    const comesBack = {
+        owner: <strong>{account?.owner}</strong>,
+        domains: account?.domains.length ?? 0,
+        databases:
+            inspected && 'databases' in inspected
+                ? inspected.databases.length +
+                  inspected.postgres_databases.length
+                : 0,
+        mailboxes:
+            inspected && 'mailboxes' in inspected
+                ? inspected.mailboxes.length
+                : 0,
+    };
+
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
             <DialogContent className="rounded-2xl sm:max-w-lg">
@@ -641,23 +657,15 @@ function RestoreAccountDialog({
                 ) : (
                     <div className="grid gap-4">
                         <p className="rounded-xl border bg-muted/40 px-4 py-3 text-sm">
-                            {t(
-                                'This account was deleted. It is created again with the same username under :owner, then its domains (:domains), databases (:databases), email accounts (:mailboxes), forwarders, cron jobs, files and email contents come back. FTP accounts, SSH keys, redirects and custom DNS records have to be set up again.',
-                                {
-                                    owner: <strong>{account.owner}</strong>,
-                                    domains: account.domains.length,
-                                    databases:
-                                        'databases' in inspected
-                                            ? inspected.databases.length +
-                                              inspected.postgres_databases
-                                                  .length
-                                            : 0,
-                                    mailboxes:
-                                        'mailboxes' in inspected
-                                            ? inspected.mailboxes.length
-                                            : 0,
-                                },
-                            )}
+                            {account.dns_records
+                                ? t(
+                                      'This account was deleted. It is created again with the same username under :owner, then its domains (:domains) with their DNS records, databases (:databases), email accounts (:mailboxes), forwarders, cron jobs, files and email contents come back. DNS records that pointed at the server of the backup point at this one. FTP accounts, SSH keys and redirects have to be set up again.',
+                                      comesBack,
+                                  )
+                                : t(
+                                      'This account was deleted. It is created again with the same username under :owner, then its domains (:domains), databases (:databases), email accounts (:mailboxes), forwarders, cron jobs, files and email contents come back. FTP accounts, SSH keys, redirects and custom DNS records have to be set up again.',
+                                      comesBack,
+                                  )}
                         </p>
 
                         <div className="grid gap-2">

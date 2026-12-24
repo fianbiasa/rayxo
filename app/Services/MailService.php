@@ -19,6 +19,7 @@ use App\Models\Task;
 use App\Models\User;
 use App\Support\AccountLimits;
 use App\Support\NotificationEvents;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -421,6 +422,58 @@ class MailService
 
             return $this->dns->useMailProvider($domain, $from, $provider, $actor);
         });
+    }
+
+    /**
+     * Who takes the mail of each domain of the account that has its mail set
+     * up, for its backups.
+     *
+     * @return list<array{domain: string, mode: string, provider: string|null}>
+     */
+    public function backupSettings(User $account): array
+    {
+        return array_values(MailDomain::query()
+            ->with('domain')
+            ->whereHas('domain', fn (Builder $query) => $query->where('user_id', $account->id))
+            ->orderBy('id')
+            ->get()
+            ->map(fn (MailDomain $mailDomain): array => [
+                'domain' => $mailDomain->domain->name,
+                'mode' => $mailDomain->mode->value,
+                'provider' => $mailDomain->provider?->value,
+            ])
+            ->all());
+    }
+
+    /**
+     * Set up the mail of the domains of an account made again from a backup
+     * as it was, also for those without mailboxes: this server signs their
+     * websites' mail, and leaves the mail of those that use another service
+     * to it. The DNS records of that service come back with the zone
+     * ({@see DnsBackupService}), as the owner had them.
+     *
+     * @param  array<string, mixed>  $settings
+     */
+    public function bringBackDomains(User $account, array $settings, User $actor): void
+    {
+        $domains = collect($this->domainsOf($account))->keyBy('name');
+
+        foreach ((array) ($settings['mail_domains'] ?? []) as $saved) {
+            $domain = is_array($saved) && is_string($saved['domain'] ?? null) ? $domains->get($saved['domain']) : null;
+
+            // A domain that did not come back is reported already.
+            if ($domain === null) {
+                continue;
+            }
+
+            $external = ($saved['mode'] ?? null) === MailDomainMode::External->value;
+            $provider = is_string($saved['provider'] ?? null) ? MailProvider::tryFrom($saved['provider']) : null;
+
+            $this->ensureMailDomain($domain, $account, $actor)->forceFill([
+                'mode' => $external ? MailDomainMode::External : MailDomainMode::Local,
+                'provider' => $external ? $provider ?? MailProvider::Other : null,
+            ])->save();
+        }
     }
 
     /**
