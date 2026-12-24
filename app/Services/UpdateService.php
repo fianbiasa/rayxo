@@ -36,6 +36,9 @@ class UpdateService
     /** How long a GitHub release lookup is cached. */
     public const CACHE_SECONDS = 3600;
 
+    /** How soon GitHub is asked again after it did not answer. */
+    public const RETRY_SECONDS = 300;
+
     private const CACHE_KEY = 'update:releases';
 
     public function __construct(
@@ -46,18 +49,46 @@ class UpdateService
     /**
      * The published releases of the configured repository, newest first, each
      * as {version, tag, prerelease, setup_url, notes_url}. Cached for an hour;
-     * a GitHub outage returns an empty list rather than an error.
+     * when GitHub does not answer the list is empty, and it is
+     * asked again after a few minutes.
      *
      * @return list<array{version: string, tag: string, prerelease: bool, setup_url: string, notes_url: string}>
      */
-    public function releases(bool $fresh = false): array
+    public function releases(): array
     {
-        if ($fresh) {
-            Cache::forget(self::CACHE_KEY);
+        /** @var list<array{version: string, tag: string, prerelease: bool, setup_url: string, notes_url: string}>|null $known */
+        $known = Cache::get(self::CACHE_KEY);
+
+        if ($known !== null) {
+            return $known;
         }
 
-        /** @var list<array{version: string, tag: string, prerelease: bool, setup_url: string, notes_url: string}> */
-        return Cache::remember(self::CACHE_KEY, self::CACHE_SECONDS, fn (): array => $this->fetchReleases());
+        $releases = $this->fetchReleases();
+
+        Cache::put(self::CACHE_KEY, $releases ?? [], $releases === null ? self::RETRY_SECONDS : self::CACHE_SECONDS);
+
+        return $releases ?? [];
+    }
+
+    /**
+     * Ask GitHub for the releases now, instead of within the hour. Returns
+     * the newer release on the chosen channel, or null when there is none.
+     *
+     * @return array{version: string, tag: string, prerelease: bool, setup_url: string, notes_url: string}|null
+     *
+     * @throws ValidationException
+     */
+    public function check(string $installed): ?array
+    {
+        $releases = $this->fetchReleases();
+
+        if ($releases === null) {
+            throw ValidationException::withMessages(['update' => __('GitHub did not answer, so the releases could not be checked. Try again in a few minutes.')]);
+        }
+
+        Cache::put(self::CACHE_KEY, $releases, self::CACHE_SECONDS);
+
+        return $this->available($installed, $this->channel());
     }
 
     /**
@@ -207,11 +238,12 @@ class UpdateService
     }
 
     /**
-     * Fetch and shape the repository's releases from the GitHub API.
+     * Fetch and shape the repository's releases from the GitHub API; null when
+     * it does not answer.
      *
-     * @return list<array{version: string, tag: string, prerelease: bool, setup_url: string, notes_url: string}>
+     * @return list<array{version: string, tag: string, prerelease: bool, setup_url: string, notes_url: string}>|null
      */
-    private function fetchReleases(): array
+    private function fetchReleases(): ?array
     {
         $repo = is_string(config('hosting.release.repo')) ? config('hosting.release.repo') : 'fianbiasa/rayxo';
 
@@ -221,11 +253,11 @@ class UpdateService
                 ->withUserAgent('rayxo-panel')
                 ->get("https://api.github.com/repos/{$repo}/releases", ['per_page' => 100]);
         } catch (ConnectionException) {
-            return [];
+            return null;
         }
 
         if (! $response->successful() || ! is_array($response->json())) {
-            return [];
+            return null;
         }
 
         $releases = [];

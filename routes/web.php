@@ -535,6 +535,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('server-settings/update', [ServerSettingController::class, 'startUpdate'])
             ->middleware('throttle:10,1,server-update')
             ->name('server-settings.update');
+        Route::post('server-settings/update-check', [ServerSettingController::class, 'checkUpdate'])
+            ->middleware('throttle:6,1,server-update-check')
+            ->name('server-settings.update-check');
         Route::put('server-settings/update-channel', [ServerSettingController::class, 'setUpdateChannel'])
             ->middleware('throttle:10,1,server-update-channel')
             ->name('server-settings.update-channel');

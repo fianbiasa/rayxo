@@ -33,17 +33,25 @@ class UpdateManagementTest extends TestCase
      */
     private function fakeReleases(array $releases): void
     {
-        $body = array_map(fn (array $release): array => [
-            'tag_name' => 'v'.$release['version'],
-            'name' => 'RAYXO '.$release['version'],
-            'html_url' => 'https://github.com/fianbiasa/rayxo/releases/tag/v'.$release['version'],
-            'published_at' => '2026-11-20T00:00:00Z',
-            'draft' => false,
-            'prerelease' => $release['prerelease'] ?? false,
-            'assets' => [],
-        ], $releases);
+        $body = array_map(fn (array $release): array => $this->release($release['version'], $release['prerelease'] ?? false), $releases);
 
         Http::fake(['api.github.com/*' => Http::response($body, 200)]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function release(string $version, bool $prerelease = false): array
+    {
+        return [
+            'tag_name' => 'v'.$version,
+            'name' => 'RAYXO '.$version,
+            'html_url' => 'https://github.com/fianbiasa/rayxo/releases/tag/v'.$version,
+            'published_at' => '2026-11-20T00:00:00Z',
+            'draft' => false,
+            'prerelease' => $prerelease,
+            'assets' => [],
+        ];
     }
 
     public function test_hosting_accounts_cannot_start_an_update_or_change_the_channel()
@@ -101,6 +109,73 @@ class UpdateManagementTest extends TestCase
 
         $this->assertDatabaseHas(Setting::class, ['key' => UpdateService::CHANNEL, 'value' => json_encode('beta')]);
         $this->assertDatabaseHas(AuditLog::class, ['action' => 'server.update_channel_changed', 'actor_id' => $admin->id]);
+    }
+
+    public function test_checking_for_updates_finds_a_release_published_within_the_hour()
+    {
+        $this->app->instance(AgentClient::class, new FakeAgentClient);
+        $admin = User::factory()->admin()->create();
+        Http::fakeSequence('api.github.com/*')
+            ->push([$this->release('0.9.0')])
+            ->push([$this->release('0.9.1'), $this->release('0.9.0')]);
+
+        $this->actingAs($admin)->get(route('admin.server-settings.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('update.available.version', '0.9.0'));
+
+        $this->actingAs($admin)
+            ->post(route('admin.server-settings.update-check'))
+            ->assertSessionHasNoErrors()
+            ->assertRedirect();
+
+        $this->actingAs($admin)->get(route('admin.server-settings.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('update.available.version', '0.9.1'));
+        Http::assertSentCount(2);
+    }
+
+    public function test_a_check_github_does_not_answer_keeps_the_known_releases()
+    {
+        $this->app->instance(AgentClient::class, new FakeAgentClient);
+        $admin = User::factory()->admin()->create();
+        Http::fakeSequence('api.github.com/*')
+            ->push([$this->release('0.9.0')])
+            ->pushStatus(503);
+
+        $this->actingAs($admin)->get(route('admin.server-settings.index'))->assertOk();
+        $this->actingAs($admin)
+            ->post(route('admin.server-settings.update-check'))
+            ->assertSessionHasErrors('update');
+
+        $this->actingAs($admin)->get(route('admin.server-settings.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('update.available.version', '0.9.0'));
+    }
+
+    public function test_github_is_asked_again_after_a_few_minutes_when_it_did_not_answer()
+    {
+        $this->app->instance(AgentClient::class, new FakeAgentClient);
+        $admin = User::factory()->admin()->create();
+        Http::fakeSequence('api.github.com/*')
+            ->pushStatus(503)
+            ->push([$this->release('0.9.0')]);
+
+        $this->actingAs($admin)->get(route('admin.server-settings.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('update.stable', null));
+
+        $this->travel(UpdateService::RETRY_SECONDS + 1)->seconds();
+
+        $this->actingAs($admin)->get(route('admin.server-settings.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('update.available.version', '0.9.0'));
+    }
+
+    public function test_only_administrators_check_for_updates()
+    {
+        $this->app->instance(AgentClient::class, new FakeAgentClient);
+        Http::fake();
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('admin.server-settings.update-check'))
+            ->assertForbidden();
+
+        Http::assertNothingSent();
     }
 
     public function test_an_invalid_channel_is_rejected()

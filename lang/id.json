@@ -3898,5 +3898,10 @@
     "More DNS records left out: :count.": "Record DNS lain yang tidak ikut: :count.",
     "A DNS record of :domain": "Sebuah record DNS :domain",
     "It is not a record this panel can read.": "Isinya bukan record yang bisa dibaca panel ini.",
-    "DNS record :name (:type) of :domain": "Record DNS :name (:type) milik :domain"
+    "DNS record :name (:type) of :domain": "Record DNS :name (:type) milik :domain",
+    "Check for updates": "Cek update",
+    "The releases can't be read: GitHub didn't answer.": "Daftar rilis tidak bisa dibaca: GitHub tidak menjawab.",
+    "There is no newer release.": "Tidak ada rilis yang lebih baru.",
+    "RAYXO :version is available.": "RAYXO :version tersedia.",
+    "GitHub did not answer, so the releases could not be checked. Try again in a few minutes.": "GitHub tidak menjawab, jadi rilis baru tidak bisa dicek. Coba lagi beberapa menit lagi."
 }
