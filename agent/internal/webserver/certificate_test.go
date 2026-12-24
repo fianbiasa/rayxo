@@ -411,6 +411,41 @@ func TestIssueCertificateCoversWWWWhenItReachesThisServer(t *testing.T) {
 	}
 }
 
+func TestCertbotIsToldWhichAccountToUseWhenItHasMore(t *testing.T) {
+	env := newEnv(t)
+	env.mustApply(budiSite)
+	env.reach(nil, "example.com")
+
+	first, second := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	accounts := filepath.Join(env.cfg.LetsEncryptDir, "accounts/acme-v02.api.letsencrypt.org/directory")
+
+	account := func(name string, files ...string) {
+		for _, file := range files {
+			env.write(filepath.Join(accounts, name, file), "{}")
+		}
+	}
+
+	// With one account (the other is not complete) certbot does not ask.
+	account(second, "private_key.json", "regr.json", "meta.json")
+	account(first, "regr.json")
+	env.runner.reset()
+
+	if _, err := env.issue("budi", "example.com"); err != nil {
+		t.Fatal(err)
+	}
+
+	env.assertCalls(certonlyCall("example.com"))
+
+	account(first, "private_key.json", "meta.json")
+	env.runner.reset()
+
+	if _, err := env.issue("budi", "example.com"); err != nil {
+		t.Fatal(err)
+	}
+
+	env.assertCalls(certonlyCall("example.com") + " --account " + first)
+}
+
 func TestIssueCertificateLeavesOutAWWWThatDoesNotReachThisServer(t *testing.T) {
 	other := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("parked domain"))

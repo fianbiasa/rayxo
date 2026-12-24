@@ -2197,9 +2197,58 @@ check_restore_file() {
     done
 }
 
+# Put the SSL certificates of the unpacked backup $1 back, before the websites
+# are made again: a website whose certificate is not here is served over HTTP
+# until it has one, and Let's Encrypt only issues one once the domain's DNS
+# points to this server.
+restore_certificates() {
+    local report word name reason
+    local restored=0 letsencrypt=1
+
+    if ! report="$("$INSTALL_DIR/bin/rayxo" restore-certificates "$server_hostname" "$1")"; then
+        warn "sertifikat SSL dari backup tidak bisa dipulihkan semuanya (detail di $INSTALL_LOG)"
+    fi
+
+    while read -r word name reason; do
+        case "$word" in
+            restored) restored="$name" ;;
+            no-letsencrypt) letsencrypt=0 ;;
+            skipped)
+                case "$reason" in
+                    expired) reason="sudah kedaluwarsa" ;;
+                    old-hostname) reason="milik hostname server lama" ;;
+                    in-the-way) reason="ada sisa sertifikat dengan nama itu di server ini" ;;
+                    not-written) reason="tidak bisa ditulis, detail di $INSTALL_LOG" ;;
+                    *) reason="filenya tidak lengkap atau rusak" ;;
+                esac
+                info "Sertifikat $name tidak dipulihkan: $reason"
+                ;;
+        esac
+    done <<<"$report"
+
+    info "Sertifikat SSL dipulihkan: $restored"
+
+    if ((letsencrypt == 0)); then
+        warn "backup ini dibuat RAYXO sebelum versi 1.12.2, jadi tidak berisi sertifikat Let's Encrypt; website-nya berjalan di HTTP dulu, lalu panel meminta sertifikat baru (berhasil kalau DNS domainnya sudah mengarah ke server ini; kalau belum, minta lagi nanti di halaman domainnya)"
+    fi
+}
+
+# The hostname's own certificate may have come back too, while configure_ssl
+# could not get one: the DNS still points to the old server, which has the
+# same name. Failing leaves the self-signed certificate.
+use_restored_hostname_certificate() {
+    [[ "$ssl_status" == self-signed && -f "/etc/letsencrypt/live/$server_hostname/fullchain.pem" ]] || return 0
+
+    if "$INSTALL_DIR/bin/rayxo" -timeout 2m call ssl.issue_hostname >>"$INSTALL_LOG" 2>&1; then
+        ssl_status="letsencrypt"
+        systemctl reload dovecot postfix || true
+        info "Panel memakai sertifikat Let's Encrypt untuk $server_hostname dari backup"
+    fi
+}
+
 # Bring the panel back from a backup of itself (--restore-system): its
 # database replaces this one, it gets the key that decrypts its data back,
-# then the DKIM keys and uploaded files. Every hosting account, database,
+# then the DKIM keys, SSL certificates and uploaded files. Every hosting account, database,
 # website, mail domain and DNS zone in it is then made on this server again
 # (rayxo:restore-server); their data comes back from the accounts' own
 # backups, from the Backup page. The queue workers are stopped meanwhile,
@@ -2278,6 +2327,8 @@ restore_system() {
         info "Kunci DKIM domain dipulihkan"
     fi
 
+    restore_certificates "$work/rayxo-system"
+
     # Ticket attachments and logos.
     if [[ -d "$work/rayxo-system/storage" ]]; then
         cp -R "$work/rayxo-system/storage/." "$DATA_DIR/storage/app/"
@@ -2293,6 +2344,8 @@ restore_system() {
 
     # The admins of the old panel sign in again; no new one is made.
     touch "$CONFIG_DIR/admin-created"
+
+    use_restored_hostname_certificate
 
     systemctl start rayxo-queue.service rayxo-backup-queue.service rayxo-scheduler.timer
     info "Akun hosting, database, website, email, dan DNS dibuat lagi di latar belakang (lihat Tasks di panel)"
@@ -2446,6 +2499,13 @@ issue_certificate() {
     local account=(--register-unsafely-without-email)
     if [[ -n "$admin_email" ]]; then
         account=(--email "$admin_email" --no-eff-email)
+    fi
+
+    # With more than one account, as after another server's certificates were
+    # copied here, certbot asks which one to use, and fails. Any will do.
+    local accounts=(/etc/letsencrypt/accounts/acme-v02.api.letsencrypt.org/directory/*/)
+    if ((${#accounts[@]} > 1)); then
+        account=(--account "$(basename "${accounts[0]}")")
     fi
 
     if certbot certonly --webroot -w "$ACME_DIR" -d "$server_hostname" \

@@ -23,6 +23,7 @@ type webServer interface {
 	HasLoginDomain(domain string) bool
 	UsedByOtherAccount(domain, user string) (bool, error)
 	ApplyDomain(ctx context.Context, site webserver.Site) (documentRoot string, err error)
+	HasSiteCertificate(site webserver.Site) bool
 	CheckDomain(site webserver.Site) (drift.Report, error)
 	RemoveDomain(ctx context.Context, user, domain string) error
 	RemovePool(ctx context.Context, user, version string) error
@@ -55,6 +56,10 @@ type applyDomainParams struct {
 	// wildcard certificate of CertificateDomain, a domain one label up).
 	Certificate       string `json:"certificate"`
 	CertificateDomain string `json:"certificate_domain"`
+	// CertificateOptional serves the website over HTTP when its certificate
+	// is not on this server, rather than not at all: when every website is
+	// made again, on this server or on one the panel was restored on.
+	CertificateOptional bool `json:"certificate_optional"`
 	// Kind is "domain", "alias" (a pointer showing the website of parent)
 	// or "forward" (a pointer redirecting to parent).
 	Kind      string           `json:"kind"`
@@ -272,6 +277,9 @@ type webParams interface {
 type domainInfo struct {
 	Domain       string `json:"domain"`
 	DocumentRoot string `json:"document_root"`
+	// WithoutCertificate is set when the website asked for HTTPS and is
+	// served over HTTP for lack of its certificate (certificate_optional).
+	WithoutCertificate bool `json:"without_certificate,omitempty"`
 }
 
 // webActions implements the web.*, php.* and ssl.* methods.
@@ -328,8 +336,10 @@ func decodeWebParams[P webParams](raw json.RawMessage) (P, error) {
 // Nginx and Apache vhosts, with HTTPS when ssl is set (the certificate must
 // exist), HTTP redirected to HTTPS when force_https is set, and the given
 // URL redirects. An alias serves the folder of its parent; a forward
-// redirects to its parent and has neither folder nor pool. Calling it
-// again renders the same configuration.
+// redirects to its parent and has neither folder nor pool. With
+// certificate_optional, a website whose certificate is missing is served
+// over HTTP, and the result says so. Calling it again renders the same
+// configuration.
 func (w webActions) applyDomain(ctx context.Context, raw json.RawMessage) (any, error) {
 	params, err := decodeWebParams[applyDomainParams](raw)
 	if err != nil {
@@ -349,12 +359,19 @@ func (w webActions) applyDomain(ctx context.Context, raw json.RawMessage) (any, 
 		return nil, err
 	}
 
-	documentRoot, err := w.web.ApplyDomain(ctx, params.site(user))
+	site := params.site(user)
+	missing := params.CertificateOptional && site.SSL && !w.web.HasSiteCertificate(site)
+
+	if missing {
+		site.SSL, site.ForceHTTPS, site.CustomCertificate, site.CertificateDomain = false, false, false, ""
+	}
+
+	documentRoot, err := w.web.ApplyDomain(ctx, site)
 	if err != nil {
 		return nil, webError(err, params.Domain)
 	}
 
-	return domainInfo{Domain: params.Domain, DocumentRoot: documentRoot}, nil
+	return domainInfo{Domain: params.Domain, DocumentRoot: documentRoot, WithoutCertificate: missing}, nil
 }
 
 // checkDomainDrift implements web.check_domain: it renders the domain's vhosts

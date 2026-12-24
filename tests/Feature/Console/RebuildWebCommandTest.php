@@ -16,7 +16,7 @@ class RebuildWebCommandTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_it_queues_every_active_website_with_its_current_state()
+    public function test_it_queues_every_website_that_was_set_up_or_failed_with_its_current_state()
     {
         Queue::fake();
 
@@ -33,7 +33,7 @@ class RebuildWebCommandTest extends TestCase
         Domain::factory()->for($leaving, 'account')->create(['name' => 'leaving.example']);
 
         $this->artisan('rayxo:rebuild-web')
-            ->expectsOutputToContain('3 websites queued')
+            ->expectsOutputToContain('4 websites queued')
             ->assertSuccessful();
 
         $payloads = Task::query()
@@ -41,7 +41,7 @@ class RebuildWebCommandTest extends TestCase
             ->get()
             ->mapWithKeys(fn (Task $task): array => [$task->payload['domain'] => $task->payload]);
 
-        $this->assertSame(['plain.example', 'sari.example', 'secure.example'], $payloads->keys()->sort()->values()->all());
+        $this->assertSame(['failed.example', 'plain.example', 'sari.example', 'secure.example'], $payloads->keys()->sort()->values()->all());
         $this->assertSame([
             'username' => 'budi',
             'domain' => 'plain.example',
@@ -51,6 +51,7 @@ class RebuildWebCommandTest extends TestCase
         ], $payloads['plain.example']);
         $this->assertTrue($payloads['secure.example']['ssl']);
         $this->assertTrue($payloads['secure.example']['force_https']);
+        $this->assertTrue($payloads['secure.example']['certificate_optional']);
     }
 
     public function test_it_reprovisions_enabled_node_apps_so_the_socket_exists_after_the_rebuild()

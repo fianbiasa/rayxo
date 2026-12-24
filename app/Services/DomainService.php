@@ -316,7 +316,7 @@ class DomainService
      *
      * @throws ValidationException
      */
-    public function requestSsl(Domain $domain, User $actor, bool $wildcard = false): void
+    public function requestSsl(Domain $domain, ?User $actor, bool $wildcard = false): void
     {
         $this->ensureDomainIsActive($domain);
 
@@ -371,7 +371,7 @@ class DomainService
      * (*.<domain>), when the domain has one and the account's package
      * includes SSL: nothing needs to be issued. Returns whether it does.
      */
-    public function useWildcardCertificate(Domain $domain, User $actor): bool
+    public function useWildcardCertificate(Domain $domain, ?User $actor): bool
     {
         $parent = $domain->type === DomainType::Subdomain ? $domain->parent : null;
         $account = $domain->account;
@@ -950,12 +950,70 @@ class DomainService
     }
 
     /**
-     * Queue the configuration of every active website again, e.g. after an
-     * upgrade changed the web server templates. Websites of accounts that
-     * are being created or deleted are left alone. A folder made for a
-     * website of the accounts withoutDefaultPages (their ids) stays empty:
-     * their files come back from a backup, and a default page would stay
-     * beside them.
+     * The website is served over HTTP: its certificate is not on this server
+     * (anymore), as after the panel was restored from a backup without the
+     * certificates. The panel stops counting on it. A certificate of Let's
+     * Encrypt is asked for again right away, which works when the domain
+     * already points to this server; the customer's own must be installed
+     * again. Forcing HTTPS is remembered until there is a certificate.
+     */
+    public function handleMissingCertificate(Domain $domain, ?User $actor): void
+    {
+        if (! $domain->hasActiveSsl()) {
+            return;
+        }
+
+        // Another certificate is being installed: the outcome of that counts.
+        if ($domain->ssl_status === SslStatus::Replacing) {
+            $domain->forceFill(['ssl_status' => SslStatus::Pending])->save();
+
+            return;
+        }
+
+        $custom = $domain->ssl_source === SslSource::Custom;
+        $wildcard = $domain->hasWildcardCertificate();
+        $account = $domain->account;
+
+        DB::transaction(function () use ($domain, $custom, $account, $actor): void {
+            $domain->forceFill([
+                'ssl_status' => SslStatus::Failed,
+                'ssl_source' => null,
+                'ssl_names' => null,
+                'ssl_expires_at' => null,
+                'ssl_issuer' => null,
+                'ssl_trusted' => null,
+                'ssl_error' => $custom
+                    ? __('The certificate is not on this server. Install it again.')
+                    : __('The certificate is not on this server. Request a new one.'),
+            ])->save();
+
+            $this->audit->record('domain.ssl_missing', $domain, [
+                'domain' => $domain->name,
+                'username' => $account->username,
+            ], $actor);
+        });
+
+        if ($custom || $account->status !== AccountStatus::Active) {
+            return;
+        }
+
+        try {
+            $this->requestSsl($domain, $actor, $wildcard);
+        } catch (ValidationException) {
+            // Not possible now, e.g. the package no longer includes SSL: the
+            // domain's page says what is missing.
+        }
+    }
+
+    /**
+     * Queue the configuration of every website again, e.g. after an upgrade
+     * changed the web server templates, also of those that failed before:
+     * what stopped them may be gone. A website whose certificate is not on
+     * this server is served over HTTP ({@see handleMissingCertificate()}).
+     * Websites of accounts that are being created or deleted are left alone.
+     * A folder made for a website of the accounts withoutDefaultPages (their
+     * ids) stays empty: their files come back from a backup, and a default
+     * page would stay beside them.
      *
      * @param  list<int>  $withoutDefaultPages
      * @return int The number of websites queued.
@@ -967,14 +1025,14 @@ class DomainService
 
         Domain::query()
             ->with(['account.ipv4Address', 'account.ipv6Address', 'parent.protectedDirectories.logins', 'urlRedirects', 'protectedDirectories.logins'])
-            ->where('status', DomainStatus::Active)
+            ->whereIn('status', [DomainStatus::Active, DomainStatus::Failed])
             ->whereHas('account', fn (Builder $query) => $query->whereIn('status', [
                 AccountStatus::Active,
                 AccountStatus::Suspended,
             ]))
             ->orderBy('id')
             ->each(function (Domain $domain) use ($actor, $without, &$queued): void {
-                $this->dispatchApply($domain, $domain->account, $actor, defaultPage: ! isset($without[$domain->user_id]));
+                $this->dispatchApply($domain, $domain->account, $actor, defaultPage: ! isset($without[$domain->user_id]), certificateOptional: true);
                 $queued++;
             });
 
@@ -1084,9 +1142,11 @@ class DomainService
      * it does and which domain it belongs to; redirects are only sent when
      * there are any, so the payload of a plain website stays as it was.
      * The agent writes a default page into a folder it makes for the
-     * website, unless defaultPage is off.
+     * website, unless defaultPage is off, and refuses a website whose
+     * certificate is not on the server, unless certificateOptional is on:
+     * then it serves it over HTTP.
      */
-    private function dispatchApply(Domain $domain, User $account, ?User $actor, string $action = 'web.apply_domain', bool $defaultPage = true): void
+    private function dispatchApply(Domain $domain, User $account, ?User $actor, string $action = 'web.apply_domain', bool $defaultPage = true, bool $certificateOptional = false): void
     {
         $ssl = $domain->hasActiveSsl();
 
@@ -1105,6 +1165,10 @@ class DomainService
         if ($ssl && $domain->ssl_source === SslSource::Parent && $domain->parent !== null) {
             $params['certificate'] = 'parent';
             $params['certificate_domain'] = $domain->parent->name;
+        }
+
+        if ($ssl && $certificateOptional) {
+            $params['certificate_optional'] = true;
         }
 
         if ($domain->www_mode !== WwwMode::Both && $domain->pointer_mode !== PointerMode::Redirect) {

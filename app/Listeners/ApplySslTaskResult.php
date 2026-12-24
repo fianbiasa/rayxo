@@ -85,7 +85,10 @@ class ApplySslTaskResult
     /**
      * An issued certificate is recorded and the website switched to HTTPS;
      * a failed request keeps the agent's explanation, e.g. that the domain
-     * does not point to this server yet.
+     * does not point to this server yet. The customer is told, unless nobody
+     * asked for it: the panel does so by itself for a certificate that is
+     * missing after a move to another server, when the DNS often still
+     * points to the old one.
      */
     private function applyIssue(Domain $domain, Task $task): void
     {
@@ -100,6 +103,10 @@ class ApplySslTaskResult
                 'ssl_status' => SslStatus::Failed,
                 'ssl_error' => $task->error,
             ])->save();
+
+            if ($task->actor === null) {
+                return;
+            }
 
             $this->notifications->aboutAccount(
                 $domain->account,

@@ -48,6 +48,10 @@ class ApplyDomainTaskResult
             $domain->forceFill(['status' => DomainStatus::Failed])->save();
         }
 
+        if ($task->status === TaskStatus::Success && ($task->output['without_certificate'] ?? false) === true) {
+            $this->domains->handleMissingCertificate($domain, $task->actor);
+        }
+
         if ($domain->ssl_status === SslStatus::Removing && ($task->payload['ssl'] ?? null) === false) {
             $this->continueSslRemoval($domain, $task);
         }

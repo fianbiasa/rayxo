@@ -98,7 +98,7 @@ export function SystemBackupPanel({ system }: { system: SystemBackups }) {
             <Panel
                 title={t('Panel system backup')}
                 description={t(
-                    "The panel's database (accounts, packages, domains, DNS, email, settings), the /etc/rayxo configuration with the key that opens the panel's encrypted data, the DKIM keys, and uploaded files (ticket attachments, logo). It is small. With this backup the panel can be restored on a new server. Its contents are secret: on the server only root can read it, so keep the download somewhere safe.",
+                    "The panel's database (accounts, packages, domains, DNS, email, settings), the /etc/rayxo configuration with the key that opens the panel's encrypted data, the SSL certificates, the DKIM keys, and uploaded files (ticket attachments, logo). It is small. With this backup the panel can be restored on a new server. Its contents are secret: on the server only root can read it, so keep the download somewhere safe.",
                 )}
             >
                 <div className="grid gap-5">

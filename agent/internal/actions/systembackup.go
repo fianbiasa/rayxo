@@ -33,14 +33,18 @@ const (
 type SystemBackupSources map[string]string
 
 // DefaultSystemBackupSources are the panel's configuration (its .env with
-// the key that decrypts its data, certificates), the DKIM keys mail is
-// signed with (the server's own under opendkim, and every domain's under
+// the key that decrypts its data, and the certificates customers brought),
+// certbot's folder with every Let's Encrypt certificate, the DKIM keys mail
+// is signed with (the server's own under opendkim, and every domain's under
 // rspamd), and the files people uploaded (ticket attachments, logos). The
 // domains' keys match the DKIM records already published in their DNS, so
-// they must come back on a restore rather than be generated anew.
+// they must come back on a restore rather than be generated anew; without
+// their certificates the websites could not serve HTTPS on a new server
+// before their DNS points to it (package certrestore puts them back).
 func DefaultSystemBackupSources() SystemBackupSources {
 	return SystemBackupSources{
 		"etc-rayxo":     "/etc/rayxo",
+		"letsencrypt":   "/etc/letsencrypt",
 		"opendkim-keys": "/etc/opendkim/keys",
 		"rspamd-dkim":   "/var/lib/rspamd/dkim",
 		"storage":       "/var/lib/rayxo/storage/app",
@@ -370,7 +374,8 @@ func writeTarFile(out *tar.Writer, name string, size int64, content io.Reader, m
 // that does not exist adds nothing. It is read through an os.Root, so no
 // link (also one put in place while it is read: the panel user writes some
 // of these folders) leads root anywhere outside it. Links are kept as
-// links, and sockets and devices are left out.
+// links, and sockets and devices are left out, as is what is deleted while
+// it is read (certbot replaces its links when it renews a certificate).
 func addTree(out *tar.Writer, dir, name string) error {
 	root, err := os.OpenRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -382,7 +387,11 @@ func addTree(out *tar.Writer, dir, name string) error {
 	}
 	defer root.Close()
 
-	return fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+	return fs.WalkDir(root.FS(), ".", func(path string, _ fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) && path != "." {
+			return nil
+		}
+
 		if err != nil {
 			return err
 		}
@@ -393,6 +402,10 @@ func addTree(out *tar.Writer, dir, name string) error {
 		}
 
 		info, err := root.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+
 		if err != nil {
 			return err
 		}
@@ -406,6 +419,10 @@ func addTree(out *tar.Writer, dir, name string) error {
 			return out.WriteHeader(header)
 		case info.Mode()&fs.ModeSymlink != 0:
 			link, err := root.Readlink(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+
 			if err != nil {
 				return err
 			}
@@ -424,6 +441,10 @@ func addTree(out *tar.Writer, dir, name string) error {
 // addTreeFile adds one regular file of root.
 func addTreeFile(out *tar.Writer, root *os.Root, path string, header *tar.Header) error {
 	file, err := root.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
 	if err != nil {
 		return err
 	}

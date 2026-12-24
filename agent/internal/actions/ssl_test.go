@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -218,6 +219,56 @@ func TestApplyDomainWithSSLNeedsACertificate(t *testing.T) {
 
 	env.assertMessage("web.apply_domain", params, "there is no certificate for example.com yet; request one first")
 	env.assertUntouched("lookup budi")
+}
+
+func TestAWebsiteWithoutItsCertificateIsServedOverHTTPWhenThatIsAllowed(t *testing.T) {
+	env := newWebEnv(t)
+	params := func(changes map[string]any) map[string]any {
+		all := map[string]any{
+			"username": "budi", "domain": "example.com", "php_version": "8.4",
+			"ssl": true, "force_https": true, "certificate_optional": true,
+		}
+		maps.Copy(all, changes)
+
+		return all
+	}
+
+	vhost := func(domain string) string {
+		content, err := os.ReadFile(filepath.Join(env.cfg.NginxDir, "budi", domain+".conf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return string(content)
+	}
+
+	for name, changes := range map[string]map[string]any{
+		"of Let's Encrypt": nil,
+		"of the customer":  {"certificate": "custom"},
+		"of its domain":    {"domain": "shop.example.com", "certificate": "parent", "certificate_domain": "example.com"},
+	} {
+		if result := env.mustCall("web.apply_domain", params(changes)); !strings.Contains(result, `"without_certificate":true`) {
+			t.Errorf("certificate %s: result %s", name, result)
+		}
+	}
+
+	for _, domain := range []string{"example.com", "shop.example.com"} {
+		if content := vhost(domain); strings.Contains(content, "listen 443") || strings.Contains(content, "return 301") || !strings.Contains(content, "listen 80") {
+			t.Errorf("%s is not served over HTTP:\n%s", domain, content)
+		}
+	}
+
+	// With its certificate it is served as asked, and nothing is said.
+	env.reach("example.com")
+	env.mustCall("ssl.issue", domainOf("budi", "example.com"))
+
+	if result := env.mustCall("web.apply_domain", params(nil)); strings.Contains(result, "without_certificate") {
+		t.Errorf("result %s", result)
+	}
+
+	if content := vhost("example.com"); !strings.Contains(content, "listen 443") || !strings.Contains(content, "return 301") {
+		t.Errorf("not served over HTTPS:\n%s", content)
+	}
 }
 
 func TestSSLMethodsNeedTheDomainOnThisAccount(t *testing.T) {

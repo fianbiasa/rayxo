@@ -4,12 +4,16 @@ namespace App\Services;
 
 use App\Enums\AccountStatus;
 use App\Enums\BackupRunStatus;
+use App\Enums\DomainStatus;
 use App\Enums\RemoteCopyStatus;
 use App\Enums\Role;
 use App\Enums\ServerBackupStatus;
+use App\Enums\SslStatus;
 use App\Enums\TaskStatus;
 use App\Models\AccountRestore;
 use App\Models\BackupRun;
+use App\Models\Domain;
+use App\Models\MailDomain;
 use App\Models\ServerBackup;
 use App\Models\SystemBackup;
 use App\Models\Task;
@@ -21,8 +25,11 @@ use Illuminate\Support\Facades\DB;
  * --restore-system). Its database says which accounts, websites,
  * databases and mailboxes there are; this makes them on the server again,
  * empty: the Linux users, the MariaDB databases with their users and
- * passwords, then the configuration of every website, quota, crontab, FTP
- * folder, DNS zone and mail domain (as "rayxo rebuild" does). The data of
+ * passwords, their Redis caches, then the configuration of every website,
+ * quota, crontab, FTP folder, DNS zone and mail domain (as "rayxo rebuild"
+ * does) and the resellers' login domains. The SSL certificates are on the
+ * server already (setup.sh put them back); a website whose certificate is
+ * not is served over HTTP. The data of
  * the accounts comes back afterwards from their own backups, so the
  * websites of an account with a backup of its files get no default page.
  */
@@ -34,6 +41,8 @@ class ServerRestoreService
         private PostgresService $postgres,
         private RebuildService $rebuild,
         private SshService $ssh,
+        private RedisService $redis,
+        private BrandingService $branding,
     ) {}
 
     /**
@@ -77,8 +86,10 @@ class ServerRestoreService
 
         $databases = $this->databases->reapplyAll();
         $this->postgres->reapplyAll();
+        $this->redis->reapplyAll();
         $rebuilt = $this->rebuild->queueAll(withoutDefaultPages: $this->filledFromBackups());
         $this->ssh->reapply(User::query(), null);
+        $this->branding->reapplyLoginDomains();
 
         foreach ($accounts->where('status', AccountStatus::Suspended) as $account) {
             $this->tasks->dispatch('account.suspend', ['username' => $account->username], $account);
@@ -140,6 +151,17 @@ class ServerRestoreService
 
         Task::query()->whereIn('status', [TaskStatus::Queued, TaskStatus::Running])
             ->update(['status' => TaskStatus::Failed, 'error' => $note, 'finished_at' => now()]);
+
+        // A website or certificate that was being set up or removed when the
+        // backup was made: the task that would have finished it is gone. A
+        // website that failed is made again with the others.
+        Domain::query()->where('status', DomainStatus::Pending)->update(['status' => DomainStatus::Failed]);
+        Domain::query()->where('ssl_status', SslStatus::Pending)->update(['ssl_status' => SslStatus::Failed, 'ssl_error' => $note]);
+        Domain::query()->whereIn('ssl_status', [SslStatus::Removing, SslStatus::Replacing])->update(['ssl_status' => SslStatus::Active]);
+
+        // The certificate of mail.<domain> is looked up on this server once
+        // the domain takes mail here, and asked for when it is not there.
+        MailDomain::query()->whereNotNull('ssl_status')->update(['ssl_status' => null, 'ssl_error' => null]);
 
         foreach ([ServerBackup::class, SystemBackup::class] as $model) {
             $model::query()->whereIn('status', [ServerBackupStatus::Queued, ServerBackupStatus::Running])
