@@ -40,6 +40,7 @@ import { PageHeader } from '@/components/page-header';
 import { Panel, PanelLink } from '@/components/panel';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { UserInfo } from '@/components/user-info';
 import {
     auditActionLabel,
     formatBytes,
@@ -854,12 +855,16 @@ function AccountCard({
     limits: AccountLimits;
     domains?: StatusCounts;
 }) {
+    const { auth } = usePage().props;
     const domain = account.main_domain;
     const failed = domains?.failed ?? 0;
     const pending = domains?.pending ?? 0;
 
     return (
-        <InfoCard title={t('Account information')}>
+        <InfoCard
+            title={t('Account information')}
+            header={<UserInfo user={auth.user} showEmail />}
+        >
             <InfoRow label={t('Main domain')}>
                 {domain ? domain.display_name : t('None yet')}
             </InfoRow>
@@ -910,8 +915,13 @@ function ResellerCard({
     accounts?: StatusCounts;
     limits?: ResellerLimits;
 }) {
+    const { auth } = usePage().props;
+
     return (
-        <InfoCard title={t('Account information')}>
+        <InfoCard
+            title={t('Account information')}
+            header={<UserInfo user={auth.user} showEmail />}
+        >
             {accounts && (
                 <InfoRow label={t('Accounts')}>
                     {t(':active active · :suspended suspended', {

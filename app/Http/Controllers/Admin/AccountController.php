@@ -95,6 +95,7 @@ class AccountController extends Controller
                 'username' => $account->username,
                 'name' => $account->name,
                 'email' => $account->email,
+                'avatar' => $account->avatar,
                 'role' => $account->role->value,
                 'status' => $account->status->value,
                 'suspend_reason' => $account->suspend_reason,
