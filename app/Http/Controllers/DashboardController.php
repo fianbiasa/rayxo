@@ -12,10 +12,12 @@ use App\Models\Domain;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\AnnouncementService;
+use App\Services\DnsSourceService;
 use App\Services\ProcessService;
 use App\Services\UsageStatisticsService;
 use App\Support\AccountLimits;
 use App\Support\ResellerLimits;
+use App\Support\ServerMode;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -48,7 +50,11 @@ class DashboardController extends Controller
                 ]);
         }
 
-        if ($user->isAdmin()) {
+        if ($user->isAdmin() && ServerMode::isDnsServer()) {
+            $props['dnsServer'] = Inertia::defer(fn (): array => $this->dnsServerStats());
+            $props['recentActivity'] = $this->recentActivity();
+            $props['systemInfo'] = Inertia::defer(fn (): array => $this->systemInfo($agent));
+        } elseif ($user->isAdmin()) {
             $props['stats'] = $this->serverStats();
             $props['recentActivity'] = $this->recentActivity();
             $props['systemInfo'] = Inertia::defer(fn (): array => $this->systemInfo($agent));
@@ -79,6 +85,32 @@ class DashboardController extends Controller
         }
 
         return Inertia::render('dashboard', $props);
+    }
+
+    /**
+     * What a DNS server answers for, or why it is not known.
+     *
+     * @return array{servers: int, waiting: int, silent: int, domains: int, clashes: int}|array{error: string}
+     */
+    private function dnsServerStats(): array
+    {
+        try {
+            $status = app(DnsSourceService::class)->status();
+        } catch (AgentException $exception) {
+            report($exception);
+
+            return ['error' => __('The server agent could not be reached.')];
+        }
+
+        $sources = collect($status['sources']);
+
+        return [
+            'servers' => $sources->count(),
+            'waiting' => $sources->where('joined', false)->count(),
+            'silent' => $sources->where('joined', true)->where('reachable', false)->count(),
+            'domains' => count($status['zones']),
+            'clashes' => count($status['clashes']),
+        ];
     }
 
     /**

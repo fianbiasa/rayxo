@@ -13,6 +13,10 @@
 // put in and taken out by certbot's hooks (AddChallenge, RemoveChallenge)
 // while a wildcard certificate is issued; a sync leaves them alone unless
 // the panel has records of that name itself.
+//
+// A server can share its zones with the DNS servers of a cluster (see
+// cluster.go), and a DNS server holds the zones of the servers that joined it
+// (see node.go).
 package dns
 
 import (
@@ -29,9 +33,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
+	"rayxo/agent/internal/dnsquery"
+	"rayxo/agent/internal/runner"
 	"rayxo/agent/internal/validate"
 )
 
@@ -115,13 +122,35 @@ type Config struct {
 	APIKeyFile string
 	// Client makes the requests; nil uses one without proxies or redirects.
 	Client *http.Client
+	// ClusterFile holds the cluster this server shares its zones with; it is
+	// missing on a server without one.
+	ClusterFile string
+	// ClusterConf is the part of PowerDNS's configuration a server in a
+	// cluster needs, which PowerDNSGroup may read.
+	ClusterConf   string
+	PowerDNSGroup string
+	// Restart restarts PowerDNS, after ClusterConf changed.
+	Restart func(ctx context.Context) error
+	// Ask asks a DNS server a question; nil asks over the network.
+	Ask askFunc
 }
+
+type askFunc func(ctx context.Context, server netip.AddrPort, name string, kind uint16) (dnsquery.Answer, error)
 
 // DefaultConfig returns the PowerDNS that setup.sh installs.
 func DefaultConfig() Config {
 	return Config{
 		ServerURL:  "http://127.0.0.1:8081/api/v1/servers/localhost",
 		APIKeyFile: "/etc/rayxo/pdns-api-key",
+
+		ClusterFile:   "/etc/rayxo/dns-cluster.json",
+		ClusterConf:   "/etc/powerdns/pdns.d/rayxo-cluster.conf",
+		PowerDNSGroup: "pdns",
+		Restart: func(ctx context.Context) error {
+			_, err := runner.Run(ctx, "/usr/bin/systemctl", "restart", "pdns")
+
+			return err
+		},
 	}
 }
 
@@ -130,6 +159,9 @@ func DefaultConfig() Config {
 type Manager struct {
 	config Config
 	client *http.Client
+	// cluster is held for writing while the cluster changes, so that no zone
+	// is synced as a member of the cluster before or after it.
+	cluster sync.RWMutex
 }
 
 // New returns a Manager for config.
@@ -143,6 +175,10 @@ func New(config Config) *Manager {
 				return http.ErrUseLastResponse
 			},
 		}
+	}
+
+	if config.Ask == nil {
+		config.Ask = dnsquery.Ask
 	}
 
 	return &Manager{config: config, client: client}
@@ -180,11 +216,23 @@ func Validate(zone Zone) error {
 // Sync makes PowerDNS hold exactly zone: the zone is created when it is
 // missing, records that differ are replaced and records that are no longer
 // wanted are removed, in one request. Nothing is sent when PowerDNS already
-// matches, so the SOA serial only moves on a real change.
+// matches, so the SOA serial only moves on a real change. On a server in a
+// cluster the zone is shared with the DNS servers, which hear of a change at
+// once.
 func (m *Manager) Sync(ctx context.Context, zone Zone) error {
 	if err := Validate(zone); err != nil {
 		return err
 	}
+
+	m.cluster.RLock()
+	defer m.cluster.RUnlock()
+
+	cluster, err := m.loadCluster()
+	if err != nil {
+		return err
+	}
+
+	member := cluster.membership()
 
 	want, err := buildRRsets(zone)
 	if err != nil {
@@ -199,21 +247,37 @@ func (m *Manager) Sync(ctx context.Context, zone Zone) error {
 	if !found {
 		want = append(want, soaRRset(zone, 1))
 
+		// The DNS servers hear of a new zone through the list of zones, which
+		// PowerDNS looks over every few seconds.
 		return m.send(ctx, http.MethodPost, "/zones", apiZone{
-			Name:        absolute(zone.Name),
-			Kind:        "Native",
-			SOAEditAPI:  "DEFAULT",
-			Nameservers: []string{},
-			RRsets:      want,
+			Name:             absolute(zone.Name),
+			Kind:             member.Kind,
+			Catalog:          member.Catalog,
+			MasterTSIGKeyIDs: member.MasterTSIGKeyIDs,
+			SOAEditAPI:       "DEFAULT",
+			Nameservers:      []string{},
+			RRsets:           want,
 		}, nil)
 	}
 
-	changes := diff(current, want, zone)
+	if !member.holds(current) {
+		if err := m.send(ctx, http.MethodPut, zonePath(zone.Name), member, nil); err != nil {
+			return err
+		}
+	}
+
+	changes := diff(current.RRsets, want, zone)
 	if len(changes) == 0 {
 		return nil
 	}
 
-	return m.send(ctx, http.MethodPatch, zonePath(zone.Name), apiZone{RRsets: changes}, nil)
+	if err := m.send(ctx, http.MethodPatch, zonePath(zone.Name), apiZone{RRsets: changes}, nil); err != nil {
+		return err
+	}
+
+	m.notify(ctx, cluster, zone.Name)
+
+	return nil
 }
 
 // Delete removes the zone named name from PowerDNS. A zone that is not
@@ -223,12 +287,7 @@ func (m *Manager) Delete(ctx context.Context, name string) error {
 		return err
 	}
 
-	err := m.send(ctx, http.MethodDelete, zonePath(name), nil, nil)
-	if errors.Is(err, errNotFound) {
-		return nil
-	}
-
-	return err
+	return m.deleteZone(ctx, name)
 }
 
 // AddChallenge adds value to the TXT records of _acme-challenge.<domain>,
@@ -252,6 +311,11 @@ func (m *Manager) changeChallenge(ctx context.Context, domain, value string, add
 
 	if !challengeValuePattern.MatchString(value) {
 		return errors.New("the challenge value must be base64url text")
+	}
+
+	cluster, err := m.loadCluster()
+	if err != nil {
+		return err
 	}
 
 	zone, rrsets, err := m.findZone(ctx, domain)
@@ -293,6 +357,8 @@ func (m *Manager) changeChallenge(ctx context.Context, domain, value string, add
 		return err
 	}
 
+	m.notify(ctx, cluster, zone)
+
 	// A cached "no such record" would otherwise be answered for a while.
 	return m.send(ctx, http.MethodPut, "/cache/flush?domain="+name, nil, nil)
 }
@@ -305,13 +371,13 @@ func (m *Manager) findZone(ctx context.Context, name string) (string, []apiRRset
 	for i := 0; i < len(labels)-1; i++ {
 		candidate := strings.Join(labels[i:], ".")
 
-		rrsets, found, err := m.getZone(ctx, candidate)
+		zone, found, err := m.getZone(ctx, candidate)
 		if err != nil {
 			return "", nil, err
 		}
 
 		if found {
-			return candidate, rrsets, nil
+			return candidate, zone.RRsets, nil
 		}
 	}
 
@@ -339,6 +405,17 @@ type apiZone struct {
 	// Nameservers must be sent empty when the rrsets hold the NS records.
 	Nameservers []string   `json:"nameservers,omitempty"`
 	RRsets      []apiRRset `json:"rrsets"`
+
+	// Catalog is the zone list this zone is on, and the keys are those that
+	// may copy it (a server in a cluster).
+	Catalog          string   `json:"catalog,omitempty"`
+	MasterTSIGKeyIDs []string `json:"master_tsig_key_ids,omitempty"`
+	// Masters are the servers a copy comes from, and LastCheck when that was
+	// last asked for a newer one (a DNS server).
+	Masters       []string `json:"masters,omitempty"`
+	SlaveTSIGKeys []string `json:"slave_tsig_key_ids,omitempty"`
+	Serial        uint32   `json:"serial,omitempty"`
+	LastCheck     int64    `json:"last_check,omitempty"`
 }
 
 // errNotFound is PowerDNS's answer for a zone it does not have.
@@ -712,20 +789,20 @@ func withoutSerial(content string) string {
 	return strings.Join(fields, " ")
 }
 
-// getZone returns the zone's rrsets, and whether PowerDNS has the zone.
-func (m *Manager) getZone(ctx context.Context, name string) ([]apiRRset, bool, error) {
+// getZone returns the zone, and whether PowerDNS has it.
+func (m *Manager) getZone(ctx context.Context, name string) (apiZone, bool, error) {
 	var zone apiZone
 
 	err := m.send(ctx, http.MethodGet, zonePath(name), nil, &zone)
 	if errors.Is(err, errNotFound) {
-		return nil, false, nil
+		return apiZone{}, false, nil
 	}
 
 	if err != nil {
-		return nil, false, err
+		return apiZone{}, false, err
 	}
 
-	return zone.RRsets, true, nil
+	return zone, true, nil
 }
 
 // send makes one API request, with body as JSON, and decodes the answer

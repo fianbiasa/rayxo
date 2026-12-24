@@ -44,6 +44,8 @@ readonly DATA_DIR="/var/lib/rayxo"
 readonly LOG_DIR="/var/log/rayxo"
 readonly ENV_FILE="$CONFIG_DIR/panel.env"
 readonly PANEL_PORT_FILE="$CONFIG_DIR/panel-port"
+# What this server was installed as: "hosting" or "dns-server" (resolve_mode).
+readonly MODE_FILE="$CONFIG_DIR/mode"
 # Left by the panel while a new port is tried; configure_nginx removes them.
 readonly PANEL_PORT_TRIAL_SITE="/etc/nginx/sites-enabled/rayxo-panel-trial.conf"
 readonly PANEL_PORT_TRIAL_STATE="$DATA_DIR/panel-port-trial.json"
@@ -178,8 +180,10 @@ requested_php_versions=""
 reconfigure=0
 allow_downgrade=0
 requested_panel_port=""
+requested_mode=""
 
 # Filled in while installing.
+server_mode="hosting"
 arch=""
 server_ip=""
 work_dir=""
@@ -225,6 +229,12 @@ Sumber paket (default: rilis dari github.com/fianbiasa/rayxo):
   --package FILE        file rilis .tar.gz yang sudah ada di server
   --release-url URL     unduh file rilis (HTTPS); checksum diambil dari URL.sha256
 
+Jenis server:
+  --mode MODE           hosting (default): server hosting lengkap; atau
+                        dns-server: hanya DNS server dengan panel sederhana, yang menjawab
+                        domain dari server-server hosting RAYXO (DNS cluster). Dipilih saat
+                        instal pertama dan tidak bisa diganti; saat update tidak perlu diisi
+
 Admin pertama:
   --admin-email EMAIL   email admin (ditanyakan kalau tidak diisi)
   --admin-user NAME     username admin (default: admin)
@@ -233,8 +243,10 @@ Syarat sebelum instalasi:
   - Ubuntu 24.04 LTS yang masih bersih, akses root
   - Hostname berupa FQDN, misalnya server1.domainmu.com
   - A record hostname -> IP publik server ini (kalau pakai Cloudflare: DNS only, bukan proxy)
-  - PTR (reverse DNS) IP publik -> hostname, diatur lewat provider VPS
-  - Port 80, 443 dan 2222 terbuka dari internet (untuk SSL Let's Encrypt, website, dan panel)
+  - PTR (reverse DNS) IP publik -> hostname, diatur lewat provider VPS (tidak perlu untuk
+    --mode dns-server)
+  - Port 80, 443 dan 2222 terbuka dari internet (untuk SSL Let's Encrypt, website, dan panel);
+    untuk --mode dns-server: port 53 (TCP dan UDP), 80 dan 2222
 
 Lainnya:
   --hostname NAME       hostname server (default: hasil `hostname -f`)
@@ -277,6 +289,7 @@ parse_args() {
             --reconfigure) reconfigure=1; shift ;;
             --allow-downgrade) allow_downgrade=1; shift ;;
             --panel-port) need_value "$1" "${2:-}"; requested_panel_port="$2"; shift 2 ;;
+            --mode) need_value "$1" "${2:-}"; requested_mode="$2"; shift 2 ;;
             --force) force=1; shift ;;
             --restore-system) need_value "$1" "${2:-}"; restore_file="$2"; shift 2 ;;
             --public-ip) need_value "$1" "${2:-}"; public_ip="$2"; public_ip_given=1; shift 2 ;;
@@ -589,8 +602,44 @@ is_private_ip() {
     [[ "$1" =~ $private_re ]]
 }
 
+is_dns_server() {
+    [[ "$server_mode" == dns-server ]]
+}
+
+# What this server is: a hosting server, or a DNS server that answers for the
+# domains of hosting servers (--mode dns-server). It is chosen at the first
+# install and kept, so an update needs no option and never turns one into the
+# other.
+resolve_mode() {
+    local installed=""
+
+    if [[ -f "$CONFIG_DIR/.setup-started" ]]; then
+        # Installs from before there was a choice are hosting servers.
+        installed="$(head -n 1 "$MODE_FILE" 2>/dev/null || true)"
+        installed="${installed:-hosting}"
+    fi
+
+    server_mode="${requested_mode:-${installed:-hosting}}"
+
+    case "$server_mode" in
+        hosting | dns-server) ;;
+        *) die "mode tidak dikenal: $server_mode (pilihan: hosting atau dns-server)" ;;
+    esac
+
+    if [[ -n "$installed" && "$server_mode" != "$installed" ]]; then
+        die "server ini dipasang dengan mode $installed dan tidak bisa diganti menjadi $server_mode; pakai server baru untuk itu"
+    fi
+
+    if is_dns_server; then
+        [[ -z "$restore_file" ]] || die "--restore-system hanya untuk server hosting, bukan --mode dns-server"
+        [[ -z "$requested_php_versions" ]] || die "--php-versions hanya untuk server hosting, bukan --mode dns-server"
+    fi
+}
+
 preflight() {
     step "Memeriksa server"
+
+    resolve_mode
 
     if [[ -n "$restore_file" ]]; then
         check_restore_file
@@ -631,7 +680,7 @@ preflight() {
         die "RAM minimal 1 GB (terdeteksi ${memory_mb} MB)"
     fi
 
-    if ((memory_mb < 1900)); then
+    if ((memory_mb < 1900)) && ! is_dns_server; then
         warn "RAM ${memory_mb} MB; untuk server hosting disarankan minimal 2 GB"
     fi
 
@@ -727,12 +776,21 @@ preflight() {
 
 # Hard requirements: the hostname must resolve to this server (Let's Encrypt
 # checks it) and the IP must resolve back to the hostname (mail servers check
-# it). Both are read from public DNS, so a stale local cache cannot fool us.
+# it, so a DNS server, which sends no mail itself, goes without). Both are read
+# from public DNS, so a stale local cache cannot fool us.
 check_dns() {
-    step "Memeriksa syarat DNS (A record & PTR)"
+    if is_dns_server; then
+        step "Memeriksa syarat DNS (A record)"
+    else
+        step "Memeriksa syarat DNS (A record & PTR)"
+    fi
 
     if ((skip_dns_check)); then
-        warn "pengecekan DNS dilewati (--skip-dns-check): SSL akan self-signed dan email panel kemungkinan masuk spam"
+        if is_dns_server; then
+            warn "pengecekan DNS dilewati (--skip-dns-check): SSL akan self-signed"
+        else
+            warn "pengecekan DNS dilewati (--skip-dns-check): SSL akan self-signed dan email panel kemungkinan masuk spam"
+        fi
         public_ip="${public_ip:-$server_ip}"
         return
     fi
@@ -777,6 +835,10 @@ check_dns() {
         fi
     done <<<"$aaaa_records"
 
+    if is_dns_server; then
+        return
+    fi
+
     local reverse_name
     reverse_name="$(awk -F. '{print $4 "." $3 "." $2 "." $1 ".in-addr.arpa"}' <<<"$public_ip")"
     status=0
@@ -799,7 +861,12 @@ confirm() {
     info "Paket    : ${package_file:-$release_url}"
     info "Admin    : $admin_user ${admin_email:+<$admin_email>}"
     info "Panel    : https://$server_hostname:$PANEL_PORT"
-    info "Dipasang : Nginx + Apache, MariaDB, PHP ${site_php_versions[*]} (paket Ondřej Surý), PowerDNS, email (Postfix, Dovecot, Rspamd, Roundcube), FTP, agent rayxod"
+    if is_dns_server; then
+        info "Mode     : DNS server (menjawab domain dari server hosting RAYXO yang dihubungkan; tanpa website, email, dan FTP)"
+        info "Dipasang : PowerDNS, dan untuk panelnya Nginx, MariaDB, PHP $PHP_VERSION (paket Ondřej Surý), agent rayxod"
+    else
+        info "Dipasang : Nginx + Apache, MariaDB, PHP ${site_php_versions[*]} (paket Ondřej Surý), PowerDNS, email (Postfix, Dovecot, Rspamd, Roundcube), FTP, agent rayxod"
+    fi
     if ((skip_dns_check == 0)); then
         info "SSL      : Let's Encrypt untuk $server_hostname, diperpanjang otomatis"
         info "           (dengan melanjutkan, kamu menyetujui Let's Encrypt Subscriber Agreement)"
@@ -942,6 +1009,14 @@ create_layout() {
         storage/framework/sessions storage/framework/views storage/logs storage/tmp; do
         ensure_dir "$DATA_DIR/$dir"
     done
+
+    # Kept for the next run (resolve_mode), from before anything is installed.
+    printf '%s\n' "$server_mode" >"$MODE_FILE"
+
+    if is_dns_server; then
+        touch "$CONFIG_DIR/.setup-started"
+        return
+    fi
 
     if ! id -u "$PMA_USER" >/dev/null 2>&1; then
         useradd --system --user-group --home-dir "$PMA_DATA_DIR" --no-create-home \
@@ -1281,6 +1356,34 @@ prepare_apt() {
     mv -f "$NEEDRESTART_CONF.tmp" "$NEEDRESTART_CONF"
 }
 
+# PHP as the panel itself needs it.
+readonly PANEL_PHP_PACKAGES=(
+    "php$PHP_VERSION-fpm" "php$PHP_VERSION-cli" "php$PHP_VERSION-common" "php$PHP_VERSION-mysql"
+    "php$PHP_VERSION-mbstring" "php$PHP_VERSION-xml" "php$PHP_VERSION-curl" "php$PHP_VERSION-intl"
+    "php$PHP_VERSION-zip" "php$PHP_VERSION-bcmath" "php$PHP_VERSION-opcache" "php$PHP_VERSION-readline"
+    "php$PHP_VERSION-gd"
+)
+
+# Installed without the bind backend PowerDNS recommends: its settings stop
+# PowerDNS from starting when only the MySQL backend is launched.
+readonly PDNS_PACKAGES=(pdns-server pdns-backend-mysql)
+
+# What a DNS server needs: PowerDNS, the panel, and fail2ban (with nftables)
+# for the sign-ins to SSH and the panel. install_packages has set up apt.
+install_dns_server_packages() {
+    local apt=("${APT_GET[@]}")
+
+    quietly "${apt[@]}" install nginx mariadb-server certbot python3 "${PANEL_PHP_PACKAGES[@]}"
+    # Stopped until configure_dns has set it up, as on a hosting server.
+    block_service_starts
+    quietly "${apt[@]}" install --no-install-recommends "${PDNS_PACKAGES[@]}"
+    remove_policy_rc
+    quietly "${apt[@]}" install fail2ban nftables
+
+    quietly systemctl enable --now mariadb nginx "php$PHP_VERSION-fpm"
+    info "PowerDNS, Nginx, MariaDB dan PHP $PHP_VERSION terpasang"
+}
+
 install_packages() {
     step "Memasang paket sistem (beberapa menit; detail di $INSTALL_LOG)"
 
@@ -1296,7 +1399,7 @@ install_packages() {
     if add_php_repository; then
         want_update=true
     fi
-    if add_node_repository; then
+    if ! is_dns_server && add_node_repository; then
         want_update=true
     fi
     if [[ "$want_update" == true ]]; then
@@ -1316,6 +1419,11 @@ install_packages() {
         die "paket PHP $PHP_VERSION tidak tersedia: repo PHP $php_repository tidak bisa dihubungi. Cek dengan: curl -I https://$php_repository, lalu jalankan setup.sh lagi"
     fi
 
+    if is_dns_server; then
+        install_dns_server_packages
+        return
+    fi
+
     # Postfix asks questions while installing; answer them up front.
     debconf-set-selections >>"$INSTALL_LOG" 2>&1 <<DEBCONF
 postfix postfix/main_mailer_type select Internet Site
@@ -1327,11 +1435,7 @@ DEBCONF
     # git lets an account push and pull its site to GitHub and the like from the
     # SSH terminal (accounts run in a jail with only the tools installed here).
     quietly "${apt[@]}" install nginx mariadb-server postfix opendkim opendkim-tools certbot python3 quota cron zstd \
-        rclone openssh-client git \
-        "php$PHP_VERSION-fpm" "php$PHP_VERSION-cli" "php$PHP_VERSION-common" "php$PHP_VERSION-mysql" \
-        "php$PHP_VERSION-mbstring" "php$PHP_VERSION-xml" "php$PHP_VERSION-curl" "php$PHP_VERSION-intl" \
-        "php$PHP_VERSION-zip" "php$PHP_VERSION-bcmath" "php$PHP_VERSION-opcache" "php$PHP_VERSION-readline" \
-        "php$PHP_VERSION-gd"
+        rclone openssh-client git "${PANEL_PHP_PACKAGES[@]}"
 
     # Apache would start on port 80, which Nginx owns, and fail the install.
     # It stays stopped until configure_web has moved it to 127.0.0.1:8080.
@@ -1347,9 +1451,7 @@ DEBCONF
     # (configure_web), but the engine stays off until the admin turns it on
     # from the panel (configure_modsec writes the default-off engine file).
     quietly "${apt[@]}" install apache2 apache2-suexec-custom pure-ftpd-mysql libapache2-mod-security2 modsecurity-crs
-    # Without the bind backend PowerDNS recommends: its settings stop
-    # PowerDNS from starting when only the MySQL backend is launched.
-    quietly "${apt[@]}" install --no-install-recommends pdns-server pdns-backend-mysql
+    quietly "${apt[@]}" install --no-install-recommends "${PDNS_PACKAGES[@]}"
     # Dovecot would start with Debian's defaults (system users signing in to
     # IMAP); it stays stopped until configure_mailboxes has set it up.
     quietly "${apt[@]}" install dovecot-core dovecot-imapd dovecot-pop3d dovecot-lmtpd dovecot-mysql dovecot-sieve
@@ -1799,7 +1901,9 @@ SQL
 
 # The panel tells users to point their domains' A records to this address
 # (config('hosting.public_ip')). Only a public IPv4 address is written (or
-# one given with --public-ip), and a value already there is kept.
+# one given with --public-ip), and a value already there is kept. A DNS server
+# writes a private one too: its panel hands the address to hosting servers,
+# which may be in the same private network.
 add_public_ip_env() {
     local ipv4_re='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
 
@@ -1807,7 +1911,7 @@ add_public_ip_env() {
         return
     fi
 
-    if is_private_ip "$public_ip" && ((public_ip_given == 0)); then
+    if is_private_ip "$public_ip" && ((public_ip_given == 0)) && ! is_dns_server; then
         return
     fi
 
@@ -1847,10 +1951,14 @@ write_env() {
         add_env_value APP_FALLBACK_LOCALE en
         # Installs from before SSL for customer domains have no public IP yet.
         add_public_ip_env
-        # Installs from before phpMyAdmin.
-        add_phpmyadmin_env
-        # Installs from before webmail.
-        add_webmail_env
+        if is_dns_server; then
+            add_env_value RAYXO_MODE dns-server
+        else
+            # Installs from before phpMyAdmin.
+            add_phpmyadmin_env
+            # Installs from before webmail.
+            add_webmail_env
+        fi
         # Installs from before the file manager.
         add_env_value RAYXO_TRANSFER_DIR "$DATA_DIR/transfer"
         # Installs from before the automatic backups.
@@ -1918,8 +2026,16 @@ ENV
     chown "root:$PANEL_USER" "$ENV_FILE"
     chmod 0640 "$ENV_FILE"
     add_public_ip_env
-    add_phpmyadmin_env
-    add_webmail_env
+    if is_dns_server; then
+        # Its panel shows only what such a server has.
+        add_env_value RAYXO_MODE dns-server
+        # Without a mail server of its own, the panel's mail goes to its log
+        # until the administrator sets up an SMTP server in the panel.
+        set_env_value MAIL_MAILER log
+    else
+        add_phpmyadmin_env
+        add_webmail_env
+    fi
     add_env_value RAYXO_TRANSFER_DIR "$DATA_DIR/transfer"
     add_env_value RAYXO_BACKUP_DIR "$DATA_DIR/backups"
     info "Konfigurasi ditulis ke $ENV_FILE"
@@ -2294,6 +2410,18 @@ issue_certificate() {
 # customer domains can still get theirs.
 install_renewal_hook() {
     install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
+
+    if is_dns_server; then
+        cat >/etc/letsencrypt/renewal-hooks/deploy/rayxo-reload.sh <<'HOOK'
+#!/bin/sh
+# Installed by rayxo setup.sh: reload Nginx, which serves the panel with the
+# hostname certificate.
+systemctl reload nginx
+HOOK
+        chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/rayxo-reload.sh
+        return
+    fi
+
     cat >/etc/letsencrypt/renewal-hooks/deploy/rayxo-reload.sh <<HOOK
 #!/bin/sh
 # Installed by rayxo setup.sh: reload Nginx, which serves the hostname
@@ -2369,9 +2497,13 @@ configure_php_fpm() {
     step "Mengatur PHP-FPM untuk panel"
 
     local pool_dir="/etc/php/$PHP_VERSION/fpm/pool.d"
+    local pools='"rayxo"'
     render "$release_dir/config/php-fpm-panel.conf" "$pool_dir/rayxo.conf"
-    render "$release_dir/config/php-fpm-phpmyadmin.conf" "$pool_dir/rayxo-phpmyadmin.conf"
-    render "$release_dir/config/php-fpm-webmail.conf" "$pool_dir/rayxo-webmail.conf"
+    if ! is_dns_server; then
+        render "$release_dir/config/php-fpm-phpmyadmin.conf" "$pool_dir/rayxo-phpmyadmin.conf"
+        render "$release_dir/config/php-fpm-webmail.conf" "$pool_dir/rayxo-webmail.conf"
+        pools='"rayxo", "rayxo-phpmyadmin" dan "rayxo-webmail"'
+    fi
 
     if [[ -f "$pool_dir/www.conf" ]]; then
         mv "$pool_dir/www.conf" "$pool_dir/www.conf.disabled"
@@ -2380,7 +2512,7 @@ configure_php_fpm() {
 
     quietly "php-fpm$PHP_VERSION" -t
     systemctl restart "php$PHP_VERSION-fpm"
-    info "Pool \"rayxo\", \"rayxo-phpmyadmin\" dan \"rayxo-webmail\" aktif (fungsi exec dimatikan)"
+    info "Pool $pools aktif (fungsi exec dimatikan)"
 }
 
 configure_nginx() {
@@ -2400,7 +2532,9 @@ configure_nginx() {
     render "$release_dir/config/nginx-panel-app.conf" /etc/nginx/snippets/rayxo-panel.conf
     # The administrator's additions for every website, edited in the panel
     # (File Konfigurasi) and never overwritten here.
-    mkdir -p /etc/nginx/rayxo-custom /etc/apache2/rayxo-custom
+    if ! is_dns_server; then
+        mkdir -p /etc/nginx/rayxo-custom /etc/apache2/rayxo-custom
+    fi
     render "$release_dir/config/nginx-panel.conf" "$site"
 
     # procfs files always report size 0, so check for content instead.
@@ -2634,6 +2768,11 @@ banaction_allports = nftables-allports
 
 [sshd]
 enabled = true
+F2B
+
+    # Sign-ins only a hosting server has.
+    if ! is_dns_server; then
+        cat >>/etc/fail2ban/jail.local <<'F2B_HOSTING'
 
 [dovecot]
 enabled = true
@@ -2650,7 +2789,8 @@ enabled = true
 # and _SYSTEMD_UNIT=pure-ftpd-mysql.service, neither of which the stock jail
 # matches; its syslog identifier is "pure-ftpd" either way, so match that.
 journalmatch = SYSLOG_IDENTIFIER=pure-ftpd
-F2B
+F2B_HOSTING
+    fi
 
     # The panel's own failed-login jail reads a log file, not the journal, so
     # it needs $DATA_DIR; append it with the variable expanded.
@@ -2680,7 +2820,8 @@ F2B_FILTER
     # blocked from the web ports. The threshold is loose on purpose, so a
     # visitor who mistypes a password, or an app that talks XML-RPC, is not
     # blocked.
-    cat >>/etc/fail2ban/jail.local <<F2B_WORDPRESS
+    if ! is_dns_server; then
+        cat >>/etc/fail2ban/jail.local <<F2B_WORDPRESS
 
 [wordpress-hard]
 enabled = true
@@ -2692,21 +2833,27 @@ maxretry = 20
 findtime = 10m
 F2B_WORDPRESS
 
-    wordpress_fail2ban_filter >/etc/fail2ban/filter.d/rayxo-wordpress.conf
+        wordpress_fail2ban_filter >/etc/fail2ban/filter.d/rayxo-wordpress.conf
+
+        if [[ ! -e "$LOG_DIR/wordpress-login.log" ]]; then
+            install -o root -g adm -m 0640 /dev/null "$LOG_DIR/wordpress-login.log"
+        fi
+    fi
 
     # fail2ban refuses to start a jail whose log file is missing, so make sure
-    # they exist before the service starts; never truncate one that is there.
+    # it exists (as the one above) before the service starts; never truncate
+    # one that is there.
     if [[ ! -e "$DATA_DIR/storage/logs/auth.log" ]]; then
         install -o "$PANEL_USER" -g "$PANEL_USER" -m 0640 /dev/null "$DATA_DIR/storage/logs/auth.log"
     fi
 
-    if [[ ! -e "$LOG_DIR/wordpress-login.log" ]]; then
-        install -o root -g adm -m 0640 /dev/null "$LOG_DIR/wordpress-login.log"
-    fi
-
     quietly systemctl enable fail2ban
     systemctl restart fail2ban
-    info "fail2ban aktif (SSH, FTP, IMAP/POP3, SMTP, login panel, WordPress)"
+    if is_dns_server; then
+        info "fail2ban aktif (SSH, login panel)"
+    else
+        info "fail2ban aktif (SSH, FTP, IMAP/POP3, SMTP, login panel, WordPress)"
+    fi
 }
 
 # Sign-ins to WordPress and its XML-RPC: every website logs these POSTs to
@@ -2742,6 +2889,24 @@ wordpress_fail2ban_filter() {
 failregex = ^<HOST> \S+ \S+ \[[^\]]*\] "POST /(?:[^" ]*/)?(?:wp-login|xmlrpc)\.php(?:\?[^" ]*)? HTTP/[0-9.]+" 200\s
 ignoreregex =
 F2B_FILTER
+}
+
+# PowerDNS's settings on a DNS server, whose zones the agent copies from the
+# hosting servers added in the panel (agent/internal/dns/node.go).
+#
+# A hosting server lists its zones in a catalog zone, which PowerDNS follows:
+# secondary turns that on, and xfr-cycle-interval has it look for new and
+# deleted zones every 10 seconds instead of every 60. Zones are only handed
+# over with the hosting server's key (TSIG), but PowerDNS 4.8 does not use the
+# key of a catalog zone for the zones in it. The metadata query, otherwise
+# PowerDNS's own, says that a zone without a key has that of its catalog. Its
+# two parameters are the zone and the kind of metadata, in this order.
+dns_server_settings() {
+    cat <<'CONF'
+secondary=yes
+xfr-cycle-interval=10
+gmysql-get-domain-metadata-query=select m.content from domains d join domainmetadata m on (m.domain_id=d.id or (m.kind='AXFR-MASTER-TSIG' and m.domain_id=(select c.id from domains c where c.name=d.catalog))) where d.name=? and m.kind=?
+CONF
 }
 
 # DNS for the zones of hosting accounts. PowerDNS Authoritative serves them
@@ -2805,6 +2970,9 @@ webserver-allow-from=127.0.0.1/32
 default-ttl=3600
 version-string=anonymous
 CONF
+        if is_dns_server; then
+            dns_server_settings >>"$PDNS_CONF.new"
+        fi
     )
     chown root:pdns "$PDNS_CONF.new"
     mv -f "$PDNS_CONF.new" "$PDNS_CONF"
@@ -3841,6 +4009,11 @@ configure_quota() {
 
 configure_logrotate() {
     render "$release_dir/config/logrotate.conf" /etc/logrotate.d/rayxo
+    # Apart, as logrotate skips a whole file that names a user the server does
+    # not have, and a DNS server has none for phpMyAdmin and webmail.
+    if ! is_dns_server; then
+        render "$release_dir/config/logrotate-hosting.conf" /etc/logrotate.d/rayxo-hosting
+    fi
     info "Rotasi log panel diatur (/etc/logrotate.d/rayxo)"
 }
 
@@ -4085,9 +4258,15 @@ wait_for_backups_idle() {
 install_services() {
     step "Memasang service systemd"
 
+    # A DNS server has no accounts to back up.
+    local workers=(rayxo-queue.service)
+    if ! is_dns_server; then
+        workers+=(rayxo-backup-queue.service)
+    fi
+
     install -m 0644 "$release_dir"/systemd/*.service "$release_dir"/systemd/*.timer /etc/systemd/system/
     systemctl daemon-reload
-    quietly systemctl enable rayxod.service rayxo-queue.service rayxo-backup-queue.service rayxo-scheduler.timer
+    quietly systemctl enable rayxod.service "${workers[@]}" rayxo-scheduler.timer
     # Don't cut a running backup short when restarting rayxod and the workers.
     wait_for_backups_idle
     # Stop the workers before restarting the agent, so no queued task is sent to
@@ -4095,7 +4274,7 @@ install_services() {
     # still answer and write stale config (e.g. a Node.js app's vhost pointing
     # at the old port). Bring the agent up, wait until it answers, then let the
     # workers resume against the new agent.
-    quietly systemctl stop rayxo-queue.service rayxo-backup-queue.service
+    quietly systemctl stop "${workers[@]}"
     systemctl restart rayxod.service
     local agent_ready=
     local _i
@@ -4109,9 +4288,13 @@ install_services() {
     if [[ -z "$agent_ready" ]]; then
         warn "agent rayxod belum merespons setelah restart; task antrean mungkin tertunda"
     fi
-    systemctl start rayxo-queue.service rayxo-backup-queue.service
+    systemctl start "${workers[@]}"
     systemctl start rayxo-scheduler.timer
-    info "rayxod, queue worker, worker backup dan scheduler berjalan"
+    if is_dns_server; then
+        info "rayxod, queue worker dan scheduler berjalan"
+    else
+        info "rayxod, queue worker, worker backup dan scheduler berjalan"
+    fi
 }
 
 # Websites set up by an older release keep their old web server config until
@@ -4137,6 +4320,15 @@ sync_dns_zones() {
         info "Semua zone DNS ditulis ulang di latar belakang (lihat Tasks di panel)"
     else
         warn "zone DNS tidak bisa disamakan; jalankan lagi: runuser -u $PANEL_USER -- $PHP_BIN $INSTALL_DIR/current/panel/artisan rayxo:sync-dns"
+    fi
+}
+
+# The DNS cluster is set up again as the panel knows it, so that it follows
+# changes of a newer release: on a hosting server that shares its zones with
+# DNS servers (nothing happens on one that does not), and on a DNS server.
+sync_dns_cluster() {
+    if ! artisan rayxo:sync-dns-cluster >>"$INSTALL_LOG" 2>&1; then
+        warn "DNS cluster tidak bisa disiapkan; jalankan lagi: runuser -u $PANEL_USER -- $PHP_BIN $INSTALL_DIR/current/panel/artisan rayxo:sync-dns-cluster"
     fi
 }
 
@@ -4193,9 +4385,8 @@ apply_quotas() {
     fi
 }
 
-verify_install() {
-    step "Memeriksa hasil instalasi"
-
+# The agent, the panel's queue worker and its sign-in page.
+verify_panel() {
     local attempt
     for attempt in $(seq 1 20); do
         if [[ -S "$AGENT_SOCKET" ]]; then
@@ -4212,19 +4403,73 @@ verify_install() {
     fi
     info "Agent rayxod menjawab panggilan dari panel"
 
-    grep -qxF "$CRON_SCOPE_PAM_LINE" /etc/pam.d/cron ||
-        die "cron job akun hosting tidak masuk slice resource-nya (baris rayxod cron-scope tidak ada di /etc/pam.d/cron)"
-
     systemctl is-active --quiet rayxo-queue.service ||
         die "queue worker tidak berjalan (cek: journalctl -u rayxo-queue)"
-    systemctl is-active --quiet rayxo-backup-queue.service ||
-        die "worker backup tidak berjalan (cek: journalctl -u rayxo-backup-queue)"
 
     local status
     status="$(curl -sk -o /dev/null -w '%{http_code}' "https://127.0.0.1:$PANEL_PORT/login" || true)"
     [[ "$status" == 200 ]] ||
         die "halaman login panel mengembalikan HTTP $status (cek: $LOG_DIR/panel-error.log dan $DATA_DIR/storage/logs/)"
     info "Halaman login panel bisa dibuka"
+}
+
+# With a real certificate, check it the way a browser would: by name, with
+# full chain verification (no -k).
+verify_panel_certificate() {
+    if [[ "$ssl_status" != letsencrypt ]]; then
+        return
+    fi
+
+    local status
+    status="$(curl -s -o /dev/null -w '%{http_code}' --resolve "$server_hostname:$PANEL_PORT:127.0.0.1" \
+        "https://$server_hostname:$PANEL_PORT/login" || true)"
+    [[ "$status" == 200 ]] ||
+        die "panel tidak bisa dibuka dengan sertifikat Let's Encrypt (HTTP $status)"
+    info "https://$server_hostname:$PANEL_PORT bisa dibuka dengan sertifikat yang valid"
+}
+
+# Everything works, so this release is the installed one.
+finish_verification() {
+    printf '%s\n' "$version" >"$CONFIG_DIR/installed"
+
+    if [[ -n "$stale_release" ]]; then
+        rm -rf "$stale_release"
+    fi
+}
+
+verify_dns_server() {
+    step "Memeriksa hasil instalasi"
+
+    verify_panel
+    verify_panel_certificate
+
+    local listeners
+    listeners="$(ss -ltnpH 'sport = :80')"
+    [[ "$listeners" == *'"nginx"'* ]] ||
+        die "Nginx tidak mendengar di port 80 (cek: journalctl -u nginx dan ss -ltnp)"
+
+    systemctl is-active --quiet pdns || die "PowerDNS tidak berjalan (cek: journalctl -u pdns)"
+    local protocol
+    for protocol in t u; do
+        listeners="$(ss "-l${protocol}npH" "( sport = :53 ) and ( src = ${server_ip:-127.0.0.1} )")"
+        [[ "$listeners" == *'"pdns_server"'* ]] ||
+            die "PowerDNS tidak mendengar di port 53 ${server_ip:-127.0.0.1} (cek: journalctl -u pdns dan ss -lntup 'sport = :53')"
+    done
+    info "PowerDNS menjawab di port 53 (TCP dan UDP)"
+
+    finish_verification
+}
+
+verify_install() {
+    step "Memeriksa hasil instalasi"
+
+    verify_panel
+
+    grep -qxF "$CRON_SCOPE_PAM_LINE" /etc/pam.d/cron ||
+        die "cron job akun hosting tidak masuk slice resource-nya (baris rayxod cron-scope tidak ada di /etc/pam.d/cron)"
+
+    systemctl is-active --quiet rayxo-backup-queue.service ||
+        die "worker backup tidak berjalan (cek: journalctl -u rayxo-backup-queue)"
 
     local v
     for v in "${site_php_versions[@]}"; do
@@ -4336,15 +4581,7 @@ PYTHON
         fi
     fi
 
-    # With a real certificate, check it the way a browser would: by name, with
-    # full chain verification (no -k).
-    if [[ "$ssl_status" == letsencrypt ]]; then
-        status="$(curl -s -o /dev/null -w '%{http_code}' --resolve "$server_hostname:$PANEL_PORT:127.0.0.1" \
-            "https://$server_hostname:$PANEL_PORT/login" || true)"
-        [[ "$status" == 200 ]] ||
-            die "panel tidak bisa dibuka dengan sertifikat Let's Encrypt (HTTP $status)"
-        info "https://$server_hostname:$PANEL_PORT bisa dibuka dengan sertifikat yang valid"
-    fi
+    verify_panel_certificate
 
     # SFTP only applies to hosting accounts: root keeps its own settings.
     local sshd_root
@@ -4382,6 +4619,7 @@ PYTHON
     info "FTP aktif di port 21 dan hanya menerima login lewat TLS"
 
     # Without a sign-on session phpMyAdmin sends the browser to the panel.
+    local status
     status="$(curl -sk -o /dev/null -w '%{http_code} %{redirect_url}' --resolve "$server_hostname:443:127.0.0.1" \
         "https://$server_hostname/phpmyadmin/" || true)"
     [[ "$status" == "302 https://$server_hostname:$PANEL_PORT/databases" ]] ||
@@ -4398,11 +4636,7 @@ PYTHON
     [[ "$status" == 200 ]] || die "Tampilan webmail tidak bisa dimuat (HTTP $status; cek: $LOG_DIR/phpmyadmin-error.log)"
     info "Webmail aktif di https://$server_hostname/webmail/"
 
-    printf '%s\n' "$version" >"$CONFIG_DIR/installed"
-
-    if [[ -n "$stale_release" ]]; then
-        rm -rf "$stale_release"
-    fi
+    finish_verification
 }
 
 # Compare the DNS records this server needs with what public DNS has now,
@@ -4450,11 +4684,8 @@ build_dns_report() {
     chmod 0644 "$DNS_REPORT"
 }
 
-summary() {
-    printf '\n%s✔ RAYXO %s terpasang%s\n\n' "$green" "$version" "$reset"
-    info "Panel    : https://$server_hostname:$PANEL_PORT"
-    info "phpMyAdmin: dibuka customer dari halaman Databases (https://$server_hostname/phpmyadmin/)"
-    info "Webmail  : https://$server_hostname/webmail/ (juga dari halaman Email)"
+# How to sign in to the panel, and whether its certificate is a real one.
+summary_sign_in() {
     info "Username : $admin_user"
 
     # Shown on the terminal only (file descriptor 3), never written to the log.
@@ -4471,6 +4702,35 @@ summary() {
     else
         info "SSL      : self-signed sementara; browser akan memberi peringatan"
     fi
+}
+
+dns_server_summary() {
+    printf '\n%s✔ RAYXO DNS server %s terpasang%s\n\n' "$green" "$version" "$reset"
+    info "Panel    : https://$server_hostname:$PANEL_PORT"
+    summary_sign_in
+
+    printf '\n'
+    info "Menghubungkan server hosting:"
+    info "1. Di panel ini, buka halaman Server dan tambahkan server hostingnya; kode gabung muncul."
+    info "2. Di panel server hosting itu, buka halaman DNS cluster dan tempel kodenya."
+    info "3. Ulangi di DNS server yang kedua, lalu pasang nama kedua DNS server sebagai nameserver domain."
+
+    printf '\n'
+    info "Catatan:"
+    info "- Pastikan port 53 (TCP & UDP), 80, $PANEL_PORT dan 22 (SSH) terbuka di firewall / security group provider VPS."
+    info "- Panel ini belum bisa mengirim email (notifikasi, reset password) sampai SMTP diisi di Pengaturan Server."
+    info "- Cek agent: rayxo ping"
+    info "- Lupa password admin: rayxo reset-password $admin_user (sebagai root)"
+    info "- Update: dari panel, atau jalankan setup.sh versi baru tanpa opsi --mode"
+    info "- Log instalasi: $INSTALL_LOG"
+}
+
+summary() {
+    printf '\n%s✔ RAYXO %s terpasang%s\n\n' "$green" "$version" "$reset"
+    info "Panel    : https://$server_hostname:$PANEL_PORT"
+    info "phpMyAdmin: dibuka customer dari halaman Databases (https://$server_hostname/phpmyadmin/)"
+    info "Webmail  : https://$server_hostname/webmail/ (juga dari halaman Email)"
+    summary_sign_in
 
     if [[ -n "$quota_mount" ]]; then
         info "Kuota    : disk & inode tiap akun dibatasi sesuai paketnya (kuota user di $quota_mount)"
@@ -4502,6 +4762,37 @@ summary() {
     info "- Log instalasi: $INSTALL_LOG"
 }
 
+# The steps of a DNS server, after those it shares with a hosting server:
+# PowerDNS and the panel, without anything that serves websites, mail or FTP.
+set_up_dns_server() {
+    if ((reconfigure)); then
+        use_installed_release
+    else
+        install_packages
+        fetch_release
+    fi
+    setup_database
+    write_env
+    # The hostname everything is configured for, which the next run reads
+    # (preflight); on a hosting server configure_mail writes it.
+    printf '%s\n' "$server_hostname" >/etc/mailname
+    prepare_panel
+    activate_release
+    configure_acme_site
+    configure_ssl
+    configure_php_fpm
+    configure_nginx
+    configure_dns
+    configure_logrotate
+    configure_fail2ban
+    install_services
+    verify_dns_server
+    sync_dns_cluster
+    create_admin
+    prune_releases || warn "rilis lama tidak bisa dibersihkan; hapus manual di $INSTALL_DIR/releases"
+    dns_server_summary
+}
+
 main() {
     parse_args "$@"
 
@@ -4526,6 +4817,12 @@ main() {
     confirm
     apply_hostname
     create_layout
+
+    if is_dns_server; then
+        set_up_dns_server
+        return
+    fi
+
     if ((reconfigure)); then
         use_installed_release
     else
@@ -4569,6 +4866,7 @@ main() {
         rebuild_websites
         apply_quotas
         sync_dns_zones
+        sync_dns_cluster
         sync_send_limits
         apply_mail_rules
     fi

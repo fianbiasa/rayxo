@@ -21,6 +21,11 @@ func (m *Manager) CheckZone(ctx context.Context, zone Zone) (drift.Report, error
 		return drift.Report{}, err
 	}
 
+	cluster, err := m.loadCluster()
+	if err != nil {
+		return drift.Report{}, err
+	}
+
 	current, found, err := m.getZone(ctx, zone.Name)
 	if err != nil {
 		return drift.Report{}, err
@@ -34,7 +39,13 @@ func (m *Manager) CheckZone(ctx context.Context, zone Zone) (drift.Report, error
 		return report, nil
 	}
 
-	changes := diff(current, want, zone)
+	if !cluster.membership().holds(current) {
+		report.Add(drift.Target{Kind: "dns-zone", Path: zone.Name, Drifted: true, Diff: "zone is not shared with the DNS servers as it should be"})
+
+		return report, nil
+	}
+
+	changes := diff(current.RRsets, want, zone)
 
 	// diff always re-asserts the SOA (to bump the serial), so a lone SOA
 	// change with no other records is steady state, not drift.

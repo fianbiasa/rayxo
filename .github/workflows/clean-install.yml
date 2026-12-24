@@ -3,8 +3,9 @@ name: clean-install
 # Installs RAYXO on a brand-new Ubuntu 24.04 VM (Lima, QEMU with KVM) and
 # checks it end to end with installer/test-in-vm.sh: setup.sh on a clean
 # server, the admin signing in to a dashboard with the agent's server
-# information, and the agent's isolation test. It takes a while, so it runs
-# apart from the tests workflow: after every push to main, and on demand.
+# information, and the agent's isolation test. A second VM is installed as a
+# DNS server (--mode dns-server) and checked as one. It takes a while, so it
+# runs apart from the tests workflow: after every push to main, and on demand.
 
 on:
   push:
@@ -23,6 +24,13 @@ jobs:
   vm:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
+
+    strategy:
+      fail-fast: false
+      matrix:
+        mode:
+          - hosting
+          - dns-server
 
     steps:
       - name: Checkout code
@@ -74,4 +82,4 @@ jobs:
           version: v2.3.0
 
       - name: Install on a clean VM and check it
-        run: installer/test-in-vm.sh
+        run: installer/test-in-vm.sh --mode ${{ matrix.mode }}

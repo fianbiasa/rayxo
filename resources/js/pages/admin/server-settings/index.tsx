@@ -46,6 +46,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import { useIsDnsServer } from '@/hooks/use-is-dns-server';
 import { useLanguage } from '@/hooks/use-language';
 import { formatDateTime, formatRelative } from '@/lib/format';
 import { t, tk } from '@/lib/i18n';
@@ -158,6 +159,8 @@ type Props = {
     telegram_bot: string | null;
     security_policy: SecurityPolicy;
     default_locale: string;
+    /** The DNS servers of the cluster; none without one. */
+    dns_servers: string[];
 };
 
 type Waf = { mode: 'off' | 'detection' | 'on' };
@@ -203,7 +206,9 @@ export default function ServerSettings({
     telegram_bot,
     security_policy,
     default_locale,
+    dns_servers,
 }: Props) {
+    const isDnsServer = useIsDnsServer();
     const { start, stop } = usePoll(
         5_000,
         { only: ['server', 'certificate_request'] },
@@ -231,9 +236,15 @@ export default function ServerSettings({
 
             <PageHeader
                 title={t('Server Settings')}
-                description={t(
-                    "The panel's hostname and SSL, the server timezone, the upload size websites may use, email send limits, and DNS nameservers.",
-                )}
+                description={
+                    isDnsServer
+                        ? t(
+                              "The panel's hostname and SSL, its updates, the server timezone and how the panel sends its email.",
+                          )
+                        : t(
+                              "The panel's hostname and SSL, the server timezone, the upload size websites may use, email send limits, and DNS nameservers.",
+                          )
+                }
             />
 
             {error !== null && (
@@ -279,51 +290,63 @@ export default function ServerSettings({
                         timezones={timezones}
                     />
                 )}
-                <UploadPanel uploads={php_uploads} />
+                {!isDnsServer && <UploadPanel uploads={php_uploads} />}
             </div>
 
             <LanguagePanel current={default_locale} />
 
-            <MailLimitPanel limits={mail_limits} />
+            {!isDnsServer && <MailLimitPanel limits={mail_limits} />}
 
             <SecurityPolicyPanel policy={security_policy} />
 
-            <BandwidthPanel suspendOverLimit={bandwidth.suspend_over_limit} />
+            {!isDnsServer && (
+                <>
+                    <BandwidthPanel
+                        suspendOverLimit={bandwidth.suspend_over_limit}
+                    />
 
-            <DatabaseRemotePanel enabled={database_remote_access} />
+                    <DatabaseRemotePanel enabled={database_remote_access} />
 
-            <Panel
-                title={t('PHP versions and ionCube')}
-                description={t(
-                    'PHP versions, their extensions and the ionCube Loader have their own page.',
-                )}
-            >
-                <Button
-                    variant="outline"
-                    onClick={() => router.visit(softwareIndex().url)}
-                >
-                    {t('Open the Software page')}
-                </Button>
-            </Panel>
-            <Panel
-                title={t('Antivirus (ClamAV)')}
-                description={t(
-                    'Status, scan modes, on-demand scans and the quarantine of infected files now have their own page.',
-                )}
-            >
-                <Button
-                    variant="outline"
-                    onClick={() => router.visit(antivirusIndex().url)}
-                >
-                    {t('Open the Antivirus page')}
-                </Button>
-            </Panel>
-            <WafPanel waf={waf} />
+                    <Panel
+                        title={t('PHP versions and ionCube')}
+                        description={t(
+                            'PHP versions, their extensions and the ionCube Loader have their own page.',
+                        )}
+                    >
+                        <Button
+                            variant="outline"
+                            onClick={() => router.visit(softwareIndex().url)}
+                        >
+                            {t('Open the Software page')}
+                        </Button>
+                    </Panel>
+                    <Panel
+                        title={t('Antivirus (ClamAV)')}
+                        description={t(
+                            'Status, scan modes, on-demand scans and the quarantine of infected files now have their own page.',
+                        )}
+                    >
+                        <Button
+                            variant="outline"
+                            onClick={() => router.visit(antivirusIndex().url)}
+                        >
+                            {t('Open the Antivirus page')}
+                        </Button>
+                    </Panel>
+                    <WafPanel waf={waf} />
+                </>
+            )}
             <CustomSmtpPanel customSmtp={custom_smtp} />
 
             <TelegramPanel bot={telegram_bot} />
 
-            <NameserverPanel current={nameservers} publicIp={public_ip} />
+            {!isDnsServer && (
+                <NameserverPanel
+                    current={nameservers}
+                    publicIp={public_ip}
+                    dnsServers={dns_servers}
+                />
+            )}
         </>
     );
 }
@@ -355,6 +378,7 @@ function HostnamePanel({
     certificate: HostnameCertificate | null;
     request: CertificateRequest;
 }) {
+    const isDnsServer = useIsDnsServer();
     const [confirming, setConfirming] = useState(false);
     const [processing, setProcessing] = useState(false);
     const [actionError, setActionError] = useState<string | null>(null);
@@ -378,9 +402,15 @@ function HostnamePanel({
     return (
         <Panel
             title={t('Hostname & SSL')}
-            description={t(
-                "This certificate is used by the panel, phpMyAdmin and FTP. Let's Encrypt renews it automatically.",
-            )}
+            description={
+                isDnsServer
+                    ? t(
+                          "This certificate is used by the panel. Let's Encrypt renews it automatically.",
+                      )
+                    : t(
+                          "This certificate is used by the panel, phpMyAdmin and FTP. Let's Encrypt renews it automatically.",
+                      )
+            }
             action={
                 <Button
                     variant="secondary"
@@ -456,10 +486,15 @@ function HostnamePanel({
                             {t('Reissue SSL for :hostname?', { hostname })}
                         </DialogTitle>
                         <DialogDescription>
-                            {t(
-                                "Let's Encrypt first checks that :hostname reaches this server through port 80. A certificate that is still valid for more than 30 days is reused; the panel and FTP then use that Let's Encrypt certificate.",
-                                { hostname },
-                            )}
+                            {isDnsServer
+                                ? t(
+                                      "Let's Encrypt first checks that :hostname reaches this server through port 80. A certificate that is still valid for more than 30 days is reused.",
+                                      { hostname },
+                                  )
+                                : t(
+                                      "Let's Encrypt first checks that :hostname reaches this server through port 80. A certificate that is still valid for more than 30 days is reused; the panel and FTP then use that Let's Encrypt certificate.",
+                                      { hostname },
+                                  )}
                         </DialogDescription>
                     </DialogHeader>
                     {actionError && (
@@ -491,6 +526,7 @@ function HostnameChangePanel({
     current: string;
     change: Reconfigure;
 }) {
+    const isDnsServer = useIsDnsServer();
     const [open, setOpen] = useState(false);
     const port = typeof window === 'undefined' ? '' : window.location.port;
     const panelUrl = (name: string) =>
@@ -499,9 +535,13 @@ function HostnameChangePanel({
     return (
         <Panel
             title={t('Change hostname')}
-            description={t(
-                "Everything that uses the hostname changes along with it: the panel's SSL, phpMyAdmin, FTP, the panel's email (Postfix & DKIM) and the panel's address.",
-            )}
+            description={
+                isDnsServer
+                    ? t("The panel's SSL and address change along with it.")
+                    : t(
+                          "Everything that uses the hostname changes along with it: the panel's SSL, phpMyAdmin, FTP, the panel's email (Postfix & DKIM) and the panel's address.",
+                      )
+            }
             action={
                 <Button
                     variant="secondary"
@@ -515,9 +555,13 @@ function HostnameChangePanel({
         >
             {change === null ? (
                 <p className="text-sm text-muted-foreground">
-                    {t(
-                        "The requirements are the same as during installation: the A record of the new hostname points to this server's IP, and the PTR (reverse DNS) of the server's IP points to the new hostname, set through your VPS provider. If they are not right yet, nothing is changed.",
-                    )}
+                    {isDnsServer
+                        ? t(
+                              'The A record of the new hostname must point to this server first; if it does not, nothing is changed. The hosting servers that are connected stay connected.',
+                          )
+                        : t(
+                              "The requirements are the same as during installation: the A record of the new hostname points to this server's IP, and the PTR (reverse DNS) of the server's IP points to the new hostname, set through your VPS provider. If they are not right yet, nothing is changed.",
+                          )}
                 </p>
             ) : change.running ? (
                 <Alert>
@@ -540,7 +584,13 @@ function HostnameChangePanel({
                     <CheckCircle2 />
                     <AlertDescription>
                         {t(
-                            'The hostname is now :hostname. Open the panel at :address, then update the SPF, DKIM and DMARC records in DNS as listed in /etc/rayxo/dns-records.txt.',
+                            isDnsServer
+                                ? tk(
+                                      'The hostname is now :hostname. Open the panel at :address.',
+                                  )
+                                : tk(
+                                      'The hostname is now :hostname. Open the panel at :address, then update the SPF, DKIM and DMARC records in DNS as listed in /etc/rayxo/dns-records.txt.',
+                                  ),
                             {
                                 hostname: (
                                     <span className="font-mono">
@@ -609,7 +659,13 @@ function HostnameChangePanel({
                                     </DialogTitle>
                                     <DialogDescription>
                                         {t(
-                                            'Currently :hostname. Before you continue, point the A record of the new hostname to this server and ask your VPS provider to set the PTR to the new hostname. It takes a few minutes; afterwards the panel opens at the new hostname.',
+                                            isDnsServer
+                                                ? tk(
+                                                      'Currently :hostname. Before you continue, point the A record of the new hostname to this server. It takes a few minutes; afterwards the panel opens at the new hostname.',
+                                                  )
+                                                : tk(
+                                                      'Currently :hostname. Before you continue, point the A record of the new hostname to this server and ask your VPS provider to set the PTR to the new hostname. It takes a few minutes; afterwards the panel opens at the new hostname.',
+                                                  ),
                                             {
                                                 hostname: (
                                                     <span className="font-mono">
@@ -1466,6 +1522,7 @@ function WafPanel({ waf }: { waf: Waf }) {
 function CustomSmtpPanel({ customSmtp }: { customSmtp: CustomSmtp }) {
     const s = customSmtp;
     const [enabled, setEnabled] = useState(s.enabled);
+    const isDnsServer = useIsDnsServer();
     const [encryption, setEncryption] = useState<CustomSmtp['encryption']>(
         s.encryption,
     );
@@ -1473,9 +1530,15 @@ function CustomSmtpPanel({ customSmtp }: { customSmtp: CustomSmtp }) {
     return (
         <Panel
             title={t('Custom SMTP (panel email)')}
-            description={t(
-                "By default the panel sends its own email (notifications, password resets, tickets) through the mail server the installer set up. Turn on custom SMTP to use another SMTP server; when it is off or left empty, the server's built-in email is used.",
-            )}
+            description={
+                isDnsServer
+                    ? t(
+                          'This server has no mail server of its own. Set up an SMTP server so the panel can send alerts and password resets by email.',
+                      )
+                    : t(
+                          "By default the panel sends its own email (notifications, password resets, tickets) through the mail server the installer set up. Turn on custom SMTP to use another SMTP server; when it is off or left empty, the server's built-in email is used.",
+                      )
+            }
         >
             <Form
                 {...updateCustomSmtp.form()}
@@ -1888,6 +1951,8 @@ const securityRoleLabels = {
  * the server never lets it drop below the built-in default.
  */
 function SecurityPolicyPanel({ policy }: { policy: SecurityPolicy }) {
+    // A DNS server has only its administrator.
+    const isDnsServer = useIsDnsServer();
     const { data, setData, put, processing, errors } = useForm({
         require_2fa: policy.require_2fa,
         password_min_length: { ...policy.password_min_length },
@@ -1911,16 +1976,25 @@ function SecurityPolicyPanel({ policy }: { policy: SecurityPolicy }) {
     return (
         <Panel
             title={t('Security policy')}
-            description={t(
-                'Require two-factor authentication for admins and resellers, and set the minimum password length per role. The minimum can only make passwords stronger; the server never lowers it below the default.',
-            )}
+            description={
+                isDnsServer
+                    ? t(
+                          'Require two-factor authentication, and set the minimum password length. The minimum can only make passwords stronger; the server never lowers it below the default.',
+                      )
+                    : t(
+                          'Require two-factor authentication for admins and resellers, and set the minimum password length per role. The minimum can only make passwords stronger; the server never lowers it below the default.',
+                      )
+            }
         >
             <form onSubmit={submit} className="grid gap-6">
                 <fieldset className="grid gap-3">
                     <legend className="mb-1 text-sm font-medium">
                         {t('Require two-factor authentication (2FA)')}
                     </legend>
-                    {(['admin', 'reseller'] as const).map((role) => (
+                    {(isDnsServer
+                        ? (['admin'] as const)
+                        : (['admin', 'reseller'] as const)
+                    ).map((role) => (
                         <label
                             key={role}
                             className="flex items-center gap-3 text-sm"
@@ -1936,7 +2010,10 @@ function SecurityPolicyPanel({ policy }: { policy: SecurityPolicy }) {
                 </fieldset>
 
                 <div className="grid gap-4 sm:grid-cols-3">
-                    {(['admin', 'reseller', 'user'] as const).map((role) => (
+                    {(isDnsServer
+                        ? (['admin'] as const)
+                        : (['admin', 'reseller', 'user'] as const)
+                    ).map((role) => (
                         <Field
                             key={role}
                             id={`min-${role}`}
@@ -1976,14 +2053,18 @@ function SecurityPolicyPanel({ policy }: { policy: SecurityPolicy }) {
 
 /**
  * The nameservers every DNS zone of this server names. They must resolve
- * to this server, which the admin sets up at the registrar.
+ * to this server, or to the DNS servers of its cluster, which the admin
+ * sets up at the registrar.
  */
 function NameserverPanel({
     current,
     publicIp,
+    dnsServers,
 }: {
     current: string[];
     publicIp: string | null;
+    /** The DNS servers of the cluster; none without one. */
+    dnsServers: string[];
 }) {
     const [ns1, setNs1] = useState(current[0] ?? '');
     const [ns2, setNs2] = useState(current[1] ?? '');
@@ -2044,25 +2125,34 @@ function NameserverPanel({
                                 />
                             </Field>
                         </div>
-                        <p className="text-sm text-muted-foreground">
-                            {publicIp !== null
-                                ? t(
-                                      'Create an A record pointing to :ip for each nameserver.',
-                                      {
-                                          ip: (
-                                              <span className="font-mono">
-                                                  {publicIp}
-                                              </span>
-                                          ),
-                                      },
-                                  )
-                                : t(
-                                      'Create an A record for each nameserver.',
-                                  )}{' '}
-                            {t(
-                                "If a nameserver uses a domain whose zone is also on this server, also register it as a glue record at that domain's registrar.",
-                            )}
-                        </p>
+                        {dnsServers.length > 0 ? (
+                            <p className="text-sm text-muted-foreground">
+                                {t(
+                                    'This server shares its zones with the DNS servers :names. Use these names here, so the domains stay reachable when this server is down.',
+                                    { names: dnsServers.join(', ') },
+                                )}
+                            </p>
+                        ) : (
+                            <p className="text-sm text-muted-foreground">
+                                {publicIp !== null
+                                    ? t(
+                                          'Create an A record pointing to :ip for each nameserver.',
+                                          {
+                                              ip: (
+                                                  <span className="font-mono">
+                                                      {publicIp}
+                                                  </span>
+                                              ),
+                                          },
+                                      )
+                                    : t(
+                                          'Create an A record for each nameserver.',
+                                      )}{' '}
+                                {t(
+                                    "If a nameserver uses a domain whose zone is also on this server, also register it as a glue record at that domain's registrar.",
+                                )}
+                            </p>
+                        )}
                         <div>
                             <Button
                                 type="submit"

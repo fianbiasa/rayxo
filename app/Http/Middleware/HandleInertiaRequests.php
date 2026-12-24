@@ -6,6 +6,7 @@ use App\Enums\Locale;
 use App\Services\BrandingService;
 use App\Services\ImpersonationService;
 use App\Services\SshService;
+use App\Support\ServerMode;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Vite;
@@ -47,6 +48,7 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'name' => config('app.name'),
+            'server_mode' => ServerMode::current(),
             'auth' => [
                 'user' => $request->user()?->append('avatar'),
                 'impersonator' => fn (): ?array => $this->impersonator($request),

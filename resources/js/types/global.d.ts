@@ -11,6 +11,8 @@ declare module '@inertiajs/core' {
     export interface InertiaConfig {
         sharedPageProps: {
             name: string;
+            /** What the server was installed as. */
+            server_mode: 'hosting' | 'dns-server';
             auth: Auth;
             /** The language the panel is shown in, such as "id". */
             locale: string;
