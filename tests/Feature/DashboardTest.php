@@ -4,15 +4,23 @@ namespace Tests\Feature;
 
 use App\Agent\AgentClient;
 use App\Agent\AgentException;
+use App\Enums\SslStatus;
 use App\Models\AccountUsage;
 use App\Models\Domain;
+use App\Models\IpAddress;
 use App\Models\Package;
 use App\Models\ResellerPackage;
+use App\Models\ResellerSetting;
+use App\Models\Setting;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\DnsService;
+use App\Services\ImpersonationService;
 use App\Services\QuotaService;
+use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -72,24 +80,83 @@ class DashboardTest extends TestCase
                 ->where('stats.domains.total', 2)
                 ->where('stats.domains.pending', 1)
                 ->where('stats.tasks.active', 0)
+                ->where('serverAddress', config('hosting.public_ip'))
                 ->has('recentActivity', 1)
                 ->where('recentActivity.0.action', 'account.created')
                 ->where('recentActivity.0.actor', $admin->username));
     }
 
-    public function test_hosting_accounts_see_only_their_own_domains()
+    public function test_hosting_accounts_see_the_facts_of_their_own_hosting()
     {
-        $account = User::factory()->create();
-        Domain::factory()->for($account, 'account')->create(['name' => 'mine.example']);
-        Domain::factory()->for(User::factory()->create(), 'account')->create(['name' => 'theirs.example']);
+        config(['hosting.public_ip' => '203.0.113.10']);
+        Setting::query()->create(['key' => DnsService::NAMESERVERS, 'value' => ['ns1.host.example', 'ns2.host.example']]);
+        $account = User::factory()->create(['username' => 'budi']);
+        Domain::factory()->for($account, 'account')->create(['name' => 'other.example', 'is_primary' => false]);
+        Domain::factory()->for($account, 'account')->create(['name' => 'mine.example', 'is_primary' => true, 'ssl_status' => SslStatus::Active]);
+        Domain::factory()->for(User::factory()->create(), 'account')->create(['name' => 'theirs.example', 'is_primary' => true]);
 
         $this->actingAs($account)
             ->get(route('dashboard'))
             ->assertInertia(fn (Assert $page) => $page
-                ->where('stats.domains.total', 1)
-                ->has('domains', 1)
-                ->where('domains.0.name', 'mine.example')
-                ->missing('recentActivity'));
+                ->where('stats.domains.total', 2)
+                ->where('account', [
+                    'home' => '/home/budi',
+                    'ip_address' => '203.0.113.10',
+                    'nameservers' => ['ns1.host.example', 'ns2.host.example'],
+                    'main_domain' => ['display_name' => 'mine.example', 'ssl_active' => true],
+                    'previous_login' => null,
+                ])
+                ->missing('recentActivity')
+                ->missing('serverAddress'));
+    }
+
+    public function test_a_hosting_account_with_its_own_address_and_a_resellers_nameservers_sees_those()
+    {
+        config(['hosting.public_ip' => '203.0.113.10']);
+        $reseller = User::factory()->reseller()->create();
+        ResellerSetting::factory()->for($reseller)->create(['nameservers' => ['ns1.reseller.example', 'ns2.reseller.example']]);
+        $account = User::factory()->for($reseller, 'owner')->create();
+        $account->forceFill(['ipv4_address_id' => IpAddress::factory()->create(['address' => '203.0.113.20'])->id])->save();
+
+        $this->actingAs($account)
+            ->get(route('dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('account.ip_address', '203.0.113.20')
+                ->where('account.nameservers', ['ns1.reseller.example', 'ns2.reseller.example'])
+                ->where('account.main_domain', null));
+
+        $this->actingAs($reseller)
+            ->get(route('dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('account', ['nameservers' => ['ns1.reseller.example', 'ns2.reseller.example'], 'previous_login' => null]));
+    }
+
+    public function test_accounts_see_their_login_before_the_current_one()
+    {
+        $this->freezeSecond();
+        $account = User::factory()->create();
+        $this->recordLogin($account, '198.51.100.1', now()->subDays(3));
+        $this->recordLogin($account, '198.51.100.2', now()->subDay());
+        $this->recordLogin($account, '198.51.100.3', now());
+        $this->recordLogin(User::factory()->create(), '198.51.100.4', now()->subHour());
+        $this->recordLogin($account, '198.51.100.5', now()->subHour(), 'auth.failed');
+
+        $this->actingAs($account)
+            ->get(route('dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('account.previous_login', ['ip_address' => '198.51.100.2', 'created_at' => now()->subDay()->toIso8601String()]));
+    }
+
+    public function test_an_admin_who_signed_in_as_the_account_sees_its_last_login()
+    {
+        $account = User::factory()->create();
+        $this->recordLogin($account, '198.51.100.2', now()->subDay());
+        $this->recordLogin($account, '198.51.100.3', now()->subHour());
+
+        $this->actingAs($account)
+            ->withSession([ImpersonationService::SESSION_KEY => User::factory()->admin()->create()->id])
+            ->get(route('dashboard'))
+            ->assertInertia(fn (Assert $page) => $page->where('account.previous_login.ip_address', '198.51.100.3'));
     }
 
     public function test_hosting_accounts_see_what_their_package_allows_and_uses()
@@ -195,5 +262,20 @@ class DashboardTest extends TestCase
                 ->loadDeferredProps(fn (Assert $reload) => $reload
                     ->where('systemInfo.data', null)
                     ->where('systemInfo.error', 'The server agent could not be reached.')));
+    }
+
+    /**
+     * Put a login of the account from the address in the audit log.
+     */
+    private function recordLogin(User $account, string $address, CarbonInterface $at, string $action = 'auth.login'): void
+    {
+        DB::table('audit_logs')->insert([
+            'actor_id' => $account->id,
+            'action' => $action,
+            'subject_type' => $account->getMorphClass(),
+            'subject_id' => $account->id,
+            'ip_address' => $address,
+            'created_at' => $at,
+        ]);
     }
 }

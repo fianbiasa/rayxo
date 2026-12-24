@@ -103,14 +103,34 @@ export type NavSection = {
     items: NavItem[];
 };
 
+/** The color of a group's icons on the dashboard. */
+export type FeatureTone =
+    | 'blue'
+    | 'purple'
+    | 'teal'
+    | 'orange'
+    | 'pink'
+    | 'neutral';
+
+/** Pages that belong together, as the dashboard shows them: a card of icons. */
+export type FeatureGroup = {
+    label: string;
+    tone: FeatureTone;
+    /** How many icons fit side by side; the groups of a row add up to 6. */
+    columns: 2 | 3 | 4 | 6;
+    items: NavItem[];
+};
+
 /**
  * The menu for the signed-in account's role, or of a DNS server, which has
  * only its administrator. The sidebar, the dock and the
  * search all read it, so they always offer the same pages, in the same
- * order. Only pages that exist are listed; new features add their entry here.
+ * order. Only pages that exist are listed; new features add their entry here,
+ * and to the group of the dashboard they belong to.
  */
 export function useNavigation(): {
     sections: NavSection[];
+    featureGroups: FeatureGroup[];
     dockItems: NavItem[];
     allItems: NavItem[];
 } {
@@ -142,6 +162,7 @@ export function useNavigation(): {
     };
 
     const sections: NavSection[] = [];
+    const featureGroups: FeatureGroup[] = [];
 
     if (server_mode === 'dns-server') {
         sections.push(
@@ -336,6 +357,59 @@ export function useNavigation(): {
                 ],
             },
         );
+
+        featureGroups.push(
+            {
+                label: t('Accounts & customers'),
+                tone: 'blue',
+                columns: 6,
+                items: [
+                    accounts,
+                    packages,
+                    resellerPackages,
+                    statistics,
+                    ticketsItem,
+                    announcementsItem,
+                ],
+            },
+            {
+                label: t('Server'),
+                tone: 'purple',
+                columns: 6,
+                items: [
+                    services,
+                    processes,
+                    software,
+                    mailQueue,
+                    serverSettings,
+                    systemFiles,
+                ],
+            },
+            {
+                label: t('Security'),
+                tone: 'orange',
+                columns: 3,
+                items: [firewall, bruteForce, antivirus],
+            },
+            {
+                label: t('Network'),
+                tone: 'teal',
+                columns: 3,
+                items: [adminDns, dnsCluster, ipAddresses],
+            },
+            {
+                label: t('Websites & data'),
+                tone: 'pink',
+                columns: 3,
+                items: [adminWordpress, serverBackups, transfers],
+            },
+            {
+                label: t('History'),
+                tone: 'neutral',
+                columns: 3,
+                items: [tasks, auditLog, loginHistory],
+            },
+        );
     } else if (role === 'user') {
         const domains: NavItem = {
             title: t('Domain names'),
@@ -443,62 +517,149 @@ export function useNavigation(): {
                 ticketsItem,
             ],
         });
+
+        featureGroups.push(
+            {
+                label: t('Websites & domains'),
+                tone: 'blue',
+                columns: 6,
+                items: [domains, dns, wordpress, apps, git, redirects],
+            },
+            {
+                label: t('Files & email'),
+                tone: 'orange',
+                columns: 4,
+                items: [files, ftp, backups, email],
+            },
+            {
+                label: t('Help'),
+                tone: 'pink',
+                columns: 2,
+                items: [ticketsItem, settingsItem],
+            },
+            {
+                label: t('Databases'),
+                tone: 'teal',
+                columns: 3,
+                items: [{ ...databases, title: 'MariaDB' }, postgres, redis],
+            },
+            {
+                label: t('Advanced'),
+                tone: 'purple',
+                columns: 3,
+                items: [...(auth.terminal ? [terminal] : []), ssh, cronJobs],
+            },
+        );
     } else if (role === 'reseller') {
+        const accounts: NavItem = {
+            title: t('Accounts'),
+            href: resellerAccountsIndex(),
+            icon: Users,
+        };
+        const packages: NavItem = {
+            title: t('Packages'),
+            href: resellerOwnPackagesIndex(),
+            icon: Package,
+        };
+        const statistics: NavItem = {
+            title: t('Statistics'),
+            href: resellerStatisticsIndex(),
+            icon: ChartColumn,
+        };
+        const backups: NavItem = {
+            title: t('Backups'),
+            href: resellerBackupsIndex(),
+            icon: Archive,
+        };
+        const ipAddresses: NavItem = {
+            title: t('IP addresses'),
+            href: resellerIpAddressesIndex(),
+            icon: Network,
+        };
+        const branding: NavItem = {
+            title: t('Branding'),
+            href: resellerBrandingEdit(),
+            icon: Palette,
+        };
+        const dnsTemplate: NavItem = {
+            title: t('DNS template'),
+            href: resellerDnsTemplateIndex(),
+            icon: Network,
+        };
+        const loginHistory: NavItem = {
+            title: t('Login History'),
+            href: resellerLoginHistoryIndex(),
+            icon: History,
+        };
+
         sections.push({
             label: t('Menu'),
             items: [
                 dashboardItem,
-                {
-                    title: t('Accounts'),
-                    href: resellerAccountsIndex(),
-                    icon: Users,
-                },
-                {
-                    title: t('Packages'),
-                    href: resellerOwnPackagesIndex(),
-                    icon: Package,
-                },
-                {
-                    title: t('Statistics'),
-                    href: resellerStatisticsIndex(),
-                    icon: ChartColumn,
-                },
-                {
-                    title: t('Backups'),
-                    href: resellerBackupsIndex(),
-                    icon: Archive,
-                },
-                {
-                    title: t('IP addresses'),
-                    href: resellerIpAddressesIndex(),
-                    icon: Network,
-                },
-                {
-                    title: t('Branding'),
-                    href: resellerBrandingEdit(),
-                    icon: Palette,
-                },
-                {
-                    title: t('DNS template'),
-                    href: resellerDnsTemplateIndex(),
-                    icon: Network,
-                },
-                {
-                    title: t('Login History'),
-                    href: resellerLoginHistoryIndex(),
-                    icon: History,
-                },
+                accounts,
+                packages,
+                statistics,
+                backups,
+                ipAddresses,
+                branding,
+                dnsTemplate,
+                loginHistory,
                 ticketsItem,
                 announcementsItem,
             ],
         });
+
+        featureGroups.push(
+            {
+                label: t('Accounts & customers'),
+                tone: 'blue',
+                columns: 6,
+                items: [
+                    accounts,
+                    packages,
+                    statistics,
+                    backups,
+                    ticketsItem,
+                    announcementsItem,
+                ],
+            },
+            {
+                label: t('Brand & network'),
+                tone: 'purple',
+                columns: 3,
+                items: [branding, dnsTemplate, ipAddresses],
+            },
+            {
+                label: t('Account'),
+                tone: 'neutral',
+                columns: 3,
+                items: [loginHistory, settingsItem],
+            },
+        );
     } else {
         sections.push({ label: t('Menu'), items: [dashboardItem] });
+    }
+
+    // A page that is in the menu but in no group is still on the dashboard.
+    const grouped = new Set(
+        featureGroups.flatMap((group) => group.items.map((item) => item.href)),
+    );
+    const ungrouped = sections
+        .flatMap((section) => section.items)
+        .filter((item) => item !== dashboardItem && !grouped.has(item.href));
+
+    if (featureGroups.length > 0 && ungrouped.length > 0) {
+        featureGroups.push({
+            label: t('More'),
+            tone: 'neutral',
+            columns: 6,
+            items: ungrouped,
+        });
     }
 
     sections.push({ label: t('Account'), items: [settingsItem] });
 
     const allItems = sections.flatMap((section) => section.items);
 
-    return { sections, dockItems: allItems, allItems };
+    return { sections, featureGroups, dockItems: allItems, allItems };
 }

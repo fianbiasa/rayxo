@@ -12,7 +12,9 @@ use App\Models\Domain;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\AnnouncementService;
+use App\Services\DnsService;
 use App\Services\DnsSourceService;
+use App\Services\ImpersonationService;
 use App\Services\ProcessService;
 use App\Services\UsageStatisticsService;
 use App\Support\AccountLimits;
@@ -26,11 +28,13 @@ use Inertia\Response;
 class DashboardController extends Controller
 {
     /**
-     * Show the dashboard. Admins get counts for the whole server, recent
-     * activity and live server information from the agent (deferred, so a
-     * slow agent never blocks the page); resellers get their accounts and
-     * what they use and give out against their reseller package; hosting
-     * accounts get their own domains and what their package allows.
+     * Show the dashboard: the features of the account's role, which the
+     * page takes from the menu, and beside them what the account asks for
+     * most. Admins get counts for the whole server, recent activity and
+     * live server information from the agent (deferred, so a slow agent
+     * never blocks the page); resellers get their accounts and what they
+     * use and give out against their reseller package; hosting accounts get
+     * the facts of their hosting and what their package allows.
      */
     public function __invoke(Request $request, AgentClient $agent, UsageStatisticsService $statistics, ProcessService $processes, AnnouncementService $announcements): Response
     {
@@ -56,6 +60,7 @@ class DashboardController extends Controller
             $props['systemInfo'] = Inertia::defer(fn (): array => $this->systemInfo($agent));
         } elseif ($user->isAdmin()) {
             $props['stats'] = $this->serverStats();
+            $props['serverAddress'] = config('hosting.public_ip');
             $props['recentActivity'] = $this->recentActivity();
             $props['systemInfo'] = Inertia::defer(fn (): array => $this->systemInfo($agent));
         } elseif ($user->isReseller()) {
@@ -63,28 +68,65 @@ class DashboardController extends Controller
 
             $props['stats'] = ['accounts' => $this->countByStatus(User::query()->where('owner_id', $user->id)->where('role', Role::User))];
             $props['resellerLimits'] = ResellerLimits::for($user)->toArray();
+            $props['account'] = [
+                'nameservers' => $user->resellerSetting?->nameservers ?: app(DnsService::class)->nameservers(),
+                'previous_login' => $this->previousLogin($request, $user),
+            ];
         } elseif ($user->hasRole(Role::User)) {
             $props['stats'] = ['domains' => $this->countByStatus($user->domains()->getQuery())];
-            $props['domains'] = $user->domains()
-                ->orderByDesc('is_primary')
-                ->latest()
-                ->limit(5)
-                ->get()
-                ->map(fn (Domain $domain): array => [
-                    'id' => $domain->id,
-                    'name' => $domain->name,
-                    'display_name' => $domain->display_name,
-                    'status' => $domain->status->value,
-                    'php_version' => $domain->php_version,
-                    'is_primary' => $domain->is_primary,
-                    'ssl_active' => $domain->hasActiveSsl(),
-                ]);
+            $props['account'] = $this->accountFacts($request, $user);
             $props['limits'] = AccountLimits::for($user)->toArray();
             $props['usageHistory'] = $statistics->history([$user->id]);
             $props['resourceUsage'] = Inertia::defer(fn (): ?array => $processes->accountUsage($user));
         }
 
         return Inertia::render('dashboard', $props);
+    }
+
+    /**
+     * What a hosting account needs to set up a website, an FTP program or a
+     * domain at its registrar.
+     *
+     * @return array{home: string, ip_address: string|null, nameservers: list<string>, main_domain: array{display_name: string, ssl_active: bool}|null, previous_login: array{ip_address: string|null, created_at: string}|null}
+     */
+    private function accountFacts(Request $request, User $user): array
+    {
+        $mainDomain = $user->domains()->where('is_primary', true)->first();
+
+        return [
+            'home' => '/home/'.$user->username,
+            'ip_address' => $user->ipv4Address->address ?? config('hosting.public_ip'),
+            'nameservers' => app(DnsService::class)->nameserversFor($user),
+            'main_domain' => $mainDomain === null ? null : [
+                'display_name' => $mainDomain->display_name,
+                'ssl_active' => $mainDomain->hasActiveSsl(),
+            ],
+            'previous_login' => $this->previousLogin($request, $user),
+        ];
+    }
+
+    /**
+     * The account's login before the current one, so that its owner notices
+     * one that was someone else's. Whoever signed in as the account is not
+     * in its logins, and sees the last.
+     *
+     * @return array{ip_address: string|null, created_at: string}|null
+     */
+    private function previousLogin(Request $request, User $user): ?array
+    {
+        $login = AuditLog::query()
+            ->where('subject_type', $user->getMorphClass())
+            ->where('subject_id', $user->id)
+            ->where('action', 'auth.login')
+            ->latest('created_at')
+            ->latest('id')
+            ->skip(app(ImpersonationService::class)->impersonator($request) === null ? 1 : 0)
+            ->first();
+
+        return $login === null ? null : [
+            'ip_address' => $login->ip_address,
+            'created_at' => $login->created_at->toIso8601String(),
+        ];
     }
 
     /**
