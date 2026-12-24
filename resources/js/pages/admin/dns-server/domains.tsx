@@ -194,7 +194,7 @@ function ClashPanel({ clashes }: { clashes: Clash[] }) {
                         key={`${clash.zone} ${clash.source}`}
                         className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0"
                     >
-                        <div className="min-w-0 flex-1 text-sm">
+                        <div className="min-w-0 flex-1 basis-60 text-sm">
                             <p className="font-semibold break-all">
                                 {clash.zone}
                             </p>

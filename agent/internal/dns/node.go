@@ -268,6 +268,8 @@ type SourceStatus struct {
 	// Joined is whether its list of zones was ever copied: the server has
 	// used the join code, and its key works.
 	Joined bool `json:"joined"`
+	// CopiedAt is when that was last done, in Unix time.
+	CopiedAt int64 `json:"copied_at"`
 	// Zones counts the zones it is the source of here.
 	Zones int `json:"zones"`
 }
@@ -332,7 +334,9 @@ func (m *Manager) SourcesStatus(ctx context.Context) (SourcesStatus, error) {
 			continue
 		}
 
-		source := SourceStatus{Name: serverOf(zone.Name), Joined: lists[zone.Name].copied, Zones: copied[zone.Name]}
+		source := SourceStatus{
+			Name: serverOf(zone.Name), Joined: lists[zone.Name].copied, CopiedAt: zone.LastCheck, Zones: copied[zone.Name],
+		}
 
 		for _, member := range lists[zone.Name].members {
 			if owner, exists := owners[absolute(member)]; exists && owner != zone.Name {
@@ -413,8 +417,10 @@ func (m *Manager) members(ctx context.Context, catalog string) ([]string, bool, 
 
 // RefreshSources copies the list again of every server that lists a zone
 // nobody answers for: it clashed until its owner let go of it just now. It
-// returns those zones.
-func (m *Manager) RefreshSources(ctx context.Context) ([]string, error) {
+// returns those zones. It also tries every server named in since whose list
+// was not copied after that Unix time, when its key or address changed:
+// PowerDNS would only find out whether the new one works at the next change.
+func (m *Manager) RefreshSources(ctx context.Context, since map[string]int64) ([]string, error) {
 	m.cluster.RLock()
 	defer m.cluster.RUnlock()
 
@@ -441,7 +447,7 @@ func (m *Manager) RefreshSources(ctx context.Context) ([]string, error) {
 		}
 
 		missing := slices.DeleteFunc(members, func(name string) bool { return exists[name] })
-		if len(missing) == 0 {
+		if len(missing) == 0 && zone.LastCheck >= since[serverOf(zone.Name)] {
 			continue
 		}
 

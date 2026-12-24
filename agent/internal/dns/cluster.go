@@ -546,8 +546,8 @@ const (
 	ZoneMissing = "missing"
 	// ZoneBehind: it has an older version than the source.
 	ZoneBehind = "behind"
-	// ZoneDifferent: it has a newer version than the source, so its copy
-	// comes from somewhere else.
+	// ZoneDifferent: it has a newer version than the source, or points the
+	// domain elsewhere, so its copy comes from another server.
 	ZoneDifferent = "different"
 	// ZoneSilent: it did not answer the question at all.
 	ZoneSilent = "silent"
@@ -697,6 +697,8 @@ func (m *Manager) compare(ctx context.Context, server netip.AddrPort, zone strin
 	switch {
 	case !ok || !answer.Authoritative:
 		return ZoneMissing, 0
+	case found == serial && m.pointsElsewhere(ctx, server, zone):
+		return ZoneDifferent, found
 	case found == serial:
 		return ZoneSynced, found
 	// Serials wrap around, so the difference decides (RFC 1982).
@@ -705,6 +707,41 @@ func (m *Manager) compare(ctx context.Context, server netip.AddrPort, zone strin
 	default:
 		return ZoneDifferent, found
 	}
+}
+
+// pointsElsewhere reports whether server gives zone other addresses than this
+// server does. Versions are numbered by date, so the copies of a domain that
+// is on two hosting servers often have the same number. Only two answers that
+// differ count: a missing one says nothing about the copy.
+func (m *Manager) pointsElsewhere(ctx context.Context, server netip.AddrPort, zone string) bool {
+	here, err := m.addresses(ctx, netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), dnsPort), zone)
+	if err != nil {
+		return false
+	}
+
+	there, err := m.addresses(ctx, server, zone)
+
+	return err == nil && !slices.Equal(here, there)
+}
+
+// addresses are the IPv4 addresses server gives the domain itself, sorted.
+func (m *Manager) addresses(ctx context.Context, server netip.AddrPort, domain string) ([]string, error) {
+	answer, err := m.config.Ask(ctx, server, domain, dnsquery.TypeA)
+	if err != nil {
+		return nil, err
+	}
+
+	found := []string{}
+
+	for _, record := range answer.Records {
+		if record.Type == dnsquery.TypeA && record.Name == domain {
+			found = append(found, record.Text)
+		}
+	}
+
+	slices.Sort(found)
+
+	return found, nil
 }
 
 // soaSerial is the serial of zone's SOA in answer.

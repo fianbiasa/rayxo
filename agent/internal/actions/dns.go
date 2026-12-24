@@ -22,7 +22,7 @@ type dnsServer interface {
 
 	ApplySources(ctx context.Context, sources []dns.Source) error
 	SourcesStatus(ctx context.Context) (dns.SourcesStatus, error)
-	RefreshSources(ctx context.Context) ([]string, error)
+	RefreshSources(ctx context.Context, since map[string]int64) ([]string, error)
 	ClaimZone(ctx context.Context, zone, source string) error
 	ZoneRecords(ctx context.Context, name string) ([]dns.ZoneRecord, bool, error)
 
@@ -190,13 +190,25 @@ func (d dnsActions) sourcesStatus(ctx context.Context, raw json.RawMessage) (any
 }
 
 // refreshSources implements dns.sources_refresh: zones whose first owner let
-// go of them are taken from the next server that has them.
+// go of them are taken from the next server that has them, and a server whose
+// key or address changed since is tried until its list was copied again.
 func (d dnsActions) refreshSources(ctx context.Context, raw json.RawMessage) (any, error) {
-	if err := rpc.DecodeParams(raw, &struct{}{}); err != nil {
+	var params struct {
+		Sources []struct {
+			Name  string `json:"name"`
+			Since int64  `json:"since"`
+		} `json:"sources"`
+	}
+	if err := rpc.DecodeParams(raw, &params); err != nil {
 		return nil, err
 	}
 
-	freed, err := d.server.RefreshSources(ctx)
+	since := map[string]int64{}
+	for _, source := range params.Sources {
+		since[source.Name] = source.Since
+	}
+
+	freed, err := d.server.RefreshSources(ctx, since)
 
 	return dnsResult(map[string][]string{"zones": freed}, err)
 }

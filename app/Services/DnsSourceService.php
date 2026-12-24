@@ -139,7 +139,8 @@ class DnsSourceService
 
     /**
      * Every server's state, every zone, and the domains more than one
-     * server has.
+     * server has. A server is only joined once its zones were copied with
+     * the join code and the address it has now.
      *
      * @return array{sources: list<array{name: string, reachable: bool, joined: bool, zones: int}>, zones: list<array{name: string, source: string, serial: int, checked_at: int}>, clashes: list<array{zone: string, owner: string, source: string}>}
      *
@@ -148,10 +149,17 @@ class DnsSourceService
     public function status(): array
     {
         $status = $this->agent->call('dns.sources_status', [], 60);
+        $changed = $this->all()->mapWithKeys(fn (DnsSource $source): array => [$source->name => (int) $source->updated_at?->getTimestamp()]);
 
         /** @var array{sources: list<array{name: string, reachable: bool, joined: bool, zones: int}>, zones: list<array{name: string, source: string, serial: int, checked_at: int}>, clashes: list<array{zone: string, owner: string, source: string}>} */
         return [
-            'sources' => array_values((array) ($status['sources'] ?? [])),
+            'sources' => array_values(array_map(fn (array $source): array => [
+                'name' => (string) ($source['name'] ?? ''),
+                'reachable' => ($source['reachable'] ?? false) === true,
+                'joined' => ($source['joined'] ?? false) === true
+                    && (int) ($source['copied_at'] ?? 0) >= $changed->get((string) ($source['name'] ?? ''), 0),
+                'zones' => (int) ($source['zones'] ?? 0),
+            ], array_filter((array) ($status['sources'] ?? []), is_array(...)))),
             'zones' => array_values((array) ($status['zones'] ?? [])),
             'clashes' => array_values((array) ($status['clashes'] ?? [])),
         ];
@@ -218,13 +226,18 @@ class DnsSourceService
 
     /**
      * Take zones whose owner let go of them from the next server that has
-     * them.
+     * them, and try a server with a new join code or address until that works.
      *
      * @throws AgentException
      */
     public function refresh(): void
     {
-        $this->agent->call('dns.sources_refresh', [], 60);
+        $this->agent->call('dns.sources_refresh', [
+            'sources' => $this->all()->map(fn (DnsSource $source): array => [
+                'name' => $source->name,
+                'since' => (int) $source->updated_at?->getTimestamp(),
+            ])->all(),
+        ], 60);
     }
 
     /**
@@ -245,8 +258,8 @@ class DnsSourceService
         $silent = [];
 
         foreach ($status['sources'] as $source) {
-            // One that never joined has nothing here that could go stale.
-            if ($source['reachable'] || ! $source['joined']) {
+            // One without domains here has nothing that could go stale.
+            if ($source['reachable'] || $source['zones'] === 0) {
                 Cache::forget('alert:dns-source:'.$source['name']);
 
                 continue;
@@ -283,6 +296,8 @@ class DnsSourceService
     private function change(DnsSource $source, array $changes): void
     {
         $source->fill($changes);
+        // Not later than the first copy made with the change: see status().
+        $source->setUpdatedAt(now());
 
         $this->apply($this->all()->map(fn (DnsSource $other): DnsSource => $other->is($source) ? $source : $other));
         $source->save();

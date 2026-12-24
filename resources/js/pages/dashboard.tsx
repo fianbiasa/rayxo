@@ -584,7 +584,7 @@ function DnsServerCards({ stats }: { stats?: DnsServerStats }) {
                 footer={
                     stats.clashes === 0
                         ? t('Every domain has one server')
-                        : t('Choose a copy on the Domain names page')
+                        : t('Choose which one answers')
                 }
                 footerTone={stats.clashes === 0 ? 'good' : 'bad'}
             />

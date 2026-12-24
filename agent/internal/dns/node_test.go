@@ -40,6 +40,10 @@ func follow(lists map[string][]string) func(*fakePowerDNS, string) {
 		}
 
 		f.zones[catalog] = rrsets
+
+		settings := f.settings[catalog]
+		settings.LastCheck = 1700000000
+		f.settings[catalog] = settings
 	}
 }
 
@@ -173,8 +177,8 @@ func TestADomainOnTwoServersIsAClashUntilItIsClaimed(t *testing.T) {
 	}
 
 	if want := []SourceStatus{
-		{Name: "web1.example.net", Reachable: true, Joined: true, Zones: 2},
-		{Name: "web2.example.net", Joined: true},
+		{Name: "web1.example.net", Reachable: true, Joined: true, CopiedAt: 1700000000, Zones: 2},
+		{Name: "web2.example.net", Joined: true, CopiedAt: 1700000000},
 	}; !slices.Equal(status.Sources, want) {
 		t.Fatalf("sources = %+v", status.Sources)
 	}
@@ -207,7 +211,7 @@ func TestAZoneItsOwnerLetGoOfIsTakenFromTheNextServer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if freed, err := manager.RefreshSources(ctx); err != nil || len(freed) != 0 {
+	if freed, err := manager.RefreshSources(ctx, nil); err != nil || len(freed) != 0 {
 		t.Fatalf("freed = %v, %v", freed, err)
 	}
 
@@ -217,9 +221,41 @@ func TestAZoneItsOwnerLetGoOfIsTakenFromTheNextServer(t *testing.T) {
 	lists[one] = nil
 	fake.retrieve(fake, one)
 
-	freed, err := manager.RefreshSources(ctx)
+	freed, err := manager.RefreshSources(ctx, nil)
 	if err != nil || !slices.Equal(freed, []string{"both.example"}) || fake.settings["both.example."].Catalog != two {
 		t.Fatalf("freed = %v, settings = %+v, %v", freed, fake.settings["both.example."], err)
+	}
+}
+
+func TestAServerWithANewKeyIsTriedUntilItsListIsCopied(t *testing.T) {
+	fake, manager := newFakePowerDNS(t)
+	ctx := context.Background()
+
+	if err := manager.ApplySources(ctx, exampleSources()); err != nil {
+		t.Fatal(err)
+	}
+
+	var tried []string
+
+	copyList := follow(nil)
+	fake.retrieve = func(_ *fakePowerDNS, zone string) { tried = append(tried, zone) }
+	since := map[string]int64{"web1.example.net": 1700000000, "web2.example.net": 0}
+
+	// The server does not accept the key yet.
+	for range 2 {
+		if _, err := manager.RefreshSources(ctx, since); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	copyList(fake, "web1.example.net.catalog.invalid.")
+
+	if _, err := manager.RefreshSources(ctx, since); err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []string{"web1.example.net.catalog.invalid.", "web1.example.net.catalog.invalid."}; !slices.Equal(tried, want) {
+		t.Fatalf("tried = %v", tried)
 	}
 }
 

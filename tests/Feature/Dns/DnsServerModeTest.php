@@ -10,6 +10,7 @@ use App\Models\DnsSource;
 use App\Models\LoginKey;
 use App\Models\NotificationChannel;
 use App\Models\User;
+use App\Services\DnsSourceService;
 use App\Support\DnsJoinCode;
 use App\Support\NotificationEvents;
 use Illuminate\Console\Scheduling\Schedule;
@@ -149,7 +150,7 @@ class DnsServerModeTest extends TestCase
     {
         $agent = $this->agent([
             'sources' => [
-                ['name' => 'web1.example.net', 'reachable' => true, 'joined' => true, 'zones' => 2],
+                ['name' => 'web1.example.net', 'reachable' => true, 'joined' => true, 'copied_at' => 1_798_100_000, 'zones' => 2],
                 ['name' => 'web2.example.net', 'reachable' => false, 'joined' => true, 'zones' => 1],
                 ['name' => 'web3.example.net', 'reachable' => false, 'joined' => false, 'zones' => 0],
             ],
@@ -257,6 +258,28 @@ class DnsServerModeTest extends TestCase
         $this->assertNotSame($before[0], $source->key_name);
         $this->assertNotSame($before[1], $source->secret);
         $this->assertEqualsCanonicalizing([$source->key_name, $other->key_name], array_column($agent->last('dns.sources_apply')['sources'], 'key_name'));
+    }
+
+    public function test_a_server_with_a_new_code_waits_until_it_uses_that()
+    {
+        $this->freezeSecond();
+        $agent = $this->agent(['sources' => [
+            ['name' => 'web1.example.net', 'reachable' => true, 'joined' => true, 'copied_at' => now()->getTimestamp(), 'zones' => 2],
+        ]]);
+        $source = DnsSource::factory()->create(['name' => 'web1.example.net']);
+        $joined = fn (): bool => app(DnsSourceService::class)->status()['sources'][0]['joined'];
+        $this->assertTrue($joined());
+
+        $this->travel(1)->minutes();
+        $this->actingAs($this->admin())->post(route('admin.dns-server.servers.renew', $source))->assertSessionHasNoErrors();
+        $this->assertFalse($joined());
+
+        // The DNS server keeps trying the new key meanwhile.
+        $this->artisan('rayxo:refresh-dns-sources')->assertSuccessful();
+        $this->assertSame(['sources' => [['name' => 'web1.example.net', 'since' => now()->getTimestamp()]]], $agent->last('dns.sources_refresh'));
+
+        $agent->status['sources'][0]['copied_at'] = now()->getTimestamp();
+        $this->assertTrue($joined());
     }
 
     public function test_a_server_moves_to_another_address_and_goes()

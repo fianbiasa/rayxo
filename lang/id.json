@@ -3783,6 +3783,6 @@
     "All servers answer": "Semua server menjawab",
     "Check them on the Servers page": "Cek di halaman Server",
     "Every domain has one server": "Setiap domain ada di satu server",
-    "Choose a copy on the Domain names page": "Pilih salinannya di halaman Domains",
+    "Choose which one answers": "Pilih yang menjawab",
     "A DNS server and a hosting server stop answering each other, or do not give the same answers.": "DNS server dan server hosting berhenti saling menjawab, atau jawabannya tidak sama."
 }

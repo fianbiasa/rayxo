@@ -173,12 +173,17 @@ final class FakeAgentClient implements AgentClient
         $sources = DnsSource::query()->orderBy('id')->get();
 
         return [
-            'sources' => $sources->map(fn (DnsSource $source): array => ['name' => $source->name, 'reachable' => true, 'joined' => true, 'zones' => 2])->all(),
+            'sources' => $sources->map(fn (DnsSource $source): array => ['name' => $source->name, 'reachable' => true, 'joined' => true, 'copied_at' => now()->getTimestamp(), 'zones' => 2])->all(),
             'zones' => $sources->flatMap(fn (DnsSource $source): array => array_map(
                 fn (string $name): array => ['name' => $name.'-'.$source->id.'.example', 'source' => $source->name, 'serial' => 2026122401, 'checked_at' => now()->subMinutes(5)->getTimestamp()],
                 ['shop', 'blog'],
             ))->values()->all(),
-            'clashes' => [],
+            // The second server has a domain of the first one too.
+            'clashes' => $sources->slice(1, 1)->map(fn (DnsSource $source): array => [
+                'zone' => 'shop-'.$sources[0]->id.'.example',
+                'owner' => $sources[0]->name,
+                'source' => $source->name,
+            ])->values()->all(),
             'simulated' => true,
         ];
     }

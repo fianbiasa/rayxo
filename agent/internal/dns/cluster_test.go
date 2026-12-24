@@ -34,6 +34,16 @@ func soaAnswer(name string, serial uint32) dnsquery.Answer {
 	return dnsquery.Answer{Authoritative: true, Records: []dnsquery.Record{{Name: name, Type: dnsquery.TypeSOA, Serial: serial}}}
 }
 
+func addressAnswer(name string, addresses ...string) dnsquery.Answer {
+	answer := dnsquery.Answer{Authoritative: true}
+
+	for _, address := range addresses {
+		answer.Records = append(answer.Records, dnsquery.Record{Name: name, Type: dnsquery.TypeA, Text: address})
+	}
+
+	return answer
+}
+
 func TestAServerWithoutAClusterKeepsItsZonesToItself(t *testing.T) {
 	fake, manager := newFakePowerDNS(t)
 
@@ -277,18 +287,32 @@ func TestClusterStatusComparesEveryServersAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for name, serial := range map[string]uint32{"same.example.": 7, "old.example.": 7, "other.example.": 7, "gone.example.": 7} {
+	for name, serial := range map[string]uint32{"same.example.": 7, "old.example.": 7, "other.example.": 7, "twin.example.": 7, "gone.example.": 7} {
 		fake.zones[name] = map[string]apiRRset{}
 		fake.settings[name] = apiZone{Kind: "Master", Serial: serial}
 	}
 
-	fake.ask = func(_ context.Context, server netip.AddrPort, name string, _ uint16) (dnsquery.Answer, error) {
+	fake.ask = func(_ context.Context, server netip.AddrPort, name string, kind uint16) (dnsquery.Answer, error) {
 		if server.Addr().String() == "192.0.2.2" {
 			return dnsquery.Answer{}, errors.New("timeout")
 		}
 
+		if kind == dnsquery.TypeA {
+			addresses := []string{"198.51.100.1", "198.51.100.2"}
+
+			if !server.Addr().IsLoopback() {
+				slices.Reverse(addresses)
+
+				if name == "twin.example" {
+					addresses = []string{"203.0.113.9"}
+				}
+			}
+
+			return addressAnswer(name, addresses...), nil
+		}
+
 		switch name {
-		case "same.example":
+		case "same.example", "twin.example":
 			return soaAnswer(name, 7), nil
 		case "old.example":
 			return soaAnswer(name, 6), nil
@@ -310,9 +334,10 @@ func TestClusterStatusComparesEveryServersAnswers(t *testing.T) {
 		{Zone: "gone.example", State: ZoneMissing, Serial: 7},
 		{Zone: "old.example", State: ZoneBehind, Serial: 7, NodeSerial: 6},
 		{Zone: "other.example", State: ZoneDifferent, Serial: 7, NodeSerial: 9},
+		{Zone: "twin.example", State: ZoneDifferent, Serial: 7, NodeSerial: 7},
 	}
 
-	if status.Zones != 4 || !first.Reachable || first.Synced != 1 || !slices.Equal(first.Problems, want) || first.ProblemCount != 3 {
+	if status.Zones != 5 || !first.Reachable || first.Synced != 1 || !slices.Equal(first.Problems, want) || first.ProblemCount != 4 {
 		t.Fatalf("status = %+v", status)
 	}
 

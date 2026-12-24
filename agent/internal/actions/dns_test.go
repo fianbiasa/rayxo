@@ -22,6 +22,7 @@ type fakeDNSServer struct {
 	sources     []dns.Source
 	claimed     []string
 	fail        error
+	since       map[string]int64
 }
 
 func (f *fakeDNSServer) ApplyCluster(_ context.Context, cluster dns.Cluster) error {
@@ -44,7 +45,9 @@ func (f *fakeDNSServer) SourcesStatus(context.Context) (dns.SourcesStatus, error
 	return dns.SourcesStatus{}, f.fail
 }
 
-func (f *fakeDNSServer) RefreshSources(context.Context) ([]string, error) {
+func (f *fakeDNSServer) RefreshSources(_ context.Context, since map[string]int64) ([]string, error) {
+	f.since = since
+
 	return []string{"freed.example"}, f.fail
 }
 
@@ -228,11 +231,15 @@ func TestDNSClusterMethodsPassOnWhatThePanelSends(t *testing.T) {
 	if _, err := clusterCall(server, "dns.claim_zone", `{"zone": "both.example", "source": "web1.example.net"}`); err != nil || !slices.Equal(server.claimed, []string{"both.example web1.example.net"}) {
 		t.Fatalf("claimed = %v, %v", server.claimed, err)
 	}
+
+	if _, err := clusterCall(server, "dns.sources_refresh", `{"sources": [{"name": "web1.example.net", "since": 5}]}`); err != nil || server.since["web1.example.net"] != 5 {
+		t.Fatalf("since = %v, %v", server.since, err)
+	}
 }
 
 func TestDNSClusterAnswers(t *testing.T) {
 	for _, test := range []struct{ method, params, want string }{
-		{"dns.sources_refresh", `{}`, `{"zones":["freed.example"]}`},
+		{"dns.sources_refresh", `{"sources": []}`, `{"zones":["freed.example"]}`},
 		{"dns.zone_records", `{"zone": "missing.example"}`, `{"records":null}`},
 		{"dns.zone_records", `{"zone": "one.example"}`, `{"records":[{"name":"one.example","type":"A","ttl":300,"content":"192.0.2.1"}]}`},
 	} {
