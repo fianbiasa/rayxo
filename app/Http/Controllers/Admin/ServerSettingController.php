@@ -482,6 +482,29 @@ class ServerSettingController extends Controller
     }
 
     /**
+     * Look for a newer release now; the page itself asks GitHub once an hour.
+     */
+    public function checkUpdate(): RedirectResponse
+    {
+        try {
+            $server = $this->settings->serverState();
+        } catch (AgentException) {
+            throw ValidationException::withMessages(['update' => __('The agent did not answer. Check that rayxod is running: systemctl status rayxod')]);
+        }
+
+        $available = $this->updates->check(is_string($server['version'] ?? null) ? $server['version'] : '');
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => $available === null
+                ? __('There is no newer release.')
+                : __('RAYXO :version is available.', ['version' => $available['version']]),
+        ]);
+
+        return back();
+    }
+
+    /**
      * Choose the update channel (stable or beta).
      */
     public function setUpdateChannel(Request $request): RedirectResponse

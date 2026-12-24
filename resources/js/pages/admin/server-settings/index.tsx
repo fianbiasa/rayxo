@@ -9,6 +9,7 @@ import {
     MailCheck,
     Network,
     PencilLine,
+    RefreshCw,
     Send,
     ShieldAlert,
     ShieldCheck,
@@ -72,6 +73,7 @@ import {
     timezone as updateTimezone,
     update as startUpdate,
     updateChannel as setUpdateChannel,
+    updateCheck as checkUpdate,
     waf as updateWaf,
 } from '@/routes/admin/server-settings';
 import { infoPage as updateInfoPage } from '@/routes/admin/dns-server';
@@ -1225,6 +1227,22 @@ function UpdatePanel({
 
     const latest = info.channel === 'beta' ? info.beta : info.stable;
 
+    // The agent keeps the result of the last update for good. It is only news
+    // until something else is installed or a newer release is out: it never
+    // takes the place of the button for the next update.
+    const finished = change !== null && !change.running;
+    const succeeded =
+        finished &&
+        change.exit_code === 0 &&
+        change.version === info.installed &&
+        info.available === null;
+    const failed =
+        finished &&
+        change.exit_code !== null &&
+        change.exit_code !== 0 &&
+        change.version !== info.installed &&
+        (info.available !== null || latest === null);
+
     return (
         <Panel
             title={t('Panel update')}
@@ -1308,14 +1326,33 @@ function UpdatePanel({
                 )}
             </Form>
 
-            <div className="mt-4">
+            <div className="mt-4 grid gap-4">
                 {change?.running ? (
                     <Alert>
                         <Spinner />
                         <AlertDescription>
-                            {t(
-                                'Updating to :version… The panel stops answering for a moment while its services restart; this page updates itself.',
-                                {
+                            <p>
+                                {t(
+                                    'Updating to :version… The panel stops answering for a moment while its services restart; this page updates itself.',
+                                    {
+                                        version: (
+                                            <span className="font-mono">
+                                                {t('v:version', {
+                                                    version: change.version,
+                                                })}
+                                            </span>
+                                        ),
+                                    },
+                                )}
+                            </p>
+                        </AlertDescription>
+                    </Alert>
+                ) : succeeded ? (
+                    <Alert>
+                        <CheckCircle2 />
+                        <AlertDescription>
+                            <p>
+                                {t('The panel has been updated to :version.', {
                                     version: (
                                         <span className="font-mono">
                                             {t('v:version', {
@@ -1323,70 +1360,91 @@ function UpdatePanel({
                                             })}
                                         </span>
                                     ),
-                                },
-                            )}
+                                })}
+                            </p>
                         </AlertDescription>
                     </Alert>
-                ) : change && change.exit_code === 0 ? (
-                    <Alert>
-                        <CheckCircle2 />
-                        <AlertDescription>
-                            {t('The panel has been updated to :version.', {
-                                version: (
-                                    <span className="font-mono">
-                                        {t('v:version', {
-                                            version: change.version,
-                                        })}
-                                    </span>
-                                ),
-                            })}
-                        </AlertDescription>
-                    </Alert>
-                ) : change && change.exit_code !== null ? (
+                ) : failed ? (
                     <Alert variant="destructive">
                         <ShieldAlert />
                         <AlertDescription className="break-words">
-                            {t('The update to :version failed: :error', {
-                                version: (
-                                    <span className="font-mono">
-                                        {t('v:version', {
-                                            version: change.version,
-                                        })}
-                                    </span>
-                                ),
-                                error:
-                                    change.error ||
-                                    t(
-                                        'the process stopped before it finished; see the log below.',
+                            <p>
+                                {t('The update to :version failed: :error', {
+                                    version: (
+                                        <span className="font-mono">
+                                            {t('v:version', {
+                                                version: change.version,
+                                            })}
+                                        </span>
                                     ),
-                            })}
+                                    error:
+                                        change.error ||
+                                        t(
+                                            'the process stopped before it finished; see the log below.',
+                                        ),
+                                })}
+                            </p>
                         </AlertDescription>
                     </Alert>
-                ) : info.available ? (
+                ) : null}
+
+                {!change?.running && (
                     <div className="flex flex-wrap items-center gap-4">
-                        <StatusBadge
-                            status="suspended"
-                            label={t('Update available: v:version', {
-                                version: info.available.version,
-                            })}
-                        />
-                        <Button onClick={() => setOpen(true)}>
-                            <ArrowUpCircle />
-                            {t('Update to v:version', {
-                                version: info.available.version,
-                            })}
-                        </Button>
+                        {info.available ? (
+                            <>
+                                <StatusBadge
+                                    status="suspended"
+                                    label={t('Update available: v:version', {
+                                        version: info.available.version,
+                                    })}
+                                />
+                                <Button onClick={() => setOpen(true)}>
+                                    <ArrowUpCircle />
+                                    {t('Update to v:version', {
+                                        version: info.available.version,
+                                    })}
+                                </Button>
+                            </>
+                        ) : (
+                            !succeeded && (
+                                <p className="text-sm text-muted-foreground">
+                                    {info.installed === ''
+                                        ? t(
+                                              "The installed version can't be read (the agent didn't answer).",
+                                          )
+                                        : latest === null
+                                          ? t(
+                                                "The releases can't be read: GitHub didn't answer.",
+                                            )
+                                          : t(
+                                                'The panel is on the latest version of this channel.',
+                                            )}
+                                </p>
+                            )
+                        )}
+                        <Form
+                            {...checkUpdate.form()}
+                            options={{ preserveScroll: true }}
+                        >
+                            {({ processing, errors }) => (
+                                <div className="flex flex-wrap items-center gap-3">
+                                    <Button
+                                        type="submit"
+                                        variant="secondary"
+                                        disabled={processing}
+                                    >
+                                        {processing ? (
+                                            <Spinner />
+                                        ) : (
+                                            <RefreshCw />
+                                        )}
+                                        {t('Check for updates')}
+                                    </Button>
+                                    <InputError message={errors.update} />
+                                </div>
+                            )}
+                        </Form>
                     </div>
-                ) : (
-                    <p className="text-sm text-muted-foreground">
-                        {info.installed === ''
-                            ? t(
-                                  "The installed version can't be read (the agent didn't answer).",
-                              )
-                            : t(
-                                  'The panel is on the latest version of this channel.',
-                              )}
-                    </p>
                 )}
             </div>
 
