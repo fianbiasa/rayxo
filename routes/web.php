@@ -430,6 +430,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('dns/template/{dnsTemplateRecord}', [AdminDnsController::class, 'destroyTemplate'])->name('dns.template.destroy');
         Route::get('dns-cluster', [DnsClusterController::class, 'index'])->middleware('throttle:60,1,admin-dns-cluster')->name('dns-cluster.index');
         Route::post('dns-cluster/nodes', [DnsClusterController::class, 'store'])->middleware('throttle:10,1,admin-dns-cluster-join')->name('dns-cluster.nodes.store');
+        Route::post('dns-cluster/retry', [DnsClusterController::class, 'retry'])->middleware('throttle:10,1,admin-dns-cluster-retry')->name('dns-cluster.retry');
         Route::delete('dns-cluster/nodes/{dnsNode}', [DnsClusterController::class, 'destroy'])->name('dns-cluster.nodes.destroy');
 
         // The panel of a DNS server; a hosting server does not have these.

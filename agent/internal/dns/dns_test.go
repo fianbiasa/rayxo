@@ -33,6 +33,8 @@ type fakePowerDNS struct {
 	requests []string
 	failWith string
 	restarts int
+	// failRestart is what restarting PowerDNS answers.
+	failRestart error
 	// retrieve stands for PowerDNS copying a zone again.
 	retrieve func(f *fakePowerDNS, zone string)
 	// ask answers for the DNS servers.
@@ -61,7 +63,7 @@ func newFakePowerDNS(t *testing.T) (*fakePowerDNS, *Manager) {
 		Restart: func(context.Context) error {
 			fake.restarts++
 
-			return nil
+			return fake.failRestart
 		},
 		Ask: func(ctx context.Context, server netip.AddrPort, name string, kind uint16) (dnsquery.Answer, error) {
 			return fake.ask(ctx, server, name, kind)
@@ -101,8 +103,8 @@ func (f *fakePowerDNS) serve(w http.ResponseWriter, r *http.Request) {
 		list := []apiZone{}
 
 		for name, settings := range f.settings {
-			// The list has no records and no keys, like PowerDNS's.
-			settings.Name, settings.MasterTSIGKeyIDs, settings.SlaveTSIGKeys = name, nil, nil
+			// The list has no records, no keys and no catalog, like PowerDNS's.
+			settings.Name, settings.MasterTSIGKeyIDs, settings.SlaveTSIGKeys, settings.Catalog = name, nil, nil, ""
 			list = append(list, settings)
 		}
 

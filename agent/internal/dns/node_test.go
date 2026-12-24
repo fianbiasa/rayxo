@@ -33,7 +33,9 @@ func follow(lists map[string][]string) func(*fakePowerDNS, string) {
 					zone + " SOA":       {Name: zone, Type: "SOA", TTL: 3600, Records: []apiRecord{{Content: "ns1. host. 3 1 1 1 1"}}},
 					"www." + zone + "A": {Name: "www." + zone, Type: "A", TTL: 300, Records: []apiRecord{{Content: "192.0.2.9"}}},
 				}
-				f.settings[zone] = apiZone{Kind: "Slave", Catalog: catalog, Serial: 3, LastCheck: 1700000000}
+				f.settings[zone] = apiZone{
+					Kind: "Slave", Catalog: catalog, Masters: f.settings[catalog].Masters, Serial: 3, LastCheck: 1700000000,
+				}
 			}
 		}
 
@@ -112,6 +114,34 @@ func TestRemovingAServerDeletesItsZonesOnly(t *testing.T) {
 
 	if _, exists := fake.keys["rayxo-one."]; exists || len(fake.zones) != 2 {
 		t.Fatalf("zones = %v, keys = %v", fake.zones, fake.keys)
+	}
+}
+
+func TestRemovingAServerThatStoppedHalfwayIsFinishedNextTime(t *testing.T) {
+	fake, manager := newFakePowerDNS(t)
+	one, two := "web1.example.net.catalog.invalid.", "web2.example.net.catalog.invalid."
+	fake.retrieve = follow(map[string][]string{one: {"both.example.", "one.example."}, two: {"both.example.", "two.example."}})
+
+	if err := manager.ApplySources(context.Background(), exampleSources()); err != nil {
+		t.Fatal(err)
+	}
+
+	// The first server's list is gone, but its zones are still there.
+	delete(fake.zones, one)
+	delete(fake.settings, one)
+
+	if err := manager.ApplySources(context.Background(), exampleSources()[1:]); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, zone := range []string{"one.example.", "both.example."} {
+		if _, exists := fake.zones[zone]; exists {
+			t.Fatalf("%s of the removed server is still answered", zone)
+		}
+	}
+
+	if _, exists := fake.zones["two.example."]; !exists {
+		t.Fatal("the other server's zone is gone")
 	}
 }
 

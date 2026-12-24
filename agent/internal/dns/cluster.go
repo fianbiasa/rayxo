@@ -403,35 +403,45 @@ func clusterConf(cluster Cluster) string {
 }
 
 // writeClusterConf writes or removes PowerDNS's configuration for the
-// cluster, and restarts PowerDNS when that changed anything.
+// cluster, and restarts PowerDNS when that changed anything. When PowerDNS
+// does not come back with it, the configuration is put back as it was: domains
+// are answered again, and applying the cluster again tries again.
 func (m *Manager) writeClusterConf(ctx context.Context, cluster Cluster) error {
 	current, err := os.ReadFile(m.config.ClusterConf)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 
-	exists := err == nil
-
-	if len(cluster.Nodes) == 0 {
-		if !exists {
-			return nil
-		}
-
-		if err := removeFile(m.config.ClusterConf); err != nil {
-			return err
-		}
-	} else {
-		want := clusterConf(cluster)
-		if exists && string(current) == want {
-			return nil
-		}
-
-		if err := replaceFile(m.config.ClusterConf, []byte(want), 0o640, m.config.PowerDNSGroup); err != nil {
-			return err
-		}
+	want := ""
+	if len(cluster.Nodes) > 0 {
+		want = clusterConf(cluster)
 	}
 
-	return m.restart(ctx)
+	if string(current) == want {
+		return nil
+	}
+
+	if err := m.putClusterConf(want); err != nil {
+		return err
+	}
+
+	if err := m.restart(ctx); err != nil {
+		ctx = context.WithoutCancel(ctx)
+
+		return errors.Join(err, m.putClusterConf(string(current)), m.config.Restart(ctx))
+	}
+
+	return nil
+}
+
+// putClusterConf writes PowerDNS's configuration for the cluster, or removes
+// it when it is empty.
+func (m *Manager) putClusterConf(content string) error {
+	if content == "" {
+		return removeFile(m.config.ClusterConf)
+	}
+
+	return replaceFile(m.config.ClusterConf, []byte(content), 0o640, m.config.PowerDNSGroup)
 }
 
 // restart restarts PowerDNS and waits until it answers.

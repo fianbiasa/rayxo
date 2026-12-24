@@ -147,7 +147,7 @@ func DefaultConfig() Config {
 		ClusterConf:   "/etc/powerdns/pdns.d/rayxo-cluster.conf",
 		PowerDNSGroup: "pdns",
 		Restart: func(ctx context.Context) error {
-			_, err := runner.Run(ctx, "systemctl", "restart", "pdns")
+			_, err := runner.Run(ctx, "/usr/bin/systemctl", "restart", "pdns")
 
 			return err
 		},

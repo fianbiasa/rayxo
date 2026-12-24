@@ -3,6 +3,7 @@ import {
     CircleCheck,
     Link2,
     Network,
+    RotateCw,
     ShieldAlert,
     Trash2,
     TriangleAlert,
@@ -10,6 +11,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import {
     destroy,
+    retry,
     store,
 } from '@/actions/App/Http/Controllers/Admin/DnsClusterController';
 import { updateNameservers } from '@/actions/App/Http/Controllers/Admin/ServerSettingController';
@@ -138,6 +140,23 @@ export default function DnsCluster({
                         {t('The DNS servers could not be set up: :error', {
                             error: change.error ?? '—',
                         })}
+                        <Form
+                            {...retry.form()}
+                            options={{ preserveScroll: true }}
+                        >
+                            {({ processing }) => (
+                                <Button
+                                    type="submit"
+                                    variant="secondary"
+                                    size="sm"
+                                    disabled={processing}
+                                    className="mt-1"
+                                >
+                                    {processing ? <Spinner /> : <RotateCw />}
+                                    {t('Try again')}
+                                </Button>
+                            )}
+                        </Form>
                     </AlertDescription>
                 </Alert>
             )}
@@ -201,6 +220,8 @@ function NodeRow({
     status?: Status | null;
     onRemove: () => void;
 }) {
+    const found = status?.nodes.find((other) => other.name === node.name);
+
     return (
         <li className="grid gap-3 py-4 first:pt-0 last:pb-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -212,12 +233,7 @@ function NodeRow({
                     data="status"
                     fallback={<Skeleton className="h-6 w-24 rounded-full" />}
                 >
-                    <NodeState
-                        status={status?.nodes.find(
-                            (other) => other.name === node.name,
-                        )}
-                        zones={status?.zones ?? 0}
-                    />
+                    <NodeState status={found} zones={status?.zones ?? 0} />
                 </Deferred>
                 <Button
                     variant="outline"
@@ -229,13 +245,7 @@ function NodeRow({
                     <span className="max-sm:sr-only">{t('Remove')}</span>
                 </Button>
             </div>
-            <Deferred data="status" fallback={null}>
-                <NodeProblems
-                    status={status?.nodes.find(
-                        (other) => other.name === node.name,
-                    )}
-                />
-            </Deferred>
+            <NodeProblems status={found} />
         </li>
     );
 }

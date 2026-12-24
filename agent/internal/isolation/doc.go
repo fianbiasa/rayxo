@@ -28,8 +28,15 @@
 // panel's nginx and proves that the shell is the account in its SSH jail and
 // slice with nothing of the agent's, that only the panel's page opens one,
 // once per ticket, and that turning SSH off or suspending the account ends
-// it. Build it with "make isolation" and run it as
-// root on the server:
+// it.
+//
+// One more test is for a server installed with --mode dns-server, where the
+// others do not apply: it runs two PowerDNS servers of its own as hosting
+// servers and proves that the DNS server follows their domains, keeps a domain
+// both have as the first one's until told otherwise, hands a zone to nobody
+// without the key, and forgets a hosting server that is removed.
+//
+// Build it with "make isolation" and run it as root on the server:
 //
 //	./isolation.test -test.v
 package isolation

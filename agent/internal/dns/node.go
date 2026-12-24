@@ -85,6 +85,11 @@ func (m *Manager) ApplySources(ctx context.Context, sources []Source) error {
 		return err
 	}
 
+	_, owners, err := m.ownership(ctx, zones)
+	if err != nil {
+		return err
+	}
+
 	wanted := map[string]bool{}
 	for _, source := range sources {
 		wanted[absolute(catalogOf(source.Name))] = true
@@ -92,7 +97,16 @@ func (m *Manager) ApplySources(ctx context.Context, sources []Source) error {
 
 	for _, zone := range zones {
 		if isCatalog(zone) && !wanted[zone.Name] {
-			if err := m.dropSource(ctx, zone, zones); err != nil {
+			if err := m.dropCatalog(ctx, zone.Name); err != nil {
+				return err
+			}
+		}
+	}
+
+	// Only once its list is gone, or PowerDNS could bring a zone back.
+	for zone, catalog := range owners {
+		if !wanted[catalog] {
+			if err := m.deleteZone(ctx, strings.TrimSuffix(zone, ".")); err != nil {
 				return err
 			}
 		}
@@ -112,35 +126,84 @@ func isCatalog(zone apiZone) bool {
 	return strings.EqualFold(zone.Kind, "Consumer")
 }
 
-// dropSource deletes a server's list, then its zones and its key. The list
-// goes first, or PowerDNS could bring a zone back.
-func (m *Manager) dropSource(ctx context.Context, catalog apiZone, zones []apiZone) error {
-	full, found, err := m.getZone(ctx, strings.TrimSuffix(catalog.Name, "."))
+// dropCatalog deletes a server's list and its key.
+func (m *Manager) dropCatalog(ctx context.Context, name string) error {
+	catalog, _, err := m.getZone(ctx, strings.TrimSuffix(name, "."))
 	if err != nil {
 		return err
 	}
 
-	if found {
-		if err := m.deleteZone(ctx, strings.TrimSuffix(catalog.Name, ".")); err != nil {
-			return err
-		}
+	if err := m.deleteZone(ctx, strings.TrimSuffix(name, ".")); err != nil {
+		return err
 	}
 
-	for _, zone := range zones {
-		if zone.Catalog == catalog.Name {
-			if err := m.deleteZone(ctx, strings.TrimSuffix(zone.Name, ".")); err != nil {
-				return err
-			}
-		}
-	}
-
-	for _, key := range full.SlaveTSIGKeys {
+	for _, key := range catalog.SlaveTSIGKeys {
 		if err := m.deleteKey(ctx, strings.TrimSuffix(key, ".")); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+// list is a server's list of zones, as it was last copied.
+type list struct {
+	members []string
+	// copied is whether it ever was.
+	copied bool
+}
+
+// ownership returns every server's list, by the name of its catalog zone, and
+// the catalog zone each copied zone belongs to.
+//
+// PowerDNS says the latter only when asked for one zone, not when it lists
+// them all. So a zone is taken to belong to the only server that lists it, if
+// it is copied from that server's address, and asked for by itself otherwise:
+// those are the few that several servers have.
+func (m *Manager) ownership(ctx context.Context, zones []apiZone) (map[string]list, map[string]string, error) {
+	lists, listedBy := map[string]list{}, map[string][]apiZone{}
+
+	for _, zone := range zones {
+		if !isCatalog(zone) {
+			continue
+		}
+
+		members, copied, err := m.members(ctx, zone.Name)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		lists[zone.Name] = list{members: members, copied: copied}
+
+		for _, member := range members {
+			listedBy[absolute(member)] = append(listedBy[absolute(member)], zone)
+		}
+	}
+
+	owners := map[string]string{}
+
+	for _, zone := range zones {
+		if isCatalog(zone) || ownZone(zone) {
+			continue
+		}
+
+		if by := listedBy[zone.Name]; len(by) == 1 && slices.Equal(by[0].Masters, zone.Masters) {
+			owners[zone.Name] = by[0].Name
+
+			continue
+		}
+
+		full, found, err := m.getZone(ctx, strings.TrimSuffix(zone.Name, "."))
+		if err != nil {
+			return nil, nil, err
+		}
+
+		if found && full.Catalog != "" {
+			owners[zone.Name] = full.Catalog
+		}
+	}
+
+	return lists, owners, nil
 }
 
 // putSource makes this DNS server follow source.
@@ -246,18 +309,20 @@ func (m *Manager) SourcesStatus(ctx context.Context) (SourcesStatus, error) {
 		return status, err
 	}
 
-	owners := map[string]string{}
+	lists, owners, err := m.ownership(ctx, zones)
+	if err != nil {
+		return status, err
+	}
+
+	copied := map[string]int{}
 
 	for _, zone := range zones {
-		if zone.Catalog == "" || isCatalog(zone) {
-			continue
+		if catalog, exists := owners[zone.Name]; exists {
+			copied[catalog]++
+			status.Zones = append(status.Zones, CopiedZone{
+				Name: strings.TrimSuffix(zone.Name, "."), Source: serverOf(catalog), Serial: zone.Serial, CheckedAt: zone.LastCheck,
+			})
 		}
-
-		name := strings.TrimSuffix(zone.Name, ".")
-		owners[name] = serverOf(zone.Catalog)
-		status.Zones = append(status.Zones, CopiedZone{
-			Name: name, Source: owners[name], Serial: zone.Serial, CheckedAt: zone.LastCheck,
-		})
 	}
 
 	var wait sync.WaitGroup
@@ -267,24 +332,11 @@ func (m *Manager) SourcesStatus(ctx context.Context) (SourcesStatus, error) {
 			continue
 		}
 
-		source := SourceStatus{Name: serverOf(zone.Name)}
+		source := SourceStatus{Name: serverOf(zone.Name), Joined: lists[zone.Name].copied, Zones: copied[zone.Name]}
 
-		members, copied, err := m.members(ctx, zone)
-		if err != nil {
-			return status, err
-		}
-
-		source.Joined = copied
-
-		for _, member := range members {
-			if owner, exists := owners[member]; exists && owner != source.Name {
-				status.Clashes = append(status.Clashes, Clash{Zone: member, Owner: owner, Source: source.Name})
-			}
-		}
-
-		for _, owner := range owners {
-			if owner == source.Name {
-				source.Zones++
+		for _, member := range lists[zone.Name].members {
+			if owner, exists := owners[absolute(member)]; exists && owner != zone.Name {
+				status.Clashes = append(status.Clashes, Clash{Zone: member, Owner: serverOf(owner), Source: source.Name})
 			}
 		}
 
@@ -329,11 +381,11 @@ func serverOf(catalog string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(catalog, "."), catalogSuffix)
 }
 
-// members returns the zones on a server's list, and whether the list was ever
-// copied. PowerDNS keeps the list's records: <id>.zones.<catalog> points at
-// each zone.
-func (m *Manager) members(ctx context.Context, catalog apiZone) ([]string, bool, error) {
-	full, found, err := m.getZone(ctx, strings.TrimSuffix(catalog.Name, "."))
+// members returns the zones on the list of a server, whose catalog zone is
+// named catalog, and whether the list was ever copied. PowerDNS keeps the
+// list's records: <id>.zones.<catalog> points at each zone.
+func (m *Manager) members(ctx context.Context, catalog string) ([]string, bool, error) {
+	full, found, err := m.getZone(ctx, strings.TrimSuffix(catalog, "."))
 	if err != nil || !found {
 		return nil, false, err
 	}
@@ -383,7 +435,7 @@ func (m *Manager) RefreshSources(ctx context.Context) ([]string, error) {
 			continue
 		}
 
-		members, _, err := m.members(ctx, zone)
+		members, _, err := m.members(ctx, zone.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -418,7 +470,7 @@ func (m *Manager) ClaimZone(ctx context.Context, zone, source string) error {
 
 	catalog := catalogOf(source)
 
-	members, _, err := m.members(ctx, apiZone{Name: absolute(catalog)})
+	members, _, err := m.members(ctx, catalog)
 	if err != nil {
 		return err
 	}

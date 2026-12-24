@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Agent\AgentException;
+use App\Enums\TaskStatus;
 use App\Http\Controllers\Controller;
 use App\Models\DnsNode;
 use App\Services\DnsClusterService;
@@ -51,6 +52,18 @@ class DnsClusterController extends Controller
         $node = $this->cluster->join((string) $validated['code'], $request->user());
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('The DNS zones are now being shared with :name.', ['name' => $node->name])]);
+
+        return back();
+    }
+
+    /**
+     * Set the DNS servers up again, after that failed.
+     */
+    public function retry(Request $request): RedirectResponse
+    {
+        if (($this->cluster->change()['status'] ?? null) === TaskStatus::Failed->value) {
+            $this->cluster->apply($request->user());
+        }
 
         return back();
     }

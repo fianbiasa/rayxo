@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/netip"
 	"os"
@@ -129,6 +130,29 @@ func TestApplyingTheSameClusterAgainDoesNotRestartPowerDNS(t *testing.T) {
 
 	if fake.restarts != 1 {
 		t.Fatalf("restarts = %d", fake.restarts)
+	}
+}
+
+func TestAClusterPowerDNSDoesNotStartWithIsTriedAgain(t *testing.T) {
+	fake, manager := newFakePowerDNS(t)
+	fake.failRestart = errors.New("the unit failed")
+
+	if err := manager.ApplyCluster(context.Background(), exampleCluster()); !errors.Is(err, fake.failRestart) {
+		t.Fatalf("err = %v", err)
+	}
+
+	if _, err := os.Stat(manager.config.ClusterConf); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("PowerDNS keeps a configuration it does not start with: %v", err)
+	}
+
+	fake.failRestart, fake.restarts = nil, 0
+
+	if err := manager.ApplyCluster(context.Background(), exampleCluster()); err != nil {
+		t.Fatal(err)
+	}
+
+	if content, err := os.ReadFile(manager.config.ClusterConf); err != nil || string(content) != clusterConf(exampleCluster()) || fake.restarts != 1 {
+		t.Fatalf("conf = %q, %v, restarts = %d", content, err, fake.restarts)
 	}
 }
 

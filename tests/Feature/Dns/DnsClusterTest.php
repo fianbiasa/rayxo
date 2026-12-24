@@ -235,6 +235,26 @@ class DnsClusterTest extends TestCase
             ->loadDeferredProps(fn (Assert $page) => $page->where('status', null)));
     }
 
+    public function test_a_change_that_failed_can_be_tried_again()
+    {
+        Queue::fake();
+        DnsNode::factory()->create(['name' => 'ns1.example.org']);
+        $task = Task::create(['action' => 'dns.cluster_apply', 'payload' => [], 'status' => TaskStatus::Queued]);
+        $retry = fn (User $user) => $this->actingAs($user)->from(route('admin.dns-cluster.index'))->post(route('admin.dns-cluster.retry'));
+
+        // Still under way: there is nothing to try again.
+        $retry($this->admin())->assertRedirect(route('admin.dns-cluster.index'));
+        $this->assertSame(1, Task::query()->count());
+
+        $task->markFailed('PowerDNS is down');
+        $retry(User::factory()->create())->assertForbidden();
+        $retry($this->admin())->assertRedirect(route('admin.dns-cluster.index'));
+
+        $again = Task::query()->whereKeyNot($task->id)->sole();
+        $this->assertSame('dns.cluster_apply', $again->action);
+        $this->assertSame('ns1.example.org', $again->payload['nodes'][0]['name']);
+    }
+
     public function test_an_upgrade_sets_the_cluster_up_again()
     {
         Queue::fake();
