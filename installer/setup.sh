@@ -43,6 +43,7 @@ readonly CONFIG_DIR="/etc/rayxo"
 readonly DATA_DIR="/var/lib/rayxo"
 readonly LOG_DIR="/var/log/rayxo"
 readonly ENV_FILE="$CONFIG_DIR/panel.env"
+readonly PANEL_TIMES_FILE="$CONFIG_DIR/panel-times-offset"
 readonly PANEL_PORT_FILE="$CONFIG_DIR/panel-port"
 # What this server was installed as: "hosting" or "dns-server" (resolve_mode).
 readonly MODE_FILE="$CONFIG_DIR/mode"
@@ -2175,9 +2176,38 @@ configure_mail() {
     fi
 }
 
+# Up to 1.12.1 the panel's times were stored in the time zone MariaDB had when
+# it last started. The migration that moves them to UTC must know that zone, and
+# this update may start MariaDB again, with another one: write down its distance
+# from UTC in minutes before any package is touched. The file stays until the
+# migration ran, also when setup.sh has to be run again.
+remember_panel_times_offset() {
+    [[ ! -s "$PANEL_TIMES_FILE" ]] || return 0
+
+    local waiting
+    waiting="$(mariadb -N rayxo -e "SELECT COUNT(*) = 0 FROM migrations WHERE migration LIKE '%\_store\_panel\_times\_in\_utc'" 2>/dev/null || true)"
+    [[ "$waiting" == 1 ]] || return 0
+
+    mariadb -N -e 'SELECT TIMESTAMPDIFF(MINUTE, UTC_TIMESTAMP(), NOW())' >"$PANEL_TIMES_FILE" 2>/dev/null || rm -f "$PANEL_TIMES_FILE"
+}
+
+# The same for the database of a backup, from the zone of the old server: its
+# last row about a backup is about this one, saved right before the manifest
+# was made.
+backup_times_offset() {
+    local made
+    made="$(python3 -c 'import datetime, json, sys; print(int(datetime.datetime.fromisoformat(json.load(open(sys.argv[1]))["created_at"]).timestamp()))' "$1/manifest.json" 2>/dev/null)" || return 0
+    mariadb -N rayxo -e "SET time_zone = '+00:00'; SELECT CAST(ROUND(TIMESTAMPDIFF(SECOND, updated_at, FROM_UNIXTIME($made)) / 900) * 15 AS INT) FROM system_backups ORDER BY id DESC LIMIT 1" 2>/dev/null || true
+}
+
+migrate_panel() {
+    PANEL_TIMES_OFFSET="$1" quietly artisan migrate --force
+}
+
 prepare_panel() {
     step "Menyiapkan aplikasi panel"
-    quietly artisan migrate --force
+    migrate_panel "$(cat "$PANEL_TIMES_FILE" 2>/dev/null || true)"
+    rm -f "$PANEL_TIMES_FILE"
     quietly artisan optimize
     info "Tabel database dibuat dan cache aplikasi disiapkan"
 }
@@ -2336,9 +2366,11 @@ restore_system() {
         info "File unggahan panel dipulihkan"
     fi
 
+    local times_offset
+    times_offset="$(backup_times_offset "$work/rayxo-system")"
     rm -rf "$work"
 
-    quietly artisan migrate --force
+    migrate_panel "$times_offset"
     quietly artisan optimize
     quietly artisan rayxo:restore-server --system-backup="$(basename "$restore_file")"
 
@@ -4994,6 +5026,7 @@ main() {
     confirm
     apply_hostname
     create_layout
+    remember_panel_times_offset
 
     if is_dns_server; then
         set_up_dns_server
