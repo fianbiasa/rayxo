@@ -21,6 +21,7 @@ use App\Services\DnsInfoPageService;
 use App\Services\DnsService;
 use App\Services\DomainService;
 use App\Services\MailSendLimitService;
+use App\Services\NameserverCheckService;
 use App\Services\ServerSettingsService;
 use App\Services\SoftwareService;
 use App\Services\TelegramBot;
@@ -54,6 +55,7 @@ class ServerSettingController extends Controller
         private AuditLogger $audit,
         private TelegramBot $telegram,
         private UpdateService $updates,
+        private NameserverCheckService $nameservers,
     ) {}
 
     public function index(DnsInfoPageService $infoPage): Response
@@ -79,6 +81,8 @@ class ServerSettingController extends Controller
                 'sizes' => PhpSettings::SIZES,
             ],
             'nameservers' => $this->dns->nameservers(),
+            // Asks public DNS, so it follows the page.
+            'nameserver_check' => Inertia::defer(fn (): ?array => ServerMode::isDnsServer() ? null : $this->nameservers->check($this->dns->nameservers()), 'nameservers'),
             'public_ip' => config('hosting.public_ip') ?: null,
             'bandwidth' => [
                 'suspend_over_limit' => $this->bandwidth->suspendsOverLimit(),
@@ -145,7 +149,8 @@ class ServerSettingController extends Controller
     }
 
     /**
-     * Change the nameservers every DNS zone names, and write every zone
+     * Change the nameservers every DNS zone names, unless they lead to
+     * another server and the admin did not insist, and write every zone
      * again.
      */
     public function updateNameservers(UpdateNameserversRequest $request): RedirectResponse
@@ -154,6 +159,10 @@ class ServerSettingController extends Controller
             $request->string('ns1')->toString(),
             $request->filled('ns2') ? $request->string('ns2')->toString() : null,
         ]));
+
+        if (! $request->boolean('save_anyway')) {
+            $this->nameservers->refuseStray($nameservers);
+        }
 
         $queued = $this->dns->setNameservers($nameservers, $request->user());
 

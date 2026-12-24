@@ -7,6 +7,7 @@ use App\Models\ResellerSetting;
 use App\Rules\ValidDomain;
 use App\Services\BrandingService;
 use App\Services\DnsService;
+use App\Services\NameserverCheckService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -22,6 +23,7 @@ class BrandingController extends Controller
     public function __construct(
         private BrandingService $branding,
         private DnsService $dns,
+        private NameserverCheckService $nameservers,
     ) {}
 
     /**
@@ -39,6 +41,9 @@ class BrandingController extends Controller
             ],
             'nameservers' => $settings->nameservers ?? [],
             'panelNameservers' => $this->dns->nameservers(),
+            // Asks public DNS, so it follows the page; null while the accounts use the panel's.
+            'nameserverCheck' => Inertia::defer(fn (): ?array => $settings->nameservers === null ? null : $this->nameservers->check($settings->nameservers), 'nameservers'),
+            'nameserverAddresses' => array_keys($this->nameservers->servers()),
             'serverIp' => config('hosting.public_ip'),
             'loginDomain' => $settings->login_domain === null ? null : [
                 'domain' => $settings->login_domain,
@@ -77,7 +82,7 @@ class BrandingController extends Controller
     /**
      * Set the nameservers of the reseller's accounts' zones: the first,
      * also in every zone's SOA, and an optional second one; none keeps the
-     * panel's.
+     * panel's. Names that lead to another server need the reseller to insist.
      */
     public function updateNameservers(Request $request): RedirectResponse
     {
@@ -92,6 +97,10 @@ class BrandingController extends Controller
         ]);
 
         $nameservers = array_values(array_filter([$validated['ns1'] ?? null, $validated['ns2'] ?? null], is_string(...)));
+
+        if (! $request->boolean('save_anyway')) {
+            $this->nameservers->refuseStray($nameservers);
+        }
 
         $this->branding->updateNameservers($request->user(), $nameservers, $request->user());
 

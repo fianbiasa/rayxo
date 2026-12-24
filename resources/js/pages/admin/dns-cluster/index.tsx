@@ -16,6 +16,11 @@ import {
 } from '@/actions/App/Http/Controllers/Admin/DnsClusterController';
 import { updateNameservers } from '@/actions/App/Http/Controllers/Admin/ServerSettingController';
 import InputError from '@/components/input-error';
+import type { CheckedNameserver } from '@/components/nameserver-check';
+import {
+    NameserverCheck,
+    SaveNameserversAnyway,
+} from '@/components/nameserver-check';
 import { PageHeader } from '@/components/page-header';
 import { Panel } from '@/components/panel';
 import { StatusBadge } from '@/components/status-badge';
@@ -62,6 +67,8 @@ type Props = {
     server_name: string;
     public_ip: string | null;
     nameservers: string[];
+    /** Missing while public DNS is asked, null without DNS servers. */
+    nameserver_check?: CheckedNameserver[] | null;
     nodes: Node[];
     max_nodes: number;
     /** The change of the DNS servers under way, or why it failed. */
@@ -85,6 +92,7 @@ export default function DnsCluster({
     server_name,
     public_ip,
     nameservers,
+    nameserver_check,
     nodes,
     max_nodes,
     change,
@@ -180,7 +188,11 @@ export default function DnsCluster({
                             ))}
                         </ul>
                     </Panel>
-                    <NameserverPanel nodes={nodes} nameservers={nameservers} />
+                    <NameserverPanel
+                        nodes={nodes}
+                        nameservers={nameservers}
+                        checked={nameserver_check}
+                    />
                 </>
             )}
 
@@ -201,7 +213,14 @@ export default function DnsCluster({
                     {removing && (
                         <RemoveForm
                             node={removing}
-                            named={nameservers.includes(removing.name)}
+                            named={
+                                nameservers.includes(removing.name) ||
+                                (nameserver_check ?? []).some((nameserver) =>
+                                    nameserver.addresses.includes(
+                                        removing.address,
+                                    ),
+                                )
+                            }
                             onSuccess={() => setRemoving(null)}
                         />
                     )}
@@ -336,19 +355,29 @@ function NodeProblems({ status }: { status?: NodeStatus }) {
 }
 
 /**
- * The domains must name the DNS servers as their nameservers, or nobody
- * asks them.
+ * The nameservers of the domains must lead to the DNS servers, under
+ * whatever name, or nobody asks them.
  */
 function NameserverPanel({
     nodes,
     nameservers,
+    checked,
 }: {
     nodes: Node[];
     nameservers: string[];
+    checked: CheckedNameserver[] | null | undefined;
 }) {
     const names = nodes.map((node) => node.name);
     const wanted = names.slice(0, 2);
-    const used = nameservers.every((name) => names.includes(name));
+    const named = nameservers.every((name) => names.includes(name));
+    // Until public DNS has answered, the names tell.
+    const used = checked
+        ? checked.every(
+              ({ name, status }) =>
+                  status === 'ok' ||
+                  (status === 'unknown' && names.includes(name)),
+          )
+        : named;
 
     return (
         <Panel
@@ -358,48 +387,67 @@ function NameserverPanel({
                 { nameservers: nameservers.join(', ') || '—' },
             )}
         >
-            {used ? (
-                <Alert>
-                    <CircleCheck />
-                    <AlertDescription>
-                        {t(
-                            'The domains use the DNS servers of the cluster. Set the same nameservers at the registrar of each domain.',
-                        )}
-                    </AlertDescription>
-                </Alert>
-            ) : (
-                <div className="grid gap-4">
+            <div className="grid grid-cols-1 gap-4">
+                {used && (
                     <Alert>
-                        <TriangleAlert />
+                        <CircleCheck />
                         <AlertDescription>
                             {t(
-                                'The domains do not name the DNS servers yet. When every DNS server above is in sync, use their names; then change the nameservers at the registrar of each domain to the same names.',
+                                'The domains use the DNS servers of the cluster. Set the same nameservers at the registrar of each domain.',
                             )}
                         </AlertDescription>
                     </Alert>
+                )}
+                {!used && (named || checked !== undefined) && (
+                    <Alert>
+                        <TriangleAlert />
+                        <AlertDescription>
+                            {named
+                                ? t(
+                                      'The domains name the DNS servers, but the internet finds other addresses for these names. Correct their A records.',
+                                  )
+                                : t(
+                                      'The nameservers of the domains do not lead to the DNS servers yet. When every DNS server above is in sync, use their names, and change the nameservers at the registrar of each domain to the same names. Or keep your own names and point their A records and glue records to the addresses of the DNS servers.',
+                                  )}
+                        </AlertDescription>
+                    </Alert>
+                )}
+                <NameserverCheck checked={checked} prop="nameserver_check" />
+                {!used && !named && (
                     <Form
                         {...updateNameservers.form()}
                         options={{ preserveScroll: true }}
-                        transform={() => ({ ns1: wanted[0], ns2: wanted[1] })}
+                        transform={(data) => ({
+                            ...data,
+                            ns1: wanted[0],
+                            ns2: wanted[1],
+                        })}
                     >
                         {({ processing, errors }) => (
-                            <div className="grid gap-2">
+                            <div className="grid gap-3">
                                 <div>
-                                    <Button type="submit" disabled={processing}>
+                                    <Button
+                                        type="submit"
+                                        disabled={processing}
+                                        className="h-auto min-h-9 text-left whitespace-normal"
+                                    >
                                         {processing && <Spinner />}
                                         {t('Use :nameservers', {
                                             nameservers: wanted.join(', '),
                                         })}
                                     </Button>
                                 </div>
-                                <InputError
-                                    message={errors.ns1 ?? errors.ns2}
+                                <InputError message={errors.ns1} />
+                                <InputError message={errors.ns2} />
+                                <SaveNameserversAnyway
+                                    message={errors.save_anyway}
+                                    processing={processing}
                                 />
                             </div>
                         )}
                     </Form>
-                </div>
-            )}
+                )}
+            </div>
         </Panel>
     );
 }

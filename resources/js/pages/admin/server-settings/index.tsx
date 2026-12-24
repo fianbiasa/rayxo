@@ -17,6 +17,11 @@ import {
 import type { FormEvent, ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import InputError from '@/components/input-error';
+import type { CheckedNameserver } from '@/components/nameserver-check';
+import {
+    NameserverCheck,
+    SaveNameserversAnyway,
+} from '@/components/nameserver-check';
 import { PageHeader } from '@/components/page-header';
 import { Panel } from '@/components/panel';
 import {
@@ -154,6 +159,8 @@ type Props = {
     timezones: string[];
     php_uploads: { limit: string; default: string; sizes: string[] };
     nameservers: string[];
+    /** Missing while public DNS is asked. */
+    nameserver_check?: CheckedNameserver[] | null;
     public_ip: string | null;
     mail_limits: MailLimits;
     bandwidth: { suspend_over_limit: boolean };
@@ -202,6 +209,7 @@ export default function ServerSettings({
     timezones,
     php_uploads,
     nameservers,
+    nameserver_check,
     public_ip,
     mail_limits,
     bandwidth,
@@ -352,6 +360,7 @@ export default function ServerSettings({
             {!isDnsServer && (
                 <NameserverPanel
                     current={nameservers}
+                    checked={nameserver_check}
                     publicIp={public_ip}
                     dnsServers={dns_servers}
                 />
@@ -2149,10 +2158,12 @@ function SecurityPolicyPanel({ policy }: { policy: SecurityPolicy }) {
  */
 function NameserverPanel({
     current,
+    checked,
     publicIp,
     dnsServers,
 }: {
     current: string[];
+    checked: CheckedNameserver[] | null | undefined;
     publicIp: string | null;
     /** The DNS servers of the cluster; none without one. */
     dnsServers: string[];
@@ -2219,7 +2230,7 @@ function NameserverPanel({
                         {dnsServers.length > 0 ? (
                             <p className="text-sm text-muted-foreground">
                                 {t(
-                                    'This server shares its zones with the DNS servers :names. Use these names here, so the domains stay reachable when this server is down.',
+                                    'This server shares its zones with the DNS servers :names. Use these names here, or names of your own that point to their addresses, so the domains stay reachable when this server is down.',
                                     { names: dnsServers.join(', ') },
                                 )}
                             </p>
@@ -2253,6 +2264,14 @@ function NameserverPanel({
                                 {t('Save nameservers')}
                             </Button>
                         </div>
+                        <SaveNameserversAnyway
+                            message={errors.save_anyway}
+                            processing={processing}
+                        />
+                        <NameserverCheck
+                            checked={checked}
+                            prop="nameserver_check"
+                        />
                     </>
                 )}
             </Form>
