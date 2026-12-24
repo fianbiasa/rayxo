@@ -1428,9 +1428,10 @@ Pin-Priority: -1
 CONF
 }
 
-# The packages of Apache's PHP module that are installed, one per line.
+# The packages of Apache's PHP module that are installed, one per line. None is
+# the usual case, and no error.
 installed_mod_php() {
-    dpkg-query -W -f='${db:Status-Status} ${Package}\n' 'libapache2-mod-php*' 2>/dev/null |
+    { dpkg-query -W -f='${db:Status-Status} ${Package}\n' 'libapache2-mod-php*' 2>/dev/null || true; } |
         sed -n 's/^installed //p'
 }
 
@@ -1449,7 +1450,7 @@ remove_mod_php() {
         version="${name#libapache2-mod-php}"
 
         if [[ "$version" =~ ^[5-9]\.[0-9]$ && " ${site_php_versions[*]} " != *" $version "* ]]; then
-            mapfile -t -O "${#packages[@]}" packages < <(apt-mark showauto 2>/dev/null | grep -E "^php${version/./\\.}-")
+            mapfile -t -O "${#packages[@]}" packages < <(apt-mark showauto 2>/dev/null | grep -E "^php${version/./\\.}-" || true)
         fi
     done
 

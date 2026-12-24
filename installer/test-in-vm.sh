@@ -26,7 +26,8 @@
 #    is served again with its certificate, or over HTTP without one;
 # 5. the times the panel shows stay when the server's time zone changes;
 # 6. an extension does not bring Apache's own PHP module along, and an update
-#    repairs a server where it did.
+#    repairs a server where it did;
+# 7. setup.sh told of no error in all these runs.
 #
 # With --mode dns-server it installs a DNS server instead. The first two steps
 # are the same; then it checks that nothing of a hosting server came along,
@@ -283,6 +284,15 @@ if [[ -z "$ssh_target" ]]; then
     verify_tls=0
 fi
 
+# A command that fails where setup.sh goes on (in a process substitution)
+# still prints that the installation stopped. Nobody can tell that from a real
+# failure, so no run that succeeds may print it.
+expect_no_error_told() {
+    step "setup.sh told of no error"
+    as_root bash -c '! grep -a -A2 "berhenti karena error" /var/log/rayxo-install.log' ||
+        die "setup.sh said that it stopped, but went on"
+}
+
 step "Installing RAYXO with setup.sh on $server_hostname"
 # The admin password setup.sh shows once is left out of the output.
 if ! as_root bash "$remote_dir/setup.sh" "${setup_options[@]}" 2>&1 |
@@ -375,6 +385,7 @@ echo "    the page is there on ports 80 and 443, and follows PowerDNS"
         die "a DNS server was turned into a hosting server"
     fi
 
+    expect_no_error_told
     passed=1
     step "Passed: a clean DNS server works end to end"
     exit 0
@@ -585,5 +596,6 @@ done
 echo "    nginx restarted; systemd-networkd deferred"
 ' || die "a library update would restart the network"
 
+expect_no_error_told
 passed=1
 step "Passed: a clean install works end to end"
