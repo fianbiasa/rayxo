@@ -23,6 +23,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia as Assert;
 use Mockery\MockInterface;
+use Tests\Concerns\AnswersPublicDns;
 use Tests\TestCase;
 
 /**
@@ -30,7 +31,7 @@ use Tests\TestCase;
  */
 class DnsServerModeTest extends TestCase
 {
-    use RefreshDatabase;
+    use AnswersPublicDns, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -58,6 +59,9 @@ class DnsServerModeTest extends TestCase
             /** @var list<array{method: string, params: array<string, mixed>}> */
             public array $calls = [];
 
+            /** @var list<string> A domain's nameservers on the internet. */
+            public array $nameservers = ['ns1.example.org'];
+
             public ?string $failure = null;
 
             /** The only method that fails, or every one. */
@@ -83,7 +87,7 @@ class DnsServerModeTest extends TestCase
             return match ($method) {
                 'dns.sources_status' => ['sources' => [], 'zones' => [], 'clashes' => [], ...$agent->status],
                 'dns.zone_records' => ['records' => $params['zone'] === 'shop.example' ? [['name' => '@', 'type' => 'A', 'ttl' => 300, 'content' => '198.51.100.10']] : null],
-                'dns.lookup' => ['servers' => array_map(fn (array $server): array => [...$server, 'state' => 'synced', 'serial' => 7], $params['servers']), 'nameservers' => ['ns1.example.org']],
+                'dns.lookup' => ['servers' => array_map(fn (array $server): array => [...$server, 'state' => 'synced', 'serial' => 7], $params['servers']), 'nameservers' => $agent->nameservers],
                 default => [],
             };
         }));
@@ -354,7 +358,8 @@ class DnsServerModeTest extends TestCase
             ->where('result.source', 'web1.example.net')
             ->where('result.servers.0.name', 'ns1.example.org')
             ->where('result.servers.1.address', '198.51.100.10')
-            ->where('result.nameservers', ['ns1.example.org']));
+            ->where('result.nameservers', ['ns1.example.org'])
+            ->where('result.asked', true));
 
         $this->get(route('admin.dns-server.check', ['domain' => 'elsewhere.example']))->assertInertia(fn (Assert $page) => $page->where('result.source', null)->has('result.servers', 1));
         $this->get(route('admin.dns-server.check'))->assertInertia(fn (Assert $page) => $page->where('result', null));
@@ -362,6 +367,25 @@ class DnsServerModeTest extends TestCase
         $agent->calls = [];
         $this->get(route('admin.dns-server.check', ['domain' => 'not a domain']))->assertSessionHasErrors('domain');
         $this->assertNull($agent->last('dns.lookup'));
+    }
+
+    public function test_a_domain_uses_this_server_when_its_nameservers_lead_here_by_whatever_name()
+    {
+        $agent = $this->agent(['zones' => [$this->zone('shop.example')]]);
+        $agent->nameservers = ['ns1.hosting.test', 'ns2.hosting.test'];
+        $this->actingAs($this->admin());
+
+        $answers = [
+            // The hosting company's own name for this server.
+            [['ns1.hosting.test' => ['198.51.100.99'], 'ns2.hosting.test' => ['192.0.2.1']], true],
+            [['ns1.hosting.test' => ['198.51.100.99'], 'ns2.hosting.test' => ['198.51.100.98']], false],
+            [['ns1.hosting.test' => ['198.51.100.99'], 'ns2.hosting.test' => null], null],
+        ];
+
+        foreach ($answers as [$names, $asked]) {
+            $this->publicDns($names);
+            $this->get(route('admin.dns-server.check', ['domain' => 'shop.example']))->assertInertia(fn (Assert $page) => $page->where('result.asked', $asked));
+        }
     }
 
     public function test_a_silent_server_and_a_domain_on_two_servers_raise_an_alert()

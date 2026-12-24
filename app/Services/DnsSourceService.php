@@ -27,10 +27,14 @@ class DnsSourceService
      */
     public const TROUBLE = 'dns.source_trouble';
 
+    /** How many of a domain's nameservers are looked up; more is rare. */
+    private const MAX_NAMESERVERS = 6;
+
     public function __construct(
         private AgentClient $agent,
         private AuditLogger $audit,
         private NotificationService $notifications,
+        private PublicDns $dns,
     ) {}
 
     /**
@@ -194,9 +198,10 @@ class DnsSourceService
 
     /**
      * What this server, the server a domain comes from and the internet
-     * say about it.
+     * say about it; `asked` tells whether the domain's nameservers lead
+     * here, by whatever name, and is null when that could not be looked up.
      *
-     * @return array{servers: list<array{name: string, address: string, state: string, serial: int}>, nameservers: list<string>, source: string|null}
+     * @return array{servers: list<array{name: string, address: string, state: string, serial: int}>, nameservers: list<string>, source: string|null, asked: bool|null}
      *
      * @throws AgentException
      */
@@ -216,12 +221,42 @@ class DnsSourceService
 
         $lookup = $this->agent->call('dns.lookup', ['domain' => $domain, 'servers' => $servers], 60);
 
-        /** @var array{servers: list<array{name: string, address: string, state: string, serial: int}>, nameservers: list<string>, source: string|null} */
+        $nameservers = array_values(array_filter((array) ($lookup['nameservers'] ?? []), is_string(...)));
+
+        /** @var array{servers: list<array{name: string, address: string, state: string, serial: int}>, nameservers: list<string>, source: string|null, asked: bool|null} */
         return [
             'servers' => array_values((array) ($lookup['servers'] ?? [])),
-            'nameservers' => array_values((array) ($lookup['nameservers'] ?? [])),
+            'nameservers' => $nameservers,
             'source' => $owner,
+            'asked' => $this->isAsked($nameservers),
         ];
+    }
+
+    /**
+     * Whether one of a domain's nameservers is this server: under its own
+     * name, or under one of the hosting company's that points here.
+     *
+     * @param  list<string>  $nameservers
+     */
+    private function isAsked(array $nameservers): ?bool
+    {
+        if (in_array(strtolower((string) parse_url((string) config('app.url'), PHP_URL_HOST)), $nameservers, true)) {
+            return true;
+        }
+
+        $unknown = false;
+
+        foreach (array_slice($nameservers, 0, self::MAX_NAMESERVERS) as $nameserver) {
+            $addresses = $this->dns->lookup($nameserver, 'A');
+
+            if (in_array(config('hosting.public_ip'), $addresses ?? [], true)) {
+                return true;
+            }
+
+            $unknown = $unknown || $addresses === null;
+        }
+
+        return $unknown ? null : false;
     }
 
     /**

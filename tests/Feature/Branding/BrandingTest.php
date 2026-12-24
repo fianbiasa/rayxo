@@ -3,20 +3,23 @@
 namespace Tests\Feature\Branding;
 
 use App\Models\AuditLog;
+use App\Models\DnsNode;
 use App\Models\ResellerSetting;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\DomainService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
+use Tests\Concerns\AnswersPublicDns;
 use Tests\TestCase;
 
 class BrandingTest extends TestCase
 {
-    use RefreshDatabase;
+    use AnswersPublicDns, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -25,6 +28,7 @@ class BrandingTest extends TestCase
         Queue::fake();
         Storage::fake('local');
         config(['hosting.public_ip' => '203.0.113.10', 'app.url' => 'https://server.example.net:2222']);
+        $this->publicDns(array_fill_keys(['ns1.webku.id', 'ns2.webku.id'], ['203.0.113.10']));
     }
 
     public function test_resellers_brand_the_panel_for_themselves_and_their_accounts()
@@ -148,6 +152,38 @@ class BrandingTest extends TestCase
 
         $this->assertNull(ResellerSetting::query()->sole()->nameservers);
         $this->assertSame(['ns1.example.net', 'ns2.example.net'], Task::query()->where('action', 'dns.sync_zone')->sole()->payload['nameservers']);
+    }
+
+    public function test_a_resellers_nameservers_must_lead_to_the_servers_that_answer()
+    {
+        DnsNode::factory()->create(['name' => 'ares.example.org', 'address' => '192.0.2.1']);
+        $this->publicDns(['ns1.webku.id' => ['192.0.2.1'], 'ns2.webku.id' => ['198.51.100.99']]);
+        $reseller = User::factory()->reseller()->create();
+        $nameservers = ['ns1' => 'ns1.webku.id', 'ns2' => 'ns2.webku.id'];
+
+        $this->actingAs($reseller)
+            ->put(route('reseller.branding.nameservers.update'), $nameservers)
+            ->assertSessionHasErrors(['ns2' => 'ns2.webku.id points to 198.51.100.99. It must point to ares.example.org (192.0.2.1).', 'save_anyway'])
+            ->assertSessionDoesntHaveErrors('ns1');
+        $this->assertDatabaseCount('reseller_settings', 0);
+
+        $this->put(route('reseller.branding.nameservers.update'), [...$nameservers, 'save_anyway' => '1'])->assertSessionHasNoErrors();
+        $this->get(route('reseller.branding.edit'))->assertInertia(fn (Assert $page) => $page
+            ->where('nameserverAddresses', ['192.0.2.1'])
+            ->loadDeferredProps('nameservers', fn (Assert $page) => $page
+                ->where('nameserverCheck.0.status', 'ok')
+                ->where('nameserverCheck.1.status', 'wrong')));
+    }
+
+    public function test_the_panels_nameservers_are_not_checked_for_a_reseller()
+    {
+        $this->actingAs(User::factory()->reseller()->create())
+            ->get(route('reseller.branding.edit'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('nameserverAddresses', ['203.0.113.10'])
+                ->loadDeferredProps('nameservers', fn (Assert $page) => $page->where('nameserverCheck', null)));
+
+        Http::assertNothingSent();
     }
 
     public function test_nameservers_are_checked()

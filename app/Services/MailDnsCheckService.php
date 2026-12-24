@@ -4,17 +4,14 @@ namespace App\Services;
 
 use App\Enums\MailDomainMode;
 use App\Models\MailDomain;
-use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
 
 /**
  * Whether the world sees a mail domain's DNS records as this server needs
  * them: MX to this server, SPF allowing it, the DKIM key it signs with and
  * a DMARC policy; for a domain whose mail another service takes, MX to
- * that service and SPF allowing it too. Asked through DNS over HTTPS
- * (Cloudflare, then Google), as setup.sh does, so no stale local cache
- * answers. Domains whose DNS is elsewhere (such as Cloudflare) need these
+ * that service and SPF allowing it too. Asked through {@see PublicDns}.
+ * Domains whose DNS is elsewhere (such as Cloudflare) need these
  * records added there by hand, which is what this check shows. Results
  * are kept five minutes.
  */
@@ -22,19 +19,7 @@ class MailDnsCheckService
 {
     public const CACHE_SECONDS = 300;
 
-    /**
-     * DNS over HTTPS resolvers, asked in this order.
-     *
-     * @var list<string>
-     */
-    private const RESOLVERS = ['https://cloudflare-dns.com/dns-query', 'https://dns.google/resolve'];
-
-    /**
-     * DNS record type numbers in DNS over HTTPS answers.
-     *
-     * @var array<string, int>
-     */
-    private const TYPES = ['A' => 1, 'MX' => 15, 'TXT' => 16];
+    public function __construct(private PublicDns $dns) {}
 
     /**
      * Each record's status: ok, missing, wrong (present but not as needed)
@@ -76,7 +61,7 @@ class MailDnsCheckService
         $ip = (string) config('hosting.public_ip');
         $result = $this->result('mx', $domain, 'MX', "10 mail.{$domain} (A {$ip})");
 
-        $answers = $this->lookup($domain, 'MX');
+        $answers = $this->dns->lookup($domain, 'MX');
         if ($answers === null) {
             return [...$result, 'status' => 'unknown'];
         }
@@ -89,7 +74,7 @@ class MailDnsCheckService
         }
 
         foreach ($hosts as $host) {
-            if (in_array($ip, $this->lookup($host, 'A') ?? [], true)) {
+            if (in_array($ip, $this->dns->lookup($host, 'A') ?? [], true)) {
                 return [...$result, 'status' => 'ok'];
             }
         }
@@ -107,7 +92,7 @@ class MailDnsCheckService
         $include = $mailDomain->mode === MailDomainMode::External ? $mailDomain->provider?->spfInclude() : null;
         $result = $this->result('spf', $domain, 'TXT', 'v=spf1 a mx ip4:'.$ip.($include !== null ? " {$include}" : '').' ~all');
 
-        $answers = $this->lookup($domain, 'TXT');
+        $answers = $this->dns->lookup($domain, 'TXT');
         if ($answers === null) {
             return [...$result, 'status' => 'unknown'];
         }
@@ -151,7 +136,7 @@ class MailDnsCheckService
             : implode(', ', array_map(fn (array $exchanger): string => "{$exchanger['priority']} {$exchanger['host']}", $exchangers));
         $result = $this->result('mx', $domain, 'MX', $expected);
 
-        $answers = $this->lookup($domain, 'MX');
+        $answers = $this->dns->lookup($domain, 'MX');
         if ($answers === null) {
             return [...$result, 'status' => 'unknown'];
         }
@@ -170,7 +155,7 @@ class MailDnsCheckService
         }
 
         foreach (array_diff($hosts, $wanted) as $host) {
-            if (in_array($ip, $this->lookup($host, 'A') ?? [], true)) {
+            if (in_array($ip, $this->dns->lookup($host, 'A') ?? [], true)) {
                 return [...$result, 'status' => 'wrong'];
             }
         }
@@ -187,7 +172,7 @@ class MailDnsCheckService
         $key = (string) $mailDomain->dkim_public_key;
         $result = $this->result('dkim', $name, 'TXT', "v=DKIM1; k=rsa; p={$key}");
 
-        $answers = $this->lookup($name, 'TXT');
+        $answers = $this->dns->lookup($name, 'TXT');
         if ($answers === null) {
             return [...$result, 'status' => 'unknown'];
         }
@@ -217,7 +202,7 @@ class MailDnsCheckService
         $name = "_dmarc.{$mailDomain->domain->name}";
         $result = $this->result('dmarc', $name, 'TXT', 'v=DMARC1; p=none');
 
-        $answers = $this->lookup($name, 'TXT');
+        $answers = $this->dns->lookup($name, 'TXT');
         if ($answers === null) {
             return [...$result, 'status' => 'unknown'];
         }
@@ -234,58 +219,5 @@ class MailDnsCheckService
     private function result(string $key, string $name, string $type, string $expected): array
     {
         return ['key' => $key, 'name' => $name, 'type' => $type, 'status' => 'unknown', 'found' => [], 'expected' => $expected];
-    }
-
-    /**
-     * The records of name and type as public DNS answers them (TXT strings
-     * joined), [] when there are none, or null when no resolver answered.
-     *
-     * @return list<string>|null
-     */
-    private function lookup(string $name, string $type): ?array
-    {
-        foreach (self::RESOLVERS as $resolver) {
-            try {
-                $response = Http::timeout(5)
-                    ->withHeaders(['Accept' => 'application/dns-json'])
-                    ->get($resolver, ['name' => $name, 'type' => $type]);
-            } catch (ConnectionException) {
-                continue;
-            }
-
-            if (! $response->successful() || ! is_array($response->json())) {
-                continue;
-            }
-
-            // NXDOMAIN (3) is an answer too: there are no records.
-            $status = (int) $response->json('Status', -1);
-            if ($status !== 0 && $status !== 3) {
-                continue;
-            }
-
-            $records = [];
-
-            foreach ((array) $response->json('Answer', []) as $answer) {
-                if (is_array($answer) && (int) ($answer['type'] ?? 0) === self::TYPES[$type] && is_string($answer['data'] ?? null)) {
-                    $records[] = $type === 'TXT' ? $this->joinTxt($answer['data']) : $answer['data'];
-                }
-            }
-
-            return $records;
-        }
-
-        return null;
-    }
-
-    /**
-     * A TXT record's text, its quoted strings joined.
-     */
-    private function joinTxt(string $data): string
-    {
-        if (preg_match_all('/"((?:[^"\\\\]|\\\\.)*)"/', $data, $matches) > 0) {
-            return implode('', array_map(fn (string $part): string => stripcslashes($part), $matches[1]));
-        }
-
-        return $data;
     }
 }

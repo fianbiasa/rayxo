@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\DnsNode;
 use App\Services\DnsClusterService;
 use App\Services\DnsService;
+use App\Services\NameserverCheckService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -22,15 +23,17 @@ class DnsClusterController extends Controller
     public function __construct(private DnsClusterService $cluster) {}
 
     /**
-     * The state of the DNS servers takes a moment, so it follows the page;
-     * it is null when the agent does not answer.
+     * The state of the DNS servers and where the nameservers lead take a
+     * moment, so they follow the page; the state is null when the agent does
+     * not answer.
      */
-    public function index(DnsService $dns): Response
+    public function index(DnsService $dns, NameserverCheckService $nameservers): Response
     {
         return Inertia::render('admin/dns-cluster/index', [
             'server_name' => $this->cluster->serverName(),
             'public_ip' => config('hosting.public_ip') ?: null,
             'nameservers' => $dns->nameservers(),
+            'nameserver_check' => Inertia::defer(fn (): ?array => DnsNode::query()->exists() ? $nameservers->check($dns->nameservers()) : null, 'nameservers'),
             'nodes' => fn (): array => DnsNode::query()->orderBy('id')->get()->map(fn (DnsNode $node): array => [
                 'id' => $node->id,
                 'name' => $node->name,

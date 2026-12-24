@@ -26,6 +26,11 @@ type Props = {
         servers: Answer[];
         nameservers: string[];
         source: string | null;
+        /**
+         * Whether one of the nameservers leads to this server, by whatever
+         * name; null when that could not be looked up.
+         */
+        asked: boolean | null;
     } | null;
 };
 
@@ -146,7 +151,6 @@ function AnswerState({ answer }: { answer: Answer }) {
 /** The one thing to do about the domain, or that it is fine. */
 function Verdict({ result }: { result: NonNullable<Props['result']> }) {
     const [here, source] = result.servers;
-    const uses = result.nameservers.includes(here.name);
     let problem: string | null = null;
 
     if (here.state === 'silent') {
@@ -165,10 +169,14 @@ function Verdict({ result }: { result: NonNullable<Props['result']> }) {
         problem = t(
             'The internet knows no nameservers for this domain. Set them at its registrar.',
         );
-    } else if (!uses) {
+    } else if (result.asked === null) {
         problem = t(
-            'The domain does not use :name as a nameserver. Change the nameservers at its registrar.',
-            { name: here.name },
+            'Public DNS did not tell whether the nameservers of the domain lead to this DNS server. Check again in a moment.',
+        );
+    } else if (!result.asked) {
+        problem = t(
+            'None of the nameservers of the domain leads to :name. Change the nameservers at its registrar, or point their A records to :address.',
+            { name: here.name, address: here.address },
         );
     }
 

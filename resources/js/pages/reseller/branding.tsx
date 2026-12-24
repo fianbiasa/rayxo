@@ -2,6 +2,11 @@ import { Form, Head } from '@inertiajs/react';
 import { Check, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import InputError from '@/components/input-error';
+import type { CheckedNameserver } from '@/components/nameserver-check';
+import {
+    NameserverCheck,
+    SaveNameserversAnyway,
+} from '@/components/nameserver-check';
 import { PageHeader } from '@/components/page-header';
 import { Panel } from '@/components/panel';
 import { Button } from '@/components/ui/button';
@@ -26,12 +31,18 @@ export default function ResellerBranding({
     branding,
     nameservers,
     panelNameservers,
+    nameserverCheck,
+    nameserverAddresses,
     serverIp,
     loginDomain,
 }: {
     branding: Branding;
     nameservers: string[];
     panelNameservers: string[];
+    /** Missing while public DNS is asked, null without own nameservers. */
+    nameserverCheck?: CheckedNameserver[] | null;
+    /** Of the DNS servers of the cluster, or of this server without one. */
+    nameserverAddresses: string[];
     serverIp: string | null;
     /** The domain the panel answers at for the reseller, and how far it got. */
     loginDomain: {
@@ -332,10 +343,15 @@ export default function ResellerBranding({
                                 </div>
                             </div>
                             <p className="text-sm text-muted-foreground">
-                                {serverIp
+                                {nameserverAddresses.length > 0
                                     ? t(
                                           'Register these names as nameservers (glue records) at your domain registrar, with the address :address, so that customer domains using them can be found.',
-                                          { address: serverIp },
+                                          {
+                                              address:
+                                                  nameserverAddresses.join(
+                                                      ' / ',
+                                                  ),
+                                          },
                                       )
                                     : t(
                                           'Register these names as nameservers (glue records) at your domain registrar, so that customer domains using them can be found.',
@@ -347,6 +363,14 @@ export default function ResellerBranding({
                                     {t('Save nameservers')}
                                 </Button>
                             </div>
+                            <SaveNameserversAnyway
+                                message={errors.save_anyway}
+                                processing={processing}
+                            />
+                            <NameserverCheck
+                                checked={nameserverCheck}
+                                prop="nameserverCheck"
+                            />
                         </>
                     )}
                 </Form>
