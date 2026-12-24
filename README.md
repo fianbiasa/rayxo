@@ -25,7 +25,7 @@
   <img src=".github/screenshots/admin-dashboard.png" alt="Dashboard admin RAYXO" width="900">
 </p>
 
-> **Status:** rilis stabil, versi terbaru [v1.12.1](https://github.com/fianbiasa/rayxo/releases/latest). Lihat juga [Berikutnya](#berikutnya).
+> **Status:** rilis stabil, versi terbaru [v1.12.2](https://github.com/fianbiasa/rayxo/releases/latest). Lihat juga [Berikutnya](#berikutnya).
 
 ## Instalasi
 
@@ -68,7 +68,7 @@ Dengan syarat itu terpenuhi, `setup.sh` otomatis memasang **SSL Let's Encrypt** 
 <details>
 <summary><strong>Pilihan instalasi, email panel, dan lupa password</strong></summary>
 
-`setup.sh` dari sebuah rilis otomatis mengunduh paket rilis yang sama dari GitHub dan memverifikasi checksum-nya. Versi tertentu: `--version 1.12.1`. Versi PHP untuk website (default 7.4 sampai 8.5): `--php-versions "8.2 8.3 8.4"`; versi yang sudah terpasang tidak dihapus, dan sesudahnya versi PHP bisa ditambah atau dihapus dari halaman Software di panel. `setup.sh` aman dijalankan ulang kalau berhenti di tengah. Pilihan lengkap: `bash setup.sh --help`.
+`setup.sh` dari sebuah rilis otomatis mengunduh paket rilis yang sama dari GitHub dan memverifikasi checksum-nya. Versi tertentu: `--version 1.12.2`. Versi PHP untuk website (default 7.4 sampai 8.5): `--php-versions "8.2 8.3 8.4"`; versi yang sudah terpasang tidak dihapus, dan sesudahnya versi PHP bisa ditambah atau dihapus dari halaman Software di panel. `setup.sh` aman dijalankan ulang kalau berhenti di tengah. Pilihan lengkap: `bash setup.sh --help`.
 
 **Server DNS terpisah (opsional).** Domain dari satu atau banyak server RAYXO bisa dijawab oleh server DNS sendiri (DNS cluster). Di server Ubuntu 24.04 lain yang masih bersih, pasang dengan `bash setup.sh --admin-email kamu@domainmu.com --mode dns-server`. Yang terpasang hanya PowerDNS dan panel sederhana; port yang dibutuhkan 53 (TCP dan UDP), 80, 443, 2222, dan 22, dan PTR tidak wajib. Hostname-nya menampilkan halaman info sederhana (nama bisnis hosting, alamat nameserver, dan apakah DNS-nya berjalan), sedangkan panelnya tetap di port 2222. Langkah menghubungkannya ada di [panduan DNS cluster](https://rayxopanel.com/docs/admin/dns-cluster/).
 
@@ -113,7 +113,7 @@ Password baru ditampilkan sekali, dan semua session lama akun itu dikeluarkan.
 - **File & akses:** file manager, FTP/FTPS, SFTP, SSH dalam jail dengan SSH key dan Composer, cron job. Akun yang SSH-nya menyala juga bisa memakai shell yang sama langsung di browser lewat menu Terminal, tanpa aplikasi SSH: di jail dan batas resource akun itu sendiri, tertutup otomatis saat dibiarkan 15 menit, dan langsung berhenti kalau SSH dimatikan atau akunnya di-suspend.
 - **Reseller:** paket reseller dengan overselling dan batas resource per akun, akun dan paket sendiri, masuk sebagai pelanggan, pindah pemilik, branding (nama, warna, logo), dan domain login panel sendiri.
 - **Batas & statistik:** kuota disk dan inode, grafik harian bandwidth, disk, CPU, dan RAM, batas CPU/RAM/proses/IO per akun (cgroups, untuk PHP, aplikasi Node.js dan Python, Redis, cron job, dan SSH), alamat IP sendiri per akun (shared atau dedicated).
-- **Backup & pindahan:** backup dan restore mandiri oleh pelanggan, backup terjadwal semua akun, backup manual dan pemulihan akun yang terhapus oleh admin dan reseller, backup panel itu sendiri untuk dipulihkan di server baru, salinan backup ke SFTP, FTP/FTPS, atau S3, transfer akun dari server RAYXO lain, serta impor backup cPanel dan DirectAdmin. Record DNS akun ikut di backup dan transfer; di server baru, record yang mengarah ke server lama otomatis mengarah ke server itu.
+- **Backup & pindahan:** backup dan restore mandiri oleh pelanggan, backup terjadwal semua akun, backup manual dan pemulihan akun yang terhapus oleh admin dan reseller, backup panel itu sendiri untuk dipulihkan di server baru beserta sertifikat SSL website-nya, salinan backup ke SFTP, FTP/FTPS, atau S3, transfer akun dari server RAYXO lain, serta impor backup cPanel dan DirectAdmin. Record DNS akun ikut di backup dan transfer; di server baru, record yang mengarah ke server lama otomatis mengarah ke server itu.
 - **WHMCS:** modul server yang membuat, men-suspend, mengaktifkan lagi, menghapus, dan mengganti paket atau password akun, login ke panel tanpa password dari WHMCS, dan sinkron pemakaian disk dan bandwidth. Unduh di [rayxopanel.com/download](https://rayxopanel.com/download/).
 - **Operasional:** REST API dengan login key, notifikasi email dan Telegram, tiket bantuan dengan lampiran, pesan massal, monitor layanan dengan watchdog, process monitor, editor file konfigurasi, riwayat login, task, dan audit log; update panel satu-klik dari panel (pilihan channel stable/beta, log langsung); deteksi config drift yang membandingkan konfigurasi yang dikelola panel dengan isi di server dan menawarkan tulis ulang.
 - **Software server:** admin memasang dan menghapus versi PHP (juga di luar 7.4–8.5, sejauh disediakan repo paketnya), memilih ekstensi PHP tambahan per versi (misalnya Memcached, MongoDB, IMAP, atau LDAP), menyalakan ionCube Loader, dan melihat versi software lain dari satu halaman. Versi yang masih dipakai website tidak bisa dihapus, ekstensi yang membuat PHP gagal jalan dicabut lagi sebelum website dimuat ulang, dan pilihan itu bertahan saat panel di-update.
