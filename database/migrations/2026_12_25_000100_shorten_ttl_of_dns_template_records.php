@@ -6,9 +6,8 @@ use Illuminate\Support\Facades\DB;
 return new class extends Migration
 {
     /**
-     * New zones start with records of 5 minutes instead of an hour. Only the
-     * templates change (the admin's and the resellers' own); the records of
-     * the zones that exist stay as they are.
+     * New zones start with records of 5 minutes instead of an hour, from the
+     * admin's template and the resellers' own.
      */
     public function up(): void
     {

@@ -389,6 +389,26 @@ class DnssecTest extends TestCase
         }
     }
 
+    public function test_the_shorter_ttl_of_an_update_does_not_shorten_the_wait()
+    {
+        // As the update leaves a zone from before it.
+        $this->zone->forceFill(['longest_ttl' => 3600])->save();
+        $this->zone->records()->createMany([
+            ['name' => 'example.com', 'type' => 'A', 'content' => '203.0.113.10', 'ttl' => 3600],
+            ['name' => 'example.com', 'type' => 'TXT', 'content' => 'chosen', 'ttl' => 1440],
+            ['name' => 'shop.example.com', 'type' => 'NS', 'content' => 'ns1.example.org', 'ttl' => 3600],
+        ]);
+        (require database_path('migrations/2026_12_25_000300_shorten_ttl_of_dns_records.php'))->up();
+        $this->artisan('rayxo:sync-dns')->assertSuccessful();
+
+        $this->assertSame(['A 300', 'TXT 1440', 'NS 3600'], array_map(fn (array $record): string => "{$record['type']} {$record['ttl']}", $this->lastSync('example.com')['records']));
+        $this->travelTo('2026-12-24 12:10:00');
+        $this->registrar();
+        $this->actingAs($this->account)->post(route('dns.dnssec.store', $this->zone))->assertSessionHasNoErrors();
+        $this->assertSame('settling', $this->state());
+        $this->assertSame('2026-12-24T13:00:00Z', app(DnssecService::class)->status($this->zone)['ready_at']);
+    }
+
     public function test_the_wait_starts_again_when_the_domain_comes_back_from_other_nameservers()
     {
         $this->sign();
