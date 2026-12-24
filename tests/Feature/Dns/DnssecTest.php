@@ -107,7 +107,7 @@ class DnssecTest extends TestCase
      */
     private function sign(): void
     {
-        $this->zone->forceFill(['dnssec_enabled' => true, 'dnssec_key' => DnssecKey::generate()->private(), 'dnssec_signed_at' => now()->subDays(30)])->save();
+        $this->zone->forceFill(['dnssec_enabled' => true, 'dnssec_key' => DnssecKey::generate()->private(), 'dnssec_settled_at' => now()->subDays(30)])->save();
     }
 
     private function state(): string
@@ -358,29 +358,35 @@ class DnssecTest extends TestCase
     {
         $record = $this->zone->records()->create(['name' => 'example.com', 'type' => 'A', 'content' => '203.0.113.10', 'ttl' => 3600]);
         app(DnsService::class)->syncZone($this->zone, null);
-        $shorter = fn (int $ttl) => $this->actingAs($this->account)
+        $change = fn (int $ttl) => $this->actingAs($this->account)
             ->put(route('dns.records.update', $record), ['type' => 'A', 'name' => '@', 'content' => '203.0.113.10', 'ttl' => $ttl])
             ->assertSessionHasNoErrors();
 
         // At 12:00, while resolvers may have it for an hour.
-        $shorter(600);
+        $change(600);
         $this->travelTo('2026-12-24 12:05:00');
         $this->registrar();
         $this->actingAs($this->account)->post(route('dns.dnssec.store', $this->zone))->assertSessionHasNoErrors();
         $this->assertSame('settling', $this->state());
         $this->assertSame('2026-12-24T13:00:00Z', app(DnssecService::class)->status($this->zone)['ready_at']);
 
-        // Once it is signed, a shorter one leaves the wait as it was, and does
-        // not bring it back after it was over.
-        $this->travelTo('2026-12-24 12:06:00');
-        $shorter(300);
-        $this->assertSame('settling', $this->state());
-        $this->assertSame('2026-12-24T13:00:00Z', app(DnssecService::class)->status($this->zone)['ready_at']);
+        // Every answer after that has signatures, so another TTL leaves the
+        // wait as it is, and does not bring it back once it is over.
+        foreach ([300, 86400] as $minute => $ttl) {
+            $this->travelTo("2026-12-24 12:1{$minute}:00");
+            $change($ttl);
+            $this->assertSame('settling', $this->state());
+            $this->assertSame('2026-12-24T13:00:00Z', app(DnssecService::class)->status($this->zone)['ready_at']);
+        }
+
         $this->travelTo('2026-12-24 13:00:01');
         $this->assertSame('ready', $this->state());
-        $shorter(60);
-        $this->travelTo('2026-12-24 13:01:00');
-        $this->assertSame('ready', $this->state());
+
+        foreach ([60, 86400] as $minute => $ttl) {
+            $this->travelTo("2026-12-24 13:1{$minute}:00");
+            $change($ttl);
+            $this->assertSame('ready', $this->state());
+        }
     }
 
     public function test_the_wait_starts_again_when_the_domain_comes_back_from_other_nameservers()

@@ -1100,9 +1100,9 @@ class DnsService
             return;
         }
 
-        if ($zone->longest_ttl > $longest) {
-            // Of a zone that is signed, only the answers from before that count.
-            $until = ($zone->dnssec_signed_at ?? now())->copy()->addSeconds($zone->longest_ttl);
+        // The answers of a zone that is signed already have signatures.
+        if ($zone->longest_ttl > $longest && $zone->dnssec_settled_at === null) {
+            $until = now()->addSeconds($zone->longest_ttl);
             $zone->forceFill(['old_answers_until' => $zone->old_answers_until?->isAfter($until) ? $zone->old_answers_until : $until]);
         }
 

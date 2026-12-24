@@ -26,7 +26,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $dnssec_key The private half of the key the zone is signed with, kept when DNSSEC is off.
  * @property DnssecState|null $dnssec_state What the last check found, while DNSSEC is on.
  * @property Carbon|null $dnssec_checked_at
- * @property Carbon|null $dnssec_signed_at Since when every nameserver answers with signatures.
+ * @property Carbon|null $dnssec_settled_at From when no resolver has an answer from before the signatures any more; null until every nameserver signs.
  * @property Carbon|null $dnssec_ds_seen_at When public DNS last had a DS record of this key.
  * @property int|null $longest_ttl The longest TTL of the zone as it was last sent to the agent.
  * @property Carbon|null $old_answers_until Until when resolvers may keep answers with a longer TTL than that.
@@ -55,7 +55,7 @@ class DnsZone extends Model
             'dnssec_key' => 'encrypted',
             'dnssec_state' => DnssecState::class,
             'dnssec_checked_at' => 'datetime',
-            'dnssec_signed_at' => 'datetime',
+            'dnssec_settled_at' => 'datetime',
             'dnssec_ds_seen_at' => 'datetime',
             'old_answers_until' => 'datetime',
         ];

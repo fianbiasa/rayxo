@@ -81,7 +81,7 @@ class DnssecService
                 'dnssec_key' => $zone->dnssec_key ?? DnssecKey::generate()->private(),
                 'dnssec_state' => null,
                 'dnssec_checked_at' => null,
-                'dnssec_signed_at' => null,
+                'dnssec_settled_at' => null,
             ])->save();
 
             $this->audit->record('dns.dnssec_enabled', $zone, ['zone' => $zone->name], $actor);
@@ -110,7 +110,7 @@ class DnssecService
         }
 
         DB::transaction(function () use ($zone, $anyway, $actor): void {
-            $zone->forceFill(['dnssec_enabled' => false, 'dnssec_state' => null, 'dnssec_checked_at' => null, 'dnssec_signed_at' => null])->save();
+            $zone->forceFill(['dnssec_enabled' => false, 'dnssec_state' => null, 'dnssec_checked_at' => null, 'dnssec_settled_at' => null])->save();
 
             $this->audit->record('dns.dnssec_disabled', $zone, ['zone' => $zone->name, ...($anyway ? ['anyway' => true] : [])], $actor);
             $this->dns->syncZone($zone, $actor);
@@ -318,7 +318,6 @@ class DnssecService
             $zone->forceFill([
                 'dnssec_state' => $state,
                 'dnssec_checked_at' => now(),
-                'dnssec_signed_at' => $zone->dnssec_signed_at,
                 ...($ds !== null && $this->hasOwn($zone, $ds) ? ['dnssec_ds_seen_at' => now()] : []),
             ])->save();
         } else {
@@ -331,7 +330,7 @@ class DnssecService
         return [
             'state' => $state->value,
             'checked_at' => now()->toIso8601ZuluString(),
-            'ready_at' => $state === DnssecState::Settling ? $this->settledAt($zone)?->toIso8601ZuluString() : null,
+            'ready_at' => $state === DnssecState::Settling ? $zone->dnssec_settled_at?->toIso8601ZuluString() : null,
             'nameservers' => $nameservers,
             'ds' => $ds,
         ];
@@ -355,7 +354,7 @@ class DnssecService
         }
 
         if (! $this->leadsHere($zone, $delegated)) {
-            $zone->forceFill(['dnssec_signed_at' => null]);
+            $zone->forceFill(['dnssec_settled_at' => null]);
 
             return [DnssecState::Elsewhere, []];
         }
@@ -373,9 +372,9 @@ class DnssecService
         $wrong = array_intersect($states, ['unsigned', 'other_key', 'broken']) !== [];
 
         if ($wrong) {
-            $zone->forceFill(['dnssec_signed_at' => null]);
-        } elseif ($signed && $zone->dnssec_signed_at === null) {
-            $zone->forceFill(['dnssec_signed_at' => now()]);
+            $zone->forceFill(['dnssec_settled_at' => null]);
+        } elseif ($signed && $zone->dnssec_settled_at === null) {
+            $zone->forceFill(['dnssec_settled_at' => $this->settlesAt($zone)]);
         }
 
         return [match (true) {
@@ -386,22 +385,22 @@ class DnssecService
                 default => DnssecState::Unknown,
             },
             $ds !== [] => DnssecState::Mismatch,
-            $signed => $this->settledAt($zone)?->isFuture() ? DnssecState::Settling : DnssecState::Ready,
+            $signed => $zone->dnssec_settled_at?->isFuture() ? DnssecState::Settling : DnssecState::Ready,
             default => DnssecState::Signing,
         }, $answers];
     }
 
     /**
-     * When no resolver has an answer from before the signatures any more: the
-     * longest TTL of the zone after every nameserver was seen to sign, or
-     * later when it had a longer one not long ago. With a DS record, a
-     * resolver that still has such an answer refuses the domain.
+     * From when no resolver has an answer from before the signatures any more,
+     * for a zone that every nameserver signs from now on: after the longest TTL
+     * of the zone, or later when it had a longer one not long ago. With a DS
+     * record, a resolver that still has such an answer refuses the domain.
      */
-    private function settledAt(DnsZone $zone): ?CarbonInterface
+    private function settlesAt(DnsZone $zone): CarbonInterface
     {
-        $settled = $zone->dnssec_signed_at?->copy()->addSeconds($zone->longestTtl());
+        $settles = now()->addSeconds($zone->longestTtl());
 
-        return $settled !== null && $zone->old_answers_until?->isAfter($settled) ? $zone->old_answers_until : $settled;
+        return $zone->old_answers_until?->isAfter($settles) ? $zone->old_answers_until : $settles;
     }
 
     /**
