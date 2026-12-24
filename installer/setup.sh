@@ -150,6 +150,10 @@ readonly POLICY_RC_MARKER="# rayxo setup.sh: temporary"
 # needrestart's rules that keep the network services from being restarted
 # after a library update (needrestart_network_rules).
 readonly NEEDRESTART_CONF="/etc/needrestart/conf.d/rayxo.conf"
+
+# apt's rule that keeps Apache's own PHP module off the server
+# (mod_php_preferences).
+readonly MOD_PHP_PREFERENCES="/etc/apt/preferences.d/rayxo-no-mod-php"
 # The site PHP versions installed so far, one per line, so an upgrade keeps
 # installing (and configuring) the same ones.
 readonly PHP_VERSIONS_FILE="$CONFIG_DIR/php-versions"
@@ -1408,6 +1412,68 @@ install_dns_server_packages() {
     info "PowerDNS, Nginx, MariaDB dan PHP $PHP_VERSION terpasang"
 }
 
+# apt's rule against Apache's PHP module. Websites run PHP in their account's
+# own pool, never inside Apache. The module's package switches Apache to
+# mpm_prefork: the next reload then ends Apache, as it cannot change its MPM
+# while it runs, and after a restart a website's .phar files, and what its
+# .htaccess names, would run as the web server's user. An extension can bring
+# it along: uploadprogress recommends it.
+mod_php_preferences() {
+    cat <<'CONF'
+# Written by RAYXO's setup.sh, which rewrites it on every run: websites run PHP
+# in their account's own pool, so Apache's PHP module is never installed.
+Package: libapache2-mod-php*
+Pin: release *
+Pin-Priority: -1
+CONF
+}
+
+# The packages of Apache's PHP module that are installed, one per line.
+installed_mod_php() {
+    dpkg-query -W -f='${db:Status-Status} ${Package}\n' 'libapache2-mod-php*' 2>/dev/null |
+        sed -n 's/^installed //p'
+}
+
+# Take Apache's PHP module away again where an extension brought it, and the
+# command-line PHP that came with it: it would be the newest one, and so what
+# "php" runs in every terminal and cron job. Only packages nobody asked for by
+# name go, and nothing else may go with them. What stays installed is turned
+# off in configure_web all the same.
+remove_mod_php() {
+    local packages=() name version plan others
+
+    mapfile -t packages < <(installed_mod_php)
+    ((${#packages[@]} > 0)) || return 0
+
+    for name in "${packages[@]}"; do
+        version="${name#libapache2-mod-php}"
+
+        if [[ "$version" =~ ^[5-9]\.[0-9]$ && " ${site_php_versions[*]} " != *" $version "* ]]; then
+            mapfile -t -O "${#packages[@]}" packages < <(apt-mark showauto 2>/dev/null | grep -E "^php${version/./\\.}-")
+        fi
+    done
+
+    plan="$(apt-get -s remove "${packages[@]}" 2>/dev/null | sed -nE 's/^Remv ([^ :]+).*/\1/p' || true)"
+    others="$(grep -vxF -f <(printf '%s\n' "${packages[@]}") <<<"$plan" || true)"
+
+    if [[ -z "$plan" || -n "$others" ]]; then
+        warn "modul PHP milik Apache tidak bisa dihapus dan hanya dimatikan: ${packages[*]}"
+        return 0
+    fi
+
+    info "Menghapus modul PHP milik Apache, yang ikut terpasang bersama sebuah ekstensi"
+    quietly "${APT_GET[@]}" remove "${packages[@]}"
+}
+
+# Whether the running Apache uses mpm_event. It cannot change its MPM on a
+# reload: it would end.
+apache_runs_mpm_event() {
+    local pid
+    pid="$(systemctl show -p MainPID --value apache2 2>/dev/null)"
+
+    [[ "$pid" =~ ^[1-9][0-9]*$ ]] && grep -q 'mod_mpm_event\.so' "/proc/$pid/maps" 2>/dev/null
+}
+
 install_packages() {
     step "Memasang paket sistem (beberapa menit; detail di $INSTALL_LOG)"
 
@@ -1447,6 +1513,12 @@ install_packages() {
         install_dns_server_packages
         return
     fi
+
+    # Before any other package: one of them may recommend it.
+    install -d -m 0755 "${MOD_PHP_PREFERENCES%/*}"
+    mod_php_preferences >"$MOD_PHP_PREFERENCES"
+    chmod 0644 "$MOD_PHP_PREFERENCES"
+    remove_mod_php
 
     # Postfix asks questions while installing; answer them up front.
     debconf-set-selections >>"$INSTALL_LOG" 2>&1 <<DEBCONF
@@ -3858,6 +3930,14 @@ CONF
 
     # expires: sites moved from other panels often set ExpiresActive in their
     # .htaccess without <IfModule>, which is a 500 when the module is off.
+    # Apache's own PHP module needs mpm_prefork and is never used.
+    local module
+    for module in /etc/apache2/mods-enabled/php*.load; do
+        if [[ -e "$module" || -L "$module" ]]; then
+            quietly a2dismod -q -f "$(basename "$module" .load)"
+        fi
+    done
+
     quietly a2dismod -q mpm_prefork mpm_worker
     quietly a2enmod -q mpm_event proxy_fcgi remoteip rewrite headers expires setenvif cgid suexec ssl security2
     quietly a2enconf -q rayxo
@@ -3928,7 +4008,11 @@ CONF
     quietly nginx -t
     enable_services apache2
     # Starts Apache on a fresh install; applies config changes on a re-run.
-    quietly systemctl reload-or-restart apache2
+    if apache_runs_mpm_event; then
+        quietly systemctl reload-or-restart apache2
+    else
+        quietly systemctl restart apache2
+    fi
     systemctl reload nginx
     info "Apache hanya mendengar di 127.0.0.1:8080 dan 8444 (TLS), di belakang Nginx"
 }

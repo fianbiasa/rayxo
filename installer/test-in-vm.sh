@@ -24,7 +24,9 @@
 #    jail and ends when SSH is turned off or the account suspended;
 # 4. a backup of the panel is restored as on a new server, and every website
 #    is served again with its certificate, or over HTTP without one;
-# 5. the times the panel shows stay when the server's time zone changes.
+# 5. the times the panel shows stay when the server's time zone changes;
+# 6. an extension does not bring Apache's own PHP module along, and an update
+#    repairs a server where it did.
 #
 # With --mode dns-server it installs a DNS server instead. The first two steps
 # are the same; then it checks that nothing of a hosting server came along,
@@ -547,6 +549,10 @@ as_root bash "$remote_dir/restore-system.sh" "$remote_dir/setup.sh" "${setup_opt
 
 step "the panel's times stay when the server's time zone changes"
 as_root bash "$remote_dir/panel-times.sh" || die "the panel's times are not kept in UTC"
+
+step "Apache's own PHP module stays off the server"
+as_root bash "$remote_dir/mod-php.sh" "$remote_dir/setup.sh" "${setup_options[@]}" ||
+    die "Apache's own PHP module is not kept off the server"
 
 # A library update must never restart the network: once, needrestart
 # restarted systemd-networkd after an openssl update, and it dropped a route
