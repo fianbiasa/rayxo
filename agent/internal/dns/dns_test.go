@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"rayxo/agent/internal/dnsquery"
 )
 
 const testKey = "secret-api-key"
@@ -21,16 +24,27 @@ const testKey = "secret-api-key"
 // PowerDNS with SOA-EDIT-API, it moves the serial on every PATCH that does
 // not set the SOA itself.
 type fakePowerDNS struct {
-	mu       sync.Mutex
-	zones    map[string]map[string]apiRRset
+	mu    sync.Mutex
+	zones map[string]map[string]apiRRset
+	// settings holds each zone's kind, catalog, masters and keys, and keys
+	// the TSIG keys by name.
+	settings map[string]apiZone
+	keys     map[string]apiKey
 	requests []string
 	failWith string
+	restarts int
+	// retrieve stands for PowerDNS copying a zone again.
+	retrieve func(f *fakePowerDNS, zone string)
+	// ask answers for the DNS servers.
+	ask askFunc
 }
 
 func newFakePowerDNS(t *testing.T) (*fakePowerDNS, *Manager) {
 	t.Helper()
 
-	fake := &fakePowerDNS{zones: map[string]map[string]apiRRset{}}
+	fake := &fakePowerDNS{
+		zones: map[string]map[string]apiRRset{}, settings: map[string]apiZone{}, keys: map[string]apiKey{},
+	}
 	server := httptest.NewServer(http.HandlerFunc(fake.serve))
 	t.Cleanup(server.Close)
 
@@ -39,7 +53,20 @@ func newFakePowerDNS(t *testing.T) (*fakePowerDNS, *Manager) {
 		t.Fatal(err)
 	}
 
-	return fake, New(Config{ServerURL: server.URL + "/api/v1/servers/localhost", APIKeyFile: keyFile})
+	return fake, New(Config{
+		ServerURL:   server.URL + "/api/v1/servers/localhost",
+		APIKeyFile:  keyFile,
+		ClusterFile: filepath.Join(t.TempDir(), "dns-cluster.json"),
+		ClusterConf: filepath.Join(t.TempDir(), "rayxo-cluster.conf"),
+		Restart: func(context.Context) error {
+			fake.restarts++
+
+			return nil
+		},
+		Ask: func(ctx context.Context, server netip.AddrPort, name string, kind uint16) (dnsquery.Answer, error) {
+			return fake.ask(ctx, server, name, kind)
+		},
+	})
 }
 
 func (f *fakePowerDNS) serve(w http.ResponseWriter, r *http.Request) {
@@ -62,10 +89,24 @@ func (f *fakePowerDNS) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name := strings.TrimPrefix(path, "/zones/")
+	name, action, _ := strings.Cut(strings.TrimPrefix(path, "/zones/"), "/")
 	rrsets, exists := f.zones[name]
 
 	switch {
+	case path == "":
+		_, _ = w.Write([]byte("{}"))
+	case strings.HasPrefix(path, "/tsigkeys"):
+		f.serveKeys(w, r, strings.TrimPrefix(path, "/tsigkeys/"))
+	case r.Method == http.MethodGet && path == "/zones":
+		list := []apiZone{}
+
+		for name, settings := range f.settings {
+			// The list has no records and no keys, like PowerDNS's.
+			settings.Name, settings.MasterTSIGKeyIDs, settings.SlaveTSIGKeys = name, nil, nil
+			list = append(list, settings)
+		}
+
+		_ = json.NewEncoder(w).Encode(list)
 	case r.Method == http.MethodPost && path == "/zones":
 		var zone apiZone
 		_ = json.NewDecoder(r.Body).Decode(&zone)
@@ -76,6 +117,10 @@ func (f *fakePowerDNS) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		f.settings[zone.Name] = apiZone{
+			Kind: zone.Kind, Catalog: zone.Catalog, Masters: zone.Masters, SOAEditAPI: zone.SOAEditAPI,
+			MasterTSIGKeyIDs: zone.MasterTSIGKeyIDs, SlaveTSIGKeys: zone.SlaveTSIGKeys,
+		}
 		f.zones[zone.Name] = map[string]apiRRset{}
 		for _, rrset := range zone.RRsets {
 			f.zones[zone.Name][rrset.Name+" "+rrset.Type] = rrset
@@ -86,8 +131,45 @@ func (f *fakePowerDNS) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"count": 1, "result": "Flushed cache."})
 	case !exists:
 		http.Error(w, `{"error": "Not Found"}`, http.StatusNotFound)
+	case r.Method == http.MethodPut && action == "notify":
+	case r.Method == http.MethodPut && action == "axfr-retrieve":
+		if f.retrieve != nil {
+			f.retrieve(f, name)
+		}
+	case r.Method == http.MethodPut:
+		var change struct {
+			Kind    string    `json:"kind"`
+			Catalog *string   `json:"catalog"`
+			Masters []string  `json:"masters"`
+			Give    *[]string `json:"master_tsig_key_ids"`
+			Take    *[]string `json:"slave_tsig_key_ids"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&change)
+
+		settings := f.settings[name]
+		settings.Kind = change.Kind
+
+		if change.Catalog != nil {
+			settings.Catalog = *change.Catalog
+		}
+
+		if change.Masters != nil {
+			settings.Masters = change.Masters
+		}
+
+		if change.Give != nil {
+			settings.MasterTSIGKeyIDs = *change.Give
+		}
+
+		if change.Take != nil {
+			settings.SlaveTSIGKeys = *change.Take
+		}
+
+		f.settings[name] = settings
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodGet:
-		zone := apiZone{Name: name}
+		zone := f.settings[name]
+		zone.Name = name
 		for _, rrset := range rrsets {
 			zone.RRsets = append(zone.RRsets, rrset)
 		}
@@ -126,7 +208,29 @@ func (f *fakePowerDNS) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodDelete:
 		delete(f.zones, name)
+		delete(f.settings, name)
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (f *fakePowerDNS) serveKeys(w http.ResponseWriter, r *http.Request, name string) {
+	key, exists := f.keys[name]
+
+	switch {
+	case r.Method == http.MethodPost:
+		_ = json.NewDecoder(r.Body).Decode(&key)
+		f.keys[key.Name] = key
+		w.WriteHeader(http.StatusCreated)
+	case !exists:
+		http.Error(w, `{"error": "Not Found"}`, http.StatusNotFound)
+	case r.Method == http.MethodPut:
+		_ = json.NewDecoder(r.Body).Decode(&key)
+		f.keys[name] = key
+	case r.Method == http.MethodDelete:
+		delete(f.keys, name)
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		_ = json.NewEncoder(w).Encode(key)
 	}
 }
 

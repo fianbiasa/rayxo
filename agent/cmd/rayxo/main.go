@@ -209,6 +209,23 @@ func artisan(name string, command ...string) int {
 	return 0
 }
 
+// waitForChallenge gives the DNS servers this server shares its zones with a
+// minute to answer with the challenge. Whether it is enough when one does not
+// is for Let's Encrypt to say, so that only leaves a note in certbot's log.
+func waitForChallenge(manager *dns.Manager, domain, value string) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	late, err := manager.WaitForChallenge(ctx, domain, value)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "rayxo acme-dns-hook auth %s: %v\n", domain, err)
+	}
+
+	for _, name := range late {
+		fmt.Fprintf(os.Stderr, "rayxo acme-dns-hook auth %s: DNS server %s does not answer with the challenge yet\n", domain, name)
+	}
+}
+
 // acmeDNSHook is certbot's --manual-auth-hook and --manual-cleanup-hook for
 // wildcard certificates: it puts the DNS-01 challenge certbot passes in
 // CERTBOT_DOMAIN and CERTBOT_VALIDATION into the server's PowerDNS
@@ -225,6 +242,9 @@ func acmeDNSHook(step string) int {
 	var err error
 	if step == "auth" {
 		err = manager.AddChallenge(ctx, domain, value)
+		if err == nil {
+			waitForChallenge(manager, domain, value)
+		}
 	} else {
 		err = manager.RemoveChallenge(ctx, domain, value)
 	}

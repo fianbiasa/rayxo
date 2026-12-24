@@ -16,6 +16,17 @@ type dnsServer interface {
 	Sync(ctx context.Context, zone dns.Zone) error
 	CheckZone(ctx context.Context, zone dns.Zone) (drift.Report, error)
 	Delete(ctx context.Context, name string) error
+
+	ApplyCluster(ctx context.Context, cluster dns.Cluster) error
+	ClusterStatus(ctx context.Context) (dns.ClusterStatus, error)
+
+	ApplySources(ctx context.Context, sources []dns.Source) error
+	SourcesStatus(ctx context.Context) (dns.SourcesStatus, error)
+	RefreshSources(ctx context.Context) ([]string, error)
+	ClaimZone(ctx context.Context, zone, source string) error
+	ZoneRecords(ctx context.Context, name string) ([]dns.ZoneRecord, bool, error)
+
+	LookupDomain(ctx context.Context, domain string, servers []dns.LookupServer) (dns.Lookup, error)
 }
 
 // syncZoneParams are the params of dns.sync_zone: a zone of the account
@@ -64,6 +75,19 @@ func dnsMethods(server dnsServer) map[string]rpc.Method {
 		"dns.sync_zone":   {Handler: actions.syncZone, LockKey: webLockKey[syncZoneParams]},
 		"dns.check_zone":  {Handler: actions.checkZone, LockKey: webLockKey[syncZoneParams]},
 		"dns.delete_zone": {Handler: actions.deleteZone, LockKey: webLockKey[deleteZoneParams]},
+
+		// A server that shares its zones with DNS servers.
+		"dns.cluster_apply":  {Handler: actions.applyCluster},
+		"dns.cluster_status": {Handler: actions.clusterStatus},
+
+		// A DNS server that answers for the zones of other servers.
+		"dns.sources_apply":   {Handler: actions.applySources},
+		"dns.sources_status":  {Handler: actions.sourcesStatus},
+		"dns.sources_refresh": {Handler: actions.refreshSources},
+		"dns.claim_zone":      {Handler: actions.claimZone},
+		"dns.zone_records":    {Handler: actions.zoneRecords},
+
+		"dns.lookup": {Handler: actions.lookup},
 	}
 }
 
@@ -110,4 +134,136 @@ func (d dnsActions) deleteZone(ctx context.Context, raw json.RawMessage) (any, e
 	}
 
 	return struct{}{}, nil
+}
+
+// applyCluster implements dns.cluster_apply: this server shares its zones with
+// exactly the DNS servers given, or with none.
+func (d dnsActions) applyCluster(ctx context.Context, raw json.RawMessage) (any, error) {
+	var cluster dns.Cluster
+	if err := rpc.DecodeParams(raw, &cluster); err != nil {
+		return nil, err
+	}
+
+	if err := cluster.Validate(); err != nil {
+		return nil, rpc.Errorf(rpc.CodeInvalidParams, "invalid params: %v", err)
+	}
+
+	return dnsResult(struct{}{}, d.server.ApplyCluster(ctx, cluster))
+}
+
+// clusterStatus implements dns.cluster_status: whether every DNS server
+// answers for every zone like this server.
+func (d dnsActions) clusterStatus(ctx context.Context, raw json.RawMessage) (any, error) {
+	if err := rpc.DecodeParams(raw, &struct{}{}); err != nil {
+		return nil, err
+	}
+
+	return dnsResult(d.server.ClusterStatus(ctx))
+}
+
+// applySources implements dns.sources_apply: this DNS server answers for
+// exactly the servers given.
+func (d dnsActions) applySources(ctx context.Context, raw json.RawMessage) (any, error) {
+	var params struct {
+		Sources []dns.Source `json:"sources"`
+	}
+
+	if err := rpc.DecodeParams(raw, &params); err != nil {
+		return nil, err
+	}
+
+	if err := dns.ValidateSources(params.Sources); err != nil {
+		return nil, rpc.Errorf(rpc.CodeInvalidParams, "invalid params: %v", err)
+	}
+
+	return dnsResult(struct{}{}, d.server.ApplySources(ctx, params.Sources))
+}
+
+// sourcesStatus implements dns.sources_status: the servers this DNS server
+// answers for, with their zones.
+func (d dnsActions) sourcesStatus(ctx context.Context, raw json.RawMessage) (any, error) {
+	if err := rpc.DecodeParams(raw, &struct{}{}); err != nil {
+		return nil, err
+	}
+
+	return dnsResult(d.server.SourcesStatus(ctx))
+}
+
+// refreshSources implements dns.sources_refresh: zones whose first owner let
+// go of them are taken from the next server that has them.
+func (d dnsActions) refreshSources(ctx context.Context, raw json.RawMessage) (any, error) {
+	if err := rpc.DecodeParams(raw, &struct{}{}); err != nil {
+		return nil, err
+	}
+
+	freed, err := d.server.RefreshSources(ctx)
+
+	return dnsResult(map[string][]string{"zones": freed}, err)
+}
+
+// claimZone implements dns.claim_zone: a zone more than one server has comes
+// from the given one from now on.
+func (d dnsActions) claimZone(ctx context.Context, raw json.RawMessage) (any, error) {
+	var params struct {
+		Zone   string `json:"zone"`
+		Source string `json:"source"`
+	}
+
+	if err := rpc.DecodeParams(raw, &params); err != nil {
+		return nil, err
+	}
+
+	if err := firstError(validate.Domain(params.Zone), validate.Domain(params.Source)); err != nil {
+		return nil, rpc.Errorf(rpc.CodeInvalidParams, "invalid params: %v", err)
+	}
+
+	return dnsResult(struct{}{}, d.server.ClaimZone(ctx, params.Zone, params.Source))
+}
+
+// zoneRecords implements dns.zone_records: what this server answers for a
+// zone; records is null when it does not have the zone.
+func (d dnsActions) zoneRecords(ctx context.Context, raw json.RawMessage) (any, error) {
+	var params struct {
+		Zone string `json:"zone"`
+	}
+
+	if err := rpc.DecodeParams(raw, &params); err != nil {
+		return nil, err
+	}
+
+	if err := validate.Domain(params.Zone); err != nil {
+		return nil, rpc.Errorf(rpc.CodeInvalidParams, "invalid params: %v", err)
+	}
+
+	records, _, err := d.server.ZoneRecords(ctx, params.Zone)
+
+	return dnsResult(map[string][]dns.ZoneRecord{"records": records}, err)
+}
+
+// lookup implements dns.lookup: a domain as the DNS servers given and the
+// internet see it.
+func (d dnsActions) lookup(ctx context.Context, raw json.RawMessage) (any, error) {
+	var params struct {
+		Domain  string             `json:"domain"`
+		Servers []dns.LookupServer `json:"servers"`
+	}
+
+	if err := rpc.DecodeParams(raw, &params); err != nil {
+		return nil, err
+	}
+
+	if err := validate.Domain(params.Domain); err != nil {
+		return nil, rpc.Errorf(rpc.CodeInvalidParams, "invalid params: %v", err)
+	}
+
+	return dnsResult(d.server.LookupDomain(ctx, params.Domain, params.Servers))
+}
+
+// dnsResult is result, unless the DNS server failed.
+func dnsResult[T any](result T, err error) (any, error) {
+	if err != nil {
+		return nil, rpc.Errorf(rpc.CodeActionFailed, "%v", err)
+	}
+
+	return result, nil
 }
