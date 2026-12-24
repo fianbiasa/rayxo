@@ -2,8 +2,8 @@
 #
 # Install RAYXO on a clean Ubuntu 24.04 server and check it end to end:
 #
-#   installer/test-in-vm.sh [--package FILE] [--keep] [--name NAME]
-#   installer/test-in-vm.sh --ssh root@HOST [--hostname NAME] [--admin-email EMAIL] [--package FILE]
+#   installer/test-in-vm.sh [--mode MODE] [--package FILE] [--keep] [--name NAME]
+#   installer/test-in-vm.sh --ssh root@HOST [--mode MODE] [--hostname NAME] [--admin-email EMAIL] [--package FILE]
 #
 # 1. setup.sh installs the panel on the clean server;
 # 2. the admin signs in to the panel and the dashboard shows the server's
@@ -22,6 +22,12 @@
 #    as its own role, never as the superuser, and that a web terminal
 #    through the panel's Nginx is the account's own shell in its SSH
 #    jail and ends when SSH is turned off or the account suspended.
+#
+# With --mode dns-server it installs a DNS server instead. The first two steps
+# are the same; then it checks that nothing of a hosting server came along,
+# that the DNS server follows the domains of two hosting servers (each a
+# PowerDNS of its own in the same VM, set up by the agent's code), and that an
+# update without the option keeps it a DNS server.
 #
 # To test by hand, use a fresh test VPS with --ssh (below). Without --ssh the
 # server is a new virtual machine made with Lima (https://lima-vm.io), as the
@@ -45,6 +51,7 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NAME="rayxo-test"
 PANEL_PORT=2222
+mode=hosting
 package=""
 keep=0
 ssh_target=""
@@ -52,7 +59,7 @@ server_hostname=""
 admin_email=""
 
 usage() {
-    sed -n '3,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '3,47p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -64,6 +71,11 @@ step() { printf '\n==> %s\n' "$*"; }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --mode)
+            [[ "${2:-}" == hosting || "${2:-}" == dns-server ]] || die "--mode needs hosting or dns-server"
+            mode="$2"
+            shift 2
+            ;;
         --package)
             [[ -n "${2:-}" ]] || die "--package needs a file"
             package="$2"
@@ -255,6 +267,9 @@ copy_in "${files[@]}" "$ROOT/installer/setup.sh" "$isolation_test" "$work/check.
 as_root chmod 0755 "$remote_dir/isolation.test"
 
 setup_options=(--package "$remote_dir/$(basename "$package")" --hostname "$server_hostname" --admin-email "$admin_email" --yes)
+if [[ "$mode" == dns-server ]]; then
+    setup_options+=(--mode dns-server)
+fi
 verify_tls=1
 if [[ -z "$ssh_target" ]]; then
     setup_options+=(--skip-dns-check)
@@ -272,6 +287,49 @@ step "Signing in as admin and loading the dashboard"
 password="Vm!7$(openssl rand -hex 12)"
 printf '%s' "$password" | as_root bash "$remote_dir/check.sh" "$server_hostname" "$PANEL_PORT" "$verify_tls" ||
     die "the admin could not sign in, or the dashboard has no information from the agent"
+
+if [[ "$mode" == dns-server ]]; then
+    step "Only what a DNS server needs is installed"
+    as_root bash -c '
+set -e
+[ "$(cat /etc/rayxo/mode)" = dns-server ] || { echo "/etc/rayxo/mode is not dns-server"; exit 1; }
+for package in apache2 postfix dovecot-core rspamd pure-ftpd-mysql redis-server; do
+    if dpkg-query -W -f="\${Status}" "$package" 2>/dev/null | grep -q "ok installed"; then
+        echo "$package is installed on a DNS server"
+        exit 1
+    fi
+done
+for service in pdns nginx mariadb php8.4-fpm rayxod rayxo-queue fail2ban; do
+    systemctl is-active --quiet "$service" || { echo "$service is not running"; exit 1; }
+done
+# logrotate skips a file that names a user the server does not have.
+if logrotate -d /etc/logrotate.d/rayxo 2>&1 | grep "^error:"; then
+    exit 1
+fi
+echo "    PowerDNS and the panel run; no web hosting, mail or FTP packages"
+' || die "the DNS server has more, or less, than it needs"
+
+    step "The DNS server follows the domains of hosting servers"
+    as_root "$remote_dir/isolation.test" -test.v -test.run '^TestADNSServerAnswersForTheDomainsOfHostingServers$' 2>&1 |
+        tee "$work/dns.log" || die "the DNS cluster test failed"
+    # A test that skips itself passes too.
+    grep -q '^--- PASS: TestADNSServer' "$work/dns.log" || die "the DNS cluster test did not run"
+
+    step "An update without --mode keeps it a DNS server"
+    update_options=(--package "$remote_dir/$(basename "$package")" --yes)
+    if [[ -z "$ssh_target" ]]; then
+        update_options+=(--skip-dns-check)
+    fi
+    as_root bash "$remote_dir/setup.sh" "${update_options[@]}" || die "updating the DNS server failed"
+    as_root grep -qx dns-server /etc/rayxo/mode || die "the update changed what the server is"
+    if as_root bash "$remote_dir/setup.sh" "${update_options[@]}" --mode hosting >"$work/switch.log" 2>&1; then
+        die "a DNS server was turned into a hosting server"
+    fi
+
+    passed=1
+    step "Passed: a clean DNS server works end to end"
+    exit 0
+fi
 
 step "Isolation test: accounts cannot read each other's files; proc_open only where turned on; the WAF lets WordPress save; the ClamAV scan skips sockets, not a clamd that hangs up; the ionCube Loader only from the archive RAYXO trusts; Python apps serve, restart and stop while suspended; PostgreSQL databases come back from backups as their own role; PHP versions and extensions come and go"
 # All of its output, so the log shows every test's verdict and what it saw.
