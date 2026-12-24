@@ -119,6 +119,28 @@ class RedisService
     }
 
     /**
+     * Queue every Redis cache that is on again, on a new server the panel
+     * was restored on. Those of suspended accounts stop with the account.
+     */
+    public function reapplyAll(?User $actor = null): int
+    {
+        $queued = 0;
+
+        RedisInstance::query()
+            ->where('enabled', true)
+            ->with('account')
+            ->orderBy('id')
+            ->each(function (RedisInstance $instance) use ($actor, &$queued): void {
+                if (in_array($instance->account->status, [AccountStatus::Active, AccountStatus::Suspended], true)) {
+                    $this->dispatchProvision($instance, $instance->account, $actor);
+                    $queued++;
+                }
+            });
+
+        return $queued;
+    }
+
+    /**
      * Queue a drift check of every enabled Redis instance's config, for the
      * config-drift scan.
      */

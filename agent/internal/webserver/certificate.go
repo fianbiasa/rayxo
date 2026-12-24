@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"rayxo/agent/internal/certrestore"
 	"rayxo/agent/internal/runner"
 	"rayxo/agent/internal/validate"
 )
@@ -350,7 +351,7 @@ func (m *Manager) runCertbot(ctx context.Context, domain string, names, args []s
 	certbotMu.Lock()
 	defer certbotMu.Unlock()
 
-	output, err := m.cfg.Run(ctx, certbotProgram, args...)
+	output, err := m.cfg.Run(ctx, certbotProgram, append(args, m.certbotAccountArgs()...)...)
 	if err == nil {
 		m.logger().Info("certificate issued or still valid", "domain", domain, "names", names)
 
@@ -366,6 +367,18 @@ func (m *Manager) runCertbot(ctx context.Context, domain string, names, args []s
 	}
 
 	return certbotIssueFailure(domain, string(output))
+}
+
+// certbotAccountArgs names the ACME account to use when certbot keeps more
+// than one, as after another server's certificates were copied here: it asks
+// which one otherwise, and fails without a terminal. Any of them will do.
+func (m *Manager) certbotAccountArgs() []string {
+	accounts := certrestore.Accounts(m.cfg.LetsEncryptDir + "/accounts/acme-v02.api.letsencrypt.org/directory")
+	if len(accounts) < 2 {
+		return nil
+	}
+
+	return []string{"--account", accounts[0]}
 }
 
 // certbotIssueArgs returns the certbot arguments that get a certificate

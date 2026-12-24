@@ -3,7 +3,9 @@
 namespace Tests\Feature\Console;
 
 use App\Enums\AccountStatus;
+use App\Enums\DomainStatus;
 use App\Enums\NodeAppStatus;
+use App\Events\AgentTaskFinished;
 use App\Models\CronJob;
 use App\Models\Domain;
 use App\Models\FtpAccount;
@@ -90,5 +92,23 @@ class RebuildCommandTest extends TestCase
             ['app.test'],
             Task::query()->where('action', 'nodeapp.provision')->get()->pluck('payload.domain')->all(),
         );
+    }
+
+    public function test_it_tries_websites_that_failed_before_again()
+    {
+        Queue::fake();
+        $domain = Domain::factory()->create(['name' => 'gagal.test', 'status' => DomainStatus::Failed]);
+        Domain::factory()->create(['status' => DomainStatus::Deleting]);
+
+        $this->artisan('rayxo:rebuild')->assertSuccessful();
+
+        $task = Task::query()->where('action', 'web.apply_domain')->sole();
+        $this->assertSame('gagal.test', $task->payload['domain']);
+        // Only a website with HTTPS can miss its certificate.
+        $this->assertArrayNotHasKey('certificate_optional', $task->payload);
+
+        $task->markSucceeded([]);
+        event(new AgentTaskFinished($task));
+        $this->assertSame(DomainStatus::Active, $domain->fresh()->status);
     }
 }

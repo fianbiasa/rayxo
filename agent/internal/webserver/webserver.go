@@ -606,7 +606,7 @@ func (m *Manager) ApplyDomain(ctx context.Context, site Site) (string, error) {
 		}
 	}
 
-	if site.SSL && !m.hasSiteCertificate(site) {
+	if site.SSL && !m.HasSiteCertificate(site) {
 		return "", fmt.Errorf("%w: %s", ErrNoCertificate, site.Domain)
 	}
 
@@ -649,8 +649,8 @@ func (m *Manager) ApplyDomain(ctx context.Context, site Site) (string, error) {
 	return m.siteDocumentRoot(site), nil
 }
 
-// hasSiteCertificate reports whether the certificate site asks for exists.
-func (m *Manager) hasSiteCertificate(site Site) bool {
+// HasSiteCertificate reports whether the certificate site asks for exists.
+func (m *Manager) HasSiteCertificate(site Site) bool {
 	if site.CustomCertificate {
 		return m.HasCustomCertificate(site.Domain)
 	}

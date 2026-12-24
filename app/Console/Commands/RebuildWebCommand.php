@@ -25,7 +25,7 @@ class RebuildWebCommand extends Command
     /**
      * @var string
      */
-    protected $description = 'Queue the web server configuration of every active website again, e.g. after an upgrade';
+    protected $description = 'Queue the web server configuration of every website again, e.g. after an upgrade';
 
     public function handle(DomainService $domains, PhpVersionService $phpVersions, NodeAppService $nodeApps, PythonAppService $pythonApps): int
     {

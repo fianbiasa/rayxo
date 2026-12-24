@@ -131,6 +131,14 @@ func TestTheDomainDKIMKeysAreAmongTheSystemBackupSources(t *testing.T) {
 	}
 }
 
+func TestTheCertificatesAreAmongTheSystemBackupSources(t *testing.T) {
+	// Without them no website with HTTPS works on a new server (see package
+	// certrestore, which reads this folder).
+	if DefaultSystemBackupSources()["letsencrypt"] != "/etc/letsencrypt" {
+		t.Error("certbot's folder is not in the system backup")
+	}
+}
+
 func TestSystemBackupMethodsAreRegistered(t *testing.T) {
 	registry := rpc.NewRegistry()
 	Register(registry, Config{})

@@ -32,6 +32,9 @@ export const auditActionLabels: Record<string, TranslationKey> = {
     'domain.deleted': tk('Domain deleted'),
     'domain.ssl_requested': tk('SSL requested'),
     'domain.ssl_fell_back': tk('Wildcard SSL fell back to standard'),
+    'domain.ssl_missing': tk(
+        'SSL certificate missing, website served over HTTP',
+    ),
     'domain.ssl_removed': tk('SSL removed'),
     'domain.ssl_cancelled': tk('SSL request cancelled'),
     'domain.ssl_custom_installed': tk('Custom certificate installed'),

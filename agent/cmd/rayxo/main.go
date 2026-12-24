@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"rayxo/agent/internal/certrestore"
 	"rayxo/agent/internal/clamav"
 	"rayxo/agent/internal/client"
 	"rayxo/agent/internal/dns"
@@ -31,6 +32,7 @@ const usage = `Usage:
   rayxo version
   rayxo acme-dns-hook auth|cleanup   (certbot's hook for wildcard certificates)
   rayxo clamav-scan <clamdscan arguments>   (the scheduled ClamAV scan, run by its systemd unit)
+  rayxo restore-certificates <hostname> <folder>   (the certificates of a backup of the panel, run by setup.sh --restore-system)
   rayxo software-job <operation> <php-version> [extension...]   (a change of the Software page, run by its systemd unit)
 
 Flags:
@@ -117,6 +119,8 @@ func run() int {
 		// Runs clamdscan with the remaining arguments, so that sockets in a
 		// home folder do not fail the scan (see clamav.ScanMain).
 		return clamav.ScanMain(args[1:])
+	case certrestore.Command:
+		return certrestore.Main(args[1:])
 	case software.JobCommand:
 		return software.JobMain(args[1:])
 	case "ping":

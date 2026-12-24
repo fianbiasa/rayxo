@@ -343,7 +343,7 @@ class NotificationTest extends TestCase
 
         $website->forceFill(['ssl_status' => SslStatus::Pending])->save();
         $task = Task::query()->create(['user_id' => $this->account->id, 'action' => 'ssl.issue', 'payload' => ['username' => 'budi', 'domain' => 'example.com'], 'status' => TaskStatus::Failed]);
-        $task->forceFill(['error' => 'NXDOMAIN looking up A for example.com'])->save();
+        $task->forceFill(['actor_id' => $this->account->id, 'error' => 'NXDOMAIN looking up A for example.com'])->save();
         event(new AgentTaskFinished($task));
 
         Queue::assertPushed(DeliverAlert::class, fn (DeliverAlert $job) => $job->subject === 'No certificate for example.com'

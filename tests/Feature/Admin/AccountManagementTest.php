@@ -57,6 +57,7 @@ class AccountManagementTest extends TestCase
                     ->where('username', 'budi')
                     ->where('name', 'Budi Santoso')
                     ->where('email', 'budi@example.com')
+                    ->where('avatar', 'https://www.gravatar.com/avatar/'.md5('budi@example.com').'?d=404&s=160')
                     ->where('role', 'user')
                     ->where('status', 'suspended')
                     ->where('suspend_reason', 'Unpaid invoice')

@@ -5,8 +5,11 @@ namespace Tests\Feature\Backups;
 use App\Agent\AgentClient;
 use App\Agent\AgentException;
 use App\Enums\AccountStatus;
+use App\Enums\DomainStatus;
 use App\Enums\RemoteCopyStatus;
 use App\Enums\ServerBackupStatus;
+use App\Enums\SslSource;
+use App\Enums\SslStatus;
 use App\Enums\TaskStatus;
 use App\Events\AgentTaskFinished;
 use App\Jobs\CreateSystemBackup;
@@ -16,7 +19,9 @@ use App\Models\AuditLog;
 use App\Models\Database;
 use App\Models\DatabaseUser;
 use App\Models\Domain;
+use App\Models\MailDomain;
 use App\Models\NotificationChannel;
+use App\Models\ResellerSetting;
 use App\Models\ServerBackup;
 use App\Models\SystemBackup;
 use App\Models\Task;
@@ -263,6 +268,57 @@ class SystemBackupTest extends TestCase
         $this->artisan('rayxo:rebuild')->assertSuccessful();
 
         $this->assertFalse(Task::query()->where('action', 'web.apply_domain')->get()->contains(fn (Task $task): bool => isset($task->payload['no_default_page'])));
+    }
+
+    public function test_a_restored_panel_makes_redis_caches_and_login_domains_again()
+    {
+        $active = User::factory()->create(['username' => 'aktif']);
+        $suspended = User::factory()->suspended()->create(['username' => 'diam']);
+        $without = User::factory()->create(['username' => 'mati']);
+
+        foreach ([[$active, true], [$suspended, true], [$without, false]] as [$account, $enabled]) {
+            $account->redisInstance()->make()->forceFill(['enabled' => $enabled, 'password' => "rahasia-{$account->username}", 'max_memory_mb' => 64])->save();
+        }
+
+        $settings = ResellerSetting::factory()->create(['login_domain' => 'panel.reseller.test', 'login_domain_status' => 'active']);
+
+        $this->artisan('rayxo:restore-server')->assertSuccessful();
+
+        $redis = Task::query()->where('action', 'redis.provision')->orderBy('id')->get();
+        $this->assertSame(['aktif', 'diam'], $redis->pluck('payload.username')->all());
+        $this->assertSame('rahasia-aktif', $redis[0]->payload['password']);
+
+        // The cache of a suspended account must not stay on.
+        $this->assertGreaterThan($redis[1]->id, Task::query()->where('action', 'account.suspend')->sole()->id);
+
+        $this->assertSame('pending', $settings->fresh()->login_domain_status);
+        $this->assertSame(['domain' => 'panel.reseller.test'], Task::query()->where('action', 'panel.add_login_domain')->sole()->payload);
+    }
+
+    public function test_a_restored_panel_finishes_what_happened_to_a_website_when_the_backup_was_made()
+    {
+        $domain = fn (array $attributes): Domain => Domain::factory()->create($attributes);
+        $new = $domain(['name' => 'baru.test', 'status' => DomainStatus::Pending]);
+        $requested = $domain(['name' => 'minta.test', 'ssl_status' => SslStatus::Pending]);
+        $removing = $domain(['name' => 'lepas.test', 'ssl_status' => SslStatus::Removing, 'ssl_source' => SslSource::LetsEncrypt]);
+        $replacing = $domain(['name' => 'ganti.test', 'ssl_status' => SslStatus::Replacing, 'ssl_source' => SslSource::Custom]);
+        $mail = MailDomain::factory()->create(['ssl_status' => SslStatus::Active]);
+
+        $this->artisan('rayxo:restore-server')->assertSuccessful();
+
+        $applied = Task::query()->where('action', 'web.apply_domain')->get()->keyBy('payload.domain')
+            ->map(fn (Task $task): array => [$task->payload['ssl'], $task->payload['certificate_optional'] ?? false]);
+
+        $this->assertSame([false, false], $applied[$new->name]);
+        $this->assertSame([false, false], $applied[$requested->name]);
+        $this->assertSame([true, true], $applied[$removing->name]);
+        $this->assertSame([true, true], $applied[$replacing->name]);
+
+        $this->assertSame(SslStatus::Failed, $requested->fresh()->ssl_status);
+        $this->assertSame([SslStatus::Active, SslStatus::Active], [$removing->fresh()->ssl_status, $replacing->fresh()->ssl_status]);
+
+        // Looked up again on this server once the domain takes mail there.
+        $this->assertNull($mail->fresh()->ssl_status);
     }
 
     public function test_an_account_made_again_takes_the_ids_the_new_server_gave_it()

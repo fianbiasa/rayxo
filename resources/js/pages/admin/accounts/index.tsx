@@ -47,7 +47,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
-import { useInitials } from '@/hooks/use-initials';
+import { UserAvatar } from '@/components/user-avatar';
 import { cn } from '@/lib/utils';
 import { formatDateTime, formatDiskUsage, roleLabel } from '@/lib/format';
 import { t, tc, tk } from '@/lib/i18n';
@@ -63,6 +63,7 @@ type AccountRow = {
     username: string;
     name: string;
     email: string;
+    avatar: string;
     role: Role;
     status: AccountStatus;
     suspend_reason: string | null;
@@ -191,7 +192,6 @@ export default function AccountsIndex({
                 (!option.dedicated ||
                     option.used_by.every((id) => id === account.id)),
         );
-    const getInitials = useInitials();
     const [action, setAction] = useState<AccountAction | null>(null);
     const [dialogOpen, setDialogOpen] = useState(false);
     const [selected, setSelected] = useState<number[]>([]);
@@ -582,9 +582,7 @@ export default function AccountsIndex({
                                         </td>
                                         <td className={tableStyles.td}>
                                             <div className="flex items-center gap-3">
-                                                <span className="flex size-9 shrink-0 items-center justify-center rounded-full rayxo-brand-gradient text-xs font-semibold text-white">
-                                                    {getInitials(account.name)}
-                                                </span>
+                                                <UserAvatar user={account} />
                                                 <div className="min-w-0">
                                                     <p className="truncate font-semibold">
                                                         {account.name}

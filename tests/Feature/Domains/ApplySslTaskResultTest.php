@@ -6,15 +6,19 @@ use App\Agent\AgentClient;
 use App\Agent\AgentException;
 use App\Enums\AccountStatus;
 use App\Enums\DomainStatus;
+use App\Enums\SslSource;
 use App\Enums\SslStatus;
 use App\Enums\TaskStatus;
+use App\Jobs\DeliverAlert;
 use App\Jobs\RunAgentTask;
 use App\Models\AuditLog;
 use App\Models\Domain;
+use App\Models\NotificationChannel;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\DomainService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Queue;
 use Mockery;
 use Tests\TestCase;
@@ -102,6 +106,75 @@ class ApplySslTaskResultTest extends TestCase
         $this->assertSame('example.com does not point to this server yet.', $domain->ssl_error);
         $this->assertSame(DomainStatus::Active, $domain->status);
         $this->assertFalse(Task::query()->where('action', 'web.apply_domain')->exists());
+    }
+
+    public function test_a_website_whose_certificate_is_missing_gets_a_new_one_from_lets_encrypt()
+    {
+        $account = User::factory()->create(['username' => 'budi']);
+        NotificationChannel::factory()->for($account)->create();
+        $domain = Domain::factory()->for($account, 'account')->create([
+            'name' => 'example.com',
+            'ssl_status' => SslStatus::Active,
+            'ssl_source' => SslSource::LetsEncrypt,
+            'ssl_names' => ['example.com', '*.example.com'],
+            'ssl_expires_at' => '2027-02-05T03:30:00Z',
+            'force_https' => true,
+        ]);
+
+        $this->app->make(DomainService::class)->reapplyAll();
+        $apply = $this->soleTask('web.apply_domain');
+        $this->assertTrue($apply->payload['certificate_optional']);
+
+        $this->runTask($apply, ['domain' => 'example.com', 'without_certificate' => true]);
+
+        $domain->refresh();
+        $this->assertSame([DomainStatus::Active, SslStatus::Pending], [$domain->status, $domain->ssl_status]);
+        $this->assertNull($domain->ssl_expires_at);
+        $this->assertDatabaseHas(AuditLog::class, ['action' => 'domain.ssl_missing']);
+
+        $issue = $this->soleTask('ssl.issue');
+        $this->assertTrue($issue->payload['wildcard']);
+
+        // The DNS still points to the old server. Nobody asked for this
+        // certificate, so the customer gets no alert about it.
+        $this->runTask($issue, new AgentException('example.com does not reach this server over HTTP'));
+
+        $domain->refresh();
+        $this->assertSame(SslStatus::Failed, $domain->ssl_status);
+        $this->assertSame('example.com does not reach this server over HTTP', $domain->ssl_error);
+        Queue::assertNotPushed(DeliverAlert::class);
+
+        // Asked for by hand later, it works, and HTTPS is forced as before.
+        Task::query()->delete();
+        $this->app->make(DomainService::class)->requestSsl($domain, $account);
+        $this->runTask($this->soleTask('ssl.issue'), ['names' => ['example.com'], 'expires_at' => '2027-03-05T10:30:00Z']);
+
+        $this->assertSame([true, true], array_values(Arr::only($this->soleTask('web.apply_domain')->payload, ['ssl', 'force_https'])));
+    }
+
+    public function test_a_missing_certificate_the_customer_brought_must_be_installed_again()
+    {
+        $domain = Domain::factory()->create(['ssl_status' => SslStatus::Active, 'ssl_source' => SslSource::Custom]);
+
+        $this->app->make(DomainService::class)->reapplyAll();
+        $this->runTask($this->soleTask('web.apply_domain'), ['without_certificate' => true]);
+
+        $domain->refresh();
+        $this->assertSame([SslStatus::Failed, null], [$domain->ssl_status, $domain->ssl_source]);
+        $this->assertSame('The certificate is not on this server. Install it again.', $domain->ssl_error);
+        $this->assertSame(0, Task::query()->where('action', 'ssl.issue')->count());
+    }
+
+    public function test_a_missing_certificate_is_not_asked_for_while_the_account_is_suspended()
+    {
+        $account = User::factory()->suspended()->create();
+        $domain = Domain::factory()->for($account, 'account')->create(['ssl_status' => SslStatus::Active, 'ssl_source' => SslSource::LetsEncrypt]);
+
+        $this->app->make(DomainService::class)->reapplyAll();
+        $this->runTask($this->soleTask('web.apply_domain'), ['without_certificate' => true]);
+
+        $this->assertSame(SslStatus::Failed, $domain->fresh()->ssl_status);
+        $this->assertSame(0, Task::query()->where('action', 'ssl.issue')->count());
     }
 
     public function test_a_certificate_issued_while_the_account_is_being_deleted_is_not_applied()

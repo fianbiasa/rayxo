@@ -21,7 +21,9 @@
 #    jail, that a PostgreSQL database comes back from a backup loaded
 #    as its own role, never as the superuser, and that a web terminal
 #    through the panel's Nginx is the account's own shell in its SSH
-#    jail and ends when SSH is turned off or the account suspended.
+#    jail and ends when SSH is turned off or the account suspended;
+# 4. a backup of the panel is restored as on a new server, and every website
+#    is served again with its certificate, or over HTTP without one.
 #
 # With --mode dns-server it installs a DNS server instead. The first two steps
 # are the same; then it checks that nothing of a hosting server came along,
@@ -160,7 +162,9 @@ case "$server_arch" in
 esac
 
 if [[ -z "$package" ]]; then
-    latest_tag="$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null || echo v0.0.0)"
+    # A checkout without tags, as in CI, counts as newer than any release:
+    # setup.sh refuses to go back to a version that is too old.
+    latest_tag="$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null || echo v999.0.0)"
     version="${latest_tag#v}-vm.$(git -C "$ROOT" rev-parse --short HEAD)"
     step "Building release $version"
     "$ROOT/installer/build-release.sh" "$version"
@@ -262,7 +266,7 @@ as_root mkdir -p "$remote_dir"
 # The package's .sha256 goes along, so setup.sh verifies it as on a real install.
 files=("$package")
 [[ -f "$package.sha256" ]] && files+=("$package.sha256")
-copy_in "${files[@]}" "$ROOT/installer/setup.sh" "$isolation_test" "$work/check.sh" ||
+copy_in "${files[@]}" "$ROOT/installer/setup.sh" "$ROOT/installer/tests/vm/restore-system.sh" "$isolation_test" "$work/check.sh" ||
     die "copying the files to the server failed"
 as_root chmod 0755 "$remote_dir/isolation.test"
 
@@ -534,6 +538,11 @@ if nft list table inet rayxo >/dev/null 2>&1; then
 fi
 echo "    nft installed; inet rayxo absent (firewall off)"
 ' || die "the firewall default is not as expected"
+
+# With the options it was installed with, as an admin would type them again.
+step "the panel moves to a new server with its websites and certificates"
+as_root bash "$remote_dir/restore-system.sh" "$remote_dir/setup.sh" "${setup_options[@]}" ||
+    die "websites did not come back after setup.sh --restore-system"
 
 # A library update must never restart the network: once, needrestart
 # restarted systemd-networkd after an openssl update, and it dropped a route

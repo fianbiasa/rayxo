@@ -148,6 +148,31 @@ class BrandingService
     }
 
     /**
+     * Queue every reseller's login domain again, on a new server the panel
+     * was restored on. One without its certificate there needs the domain's
+     * DNS to point to the server, and fails otherwise: the reseller sees why
+     * and saves the domain again later.
+     */
+    public function reapplyLoginDomains(?User $actor = null): int
+    {
+        $queued = 0;
+
+        ResellerSetting::query()
+            ->whereNotNull('login_domain')
+            ->with('user')
+            ->orderBy('id')
+            ->each(function (ResellerSetting $settings) use ($actor, &$queued): void {
+                if ($settings->user !== null && $settings->login_domain !== null) {
+                    $settings->forceFill(['login_domain_status' => 'pending', 'login_domain_error' => null])->save();
+                    $this->tasks->dispatch('panel.add_login_domain', ['domain' => $settings->login_domain], $settings->user, $actor);
+                    $queued++;
+                }
+            });
+
+        return $queued;
+    }
+
+    /**
      * Queue a drift check of every reseller login-domain vhost, for the
      * config-drift scan.
      */

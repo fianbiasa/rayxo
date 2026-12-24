@@ -5,16 +5,24 @@ import { cn } from '@/lib/utils';
 /** A narrow card of facts beside the dashboard's features. */
 export function InfoCard({
     title,
+    header,
     children,
     footer,
 }: {
     title: ReactNode;
+    /** What the facts are about, shown above them. */
+    header?: ReactNode;
     children: ReactNode;
     footer?: ReactNode;
 }) {
     return (
         <section className="rounded-2xl border bg-card px-5 py-4 shadow-card">
             <h2 className="pb-1 font-bold tracking-tight">{title}</h2>
+            {header && (
+                <div className="flex items-center gap-3 border-b py-3">
+                    {header}
+                </div>
+            )}
             <dl className="divide-y">{children}</dl>
             {footer && (
                 <div className="pt-2 text-xs text-muted-foreground">
