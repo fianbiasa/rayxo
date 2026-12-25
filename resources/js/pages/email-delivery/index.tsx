@@ -300,7 +300,9 @@ export default function EmailDelivery({
                         <table className={tableStyles.table}>
                             <thead className={tableStyles.head}>
                                 <tr>
-                                    <th className={tableStyles.th}>
+                                    <th
+                                        className={`${tableStyles.th} hidden sm:table-cell`}
+                                    >
                                         {t('Time')}
                                     </th>
                                     <th className={tableStyles.th}>
@@ -313,13 +315,10 @@ export default function EmailDelivery({
                                             {t('Account')}
                                         </th>
                                     )}
-                                    <th className={tableStyles.th}>
+                                    <th
+                                        className={`${tableStyles.th} hidden sm:table-cell`}
+                                    >
                                         {t('Result')}
-                                    </th>
-                                    <th className={tableStyles.th}>
-                                        <span className="sr-only">
-                                            {t('Actions')}
-                                        </span>
                                     </th>
                                 </tr>
                             </thead>
@@ -414,15 +413,44 @@ function DeliveryRow({
         ),
     ];
 
+    const time = (
+        <time
+            dateTime={delivery.last_at}
+            title={formatDateTime(delivery.last_at)}
+        >
+            {formatRelative(delivery.last_at)}
+        </time>
+    );
+    const result = (
+        <>
+            <StatusBadge status={status.badge} label={t(status.label)} />
+            {(delivery.reason ?? delivery.answer) !== null && (
+                <p className="mt-1.5 line-clamp-3 max-w-md min-w-52 text-xs wrap-anywhere text-muted-foreground">
+                    {delivery.reason ?? delivery.answer}
+                </p>
+            )}
+            <Button
+                variant="link"
+                size="sm"
+                className="h-auto p-0 pt-1.5 text-xs"
+                aria-label={t('Details of the email to :address', {
+                    address: delivery.recipient,
+                })}
+                onClick={onShow}
+            >
+                {t('Details')}
+            </Button>
+        </>
+    );
+
     return (
         <tr className={tableStyles.row}>
             <td
-                className={`${tableStyles.td} align-top whitespace-nowrap text-muted-foreground`}
-                title={formatDateTime(delivery.last_at)}
+                className={`${tableStyles.td} hidden align-top whitespace-nowrap text-muted-foreground sm:table-cell`}
             >
-                {formatRelative(delivery.last_at)}
+                {time}
             </td>
-            <td className={`${tableStyles.td} align-top`}>
+            <td className={`${tableStyles.td} align-top sm:w-1/2 sm:min-w-68`}>
                 <div className="flex items-start gap-2.5">
                     <span
                         title={t(label)}
@@ -432,19 +460,26 @@ function DeliveryRow({
                         <span className="sr-only">{t(label)}</span>
                     </span>
                     <div className="min-w-0">
-                        <p className="break-all text-muted-foreground">
+                        <p className="wrap-anywhere text-muted-foreground">
                             {senderOf(delivery)}
                         </p>
-                        <p className="font-semibold break-all">
+                        <p className="font-semibold wrap-anywhere">
                             {delivery.recipient}
                         </p>
                         {delivery.original !== null && (
-                            <p className="text-xs break-all text-muted-foreground">
+                            <p className="text-xs wrap-anywhere text-muted-foreground">
                                 {t('through :address', {
                                     address: delivery.original,
                                 })}
                             </p>
                         )}
+                        {/* A phone has no room for the other columns. */}
+                        <div className="mt-2 sm:hidden">
+                            <p className="mb-2 text-xs text-muted-foreground">
+                                {time}
+                            </p>
+                            {result}
+                        </div>
                     </div>
                 </div>
             </td>
@@ -455,18 +490,8 @@ function DeliveryRow({
                     {accounts.join(' → ') || '—'}
                 </td>
             )}
-            <td className={`${tableStyles.td} align-top`}>
-                <StatusBadge status={status.badge} label={t(status.label)} />
-                {(delivery.reason ?? delivery.answer) !== null && (
-                    <p className="mt-1.5 line-clamp-2 max-w-md min-w-48 text-xs break-words text-muted-foreground">
-                        {delivery.reason ?? delivery.answer}
-                    </p>
-                )}
-            </td>
-            <td className={`${tableStyles.td} text-right align-top`}>
-                <Button variant="ghost" size="sm" onClick={onShow}>
-                    {t('Details')}
-                </Button>
+            <td className={`${tableStyles.td} hidden align-top sm:table-cell`}>
+                {result}
             </td>
         </tr>
     );
