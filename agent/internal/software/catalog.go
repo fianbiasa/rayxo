@@ -73,6 +73,11 @@ const (
 	InstallPHP    = "php_install"
 	RemovePHP     = "php_remove"
 	SetExtensions = "php_extensions"
+	// UpdatePHP brings the packages of a PHP version up to the newest in the
+	// repository; without a version, those of every installed one.
+	UpdatePHP = "php_update"
+	// CheckPHP asks the repository what is new and installs nothing.
+	CheckPHP = "php_check"
 )
 
 // ErrPanelPHP is a refusal to remove the PHP version the panel runs on.
@@ -80,7 +85,8 @@ var ErrPanelPHP = errors.New("PHP " + PanelPHP + " runs the panel itself and can
 
 // Change is one change of the server's software.
 type Change struct {
-	Operation  string `json:"operation"`
+	Operation string `json:"operation"`
+	// PHPVersion is empty for CheckPHP, and may be for UpdatePHP.
 	PHPVersion string `json:"php_version"`
 	// Extensions are, for SetExtensions, all the extensions on offer that
 	// the version has afterwards; the others are removed from it.
@@ -90,12 +96,18 @@ type Change struct {
 // Validate returns an error unless the change is one of the operations, on
 // a PHP version that looks like one, with extensions that are on offer.
 func (c Change) Validate() error {
-	if !slices.Contains([]string{InstallPHP, RemovePHP, SetExtensions}, c.Operation) {
+	if !slices.Contains([]string{InstallPHP, RemovePHP, SetExtensions, UpdatePHP, CheckPHP}, c.Operation) {
 		return fmt.Errorf("unknown operation %q", c.Operation)
 	}
 
-	if err := validate.PHPVersion(c.PHPVersion); err != nil {
-		return err
+	switch {
+	case c.PHPVersion == "" && (c.Operation == UpdatePHP || c.Operation == CheckPHP):
+	case c.Operation == CheckPHP:
+		return fmt.Errorf("%s takes no PHP version", c.Operation)
+	default:
+		if err := validate.PHPVersion(c.PHPVersion); err != nil {
+			return err
+		}
 	}
 
 	if c.Operation == RemovePHP && c.PHPVersion == PanelPHP {

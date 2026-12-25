@@ -1,7 +1,9 @@
 import { Deferred, Form, Head } from '@inertiajs/react';
 import {
+    CircleArrowUp,
     Download,
     Puzzle,
+    RefreshCw,
     ShieldAlert,
     Trash2,
     TriangleAlert,
@@ -9,10 +11,12 @@ import {
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import {
+    checkPhp,
     installPhp,
     removePhp,
     updateExtensions,
     updateIonCube,
+    updatePhp,
 } from '@/actions/App/Http/Controllers/Admin/SoftwareController';
 import InputError from '@/components/input-error';
 import type { AgentJob } from '@/components/job-panel';
@@ -42,6 +46,12 @@ type PhpVersion = {
     version: string;
     release: string;
     installed: boolean;
+    /**
+     * What an update brings: the same release when only a build or an
+     * extension is newer, empty when there is none.
+     */
+    update_release: string;
+    update_packages: number;
     /** The panel itself runs on it. */
     panel: boolean;
     /** New websites get it. */
@@ -69,7 +79,13 @@ type Overview = {
 };
 
 type Job = AgentJob & {
-    operation: 'php_install' | 'php_remove' | 'php_extensions';
+    operation:
+        | 'php_install'
+        | 'php_remove'
+        | 'php_extensions'
+        | 'php_update'
+        | 'php_check';
+    /** Empty for a check, and for an update of every version. */
     php_version: string;
     extensions: string[];
 };
@@ -80,10 +96,9 @@ type Props = {
     overview?: Overview | null;
 };
 
-type Pending = {
-    action: 'install' | 'remove' | 'extensions';
-    php: PhpVersion;
-};
+type Pending =
+    | { action: 'install' | 'remove' | 'extensions'; php: PhpVersion }
+    | { action: 'update'; versions: PhpVersion[] };
 
 /** What each extension is for, next to its name. */
 const extensionLabels: Record<string, TranslationKey> = {
@@ -181,6 +196,12 @@ export default function Software({ job, overview }: Props) {
                             onSuccess={() => setPending(null)}
                         />
                     )}
+                    {pending?.action === 'update' && (
+                        <UpdateForm
+                            versions={pending.versions}
+                            onSuccess={() => setPending(null)}
+                        />
+                    )}
                     {pending?.action === 'extensions' && (
                         <ExtensionsForm
                             php={pending.php}
@@ -215,6 +236,12 @@ function jobText(job: Job): string {
                 return t('Installing PHP :version…', { version });
             case 'php_remove':
                 return t('Removing PHP :version…', { version });
+            case 'php_update':
+                return version
+                    ? t('Updating PHP :version…', { version })
+                    : t('Updating every PHP version…');
+            case 'php_check':
+                return t('Checking for PHP updates…');
             default:
                 return t('Changing the extensions of PHP :version…', {
                     version,
@@ -233,6 +260,14 @@ function jobText(job: Job): string {
                 );
             case 'php_remove':
                 return t('PHP :version has been removed.', { version });
+            case 'php_update':
+                return version
+                    ? t('PHP :version is up to date.', { version })
+                    : t('Every PHP version is up to date.');
+            case 'php_check':
+                return t(
+                    'The check for PHP updates is done; what it found is shown below.',
+                );
             default:
                 return t('The extensions of PHP :version have been changed.', {
                     version,
@@ -253,6 +288,17 @@ function jobText(job: Job): string {
                 version,
                 error,
             });
+        case 'php_update':
+            return version
+                ? t('PHP :version could not be updated: :error', {
+                      version,
+                      error,
+                  })
+                : t('Not every PHP version could be updated: :error', {
+                      error,
+                  });
+        case 'php_check':
+            return t('The check for PHP updates failed: :error', { error });
         default:
             return t(
                 'The extensions of PHP :version could not be changed: :error',
@@ -270,12 +316,53 @@ function InstalledPanel({
     disabled: boolean;
     onAction: (pending: Pending) => void;
 }) {
+    const updates = overview.php.filter((php) => php.update_packages > 0);
+
     return (
         <Panel
             title={t('PHP versions')}
             description={t(
                 'Accounts choose one of these versions for each website.',
             )}
+            action={
+                <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                    <Form
+                        {...checkPhp.form()}
+                        options={{ preserveScroll: true, only: ['job'] }}
+                    >
+                        {({ processing }) => (
+                            <Button
+                                type="submit"
+                                variant="outline"
+                                size="sm"
+                                disabled={processing || disabled}
+                            >
+                                {processing ? <Spinner /> : <RefreshCw />}
+                                <span className="max-sm:sr-only">
+                                    {t('Check for updates')}
+                                </span>
+                            </Button>
+                        )}
+                    </Form>
+                    {updates.length > 1 && (
+                        <Button
+                            size="sm"
+                            disabled={disabled}
+                            onClick={() =>
+                                onAction({
+                                    action: 'update',
+                                    versions: updates,
+                                })
+                            }
+                        >
+                            <CircleArrowUp />
+                            <span className="max-sm:sr-only">
+                                {t('Update all')}
+                            </span>
+                        </Button>
+                    )}
+                </div>
+            }
             flush
         >
             <div className="overflow-x-auto">
@@ -312,6 +399,16 @@ function InstalledPanel({
             </div>
         </Panel>
     );
+}
+
+/** What an update of a PHP version would bring. */
+function updateText(php: PhpVersion): string {
+    return php.update_release === php.release
+        ? tc(
+              ':count newer package of the same release|:count newer packages of the same release',
+              php.update_packages,
+          )
+        : t('Update available: :release', { release: php.update_release });
 }
 
 function InstalledRow({
@@ -363,6 +460,24 @@ function InstalledRow({
                         />
                     )}
                 </div>
+                {php.update_packages > 0 && (
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                        <Button
+                            size="sm"
+                            className="h-8 px-3 text-xs"
+                            disabled={disabled}
+                            onClick={() =>
+                                onAction({ action: 'update', versions: [php] })
+                            }
+                        >
+                            <CircleArrowUp />
+                            {t('Update')}
+                        </Button>
+                        <span className="text-xs font-medium text-primary">
+                            {updateText(php)}
+                        </span>
+                    </div>
+                )}
                 <p className="mt-1.5 text-xs text-muted-foreground sm:hidden">
                     {websites}
                 </p>
@@ -386,7 +501,7 @@ function InstalledRow({
                 {websites}
             </td>
             <td className={tableStyles.td}>
-                <div className="flex justify-end gap-2">
+                <div className="flex justify-end gap-2 max-sm:flex-col max-sm:items-end">
                     <Button
                         variant="outline"
                         size="sm"
@@ -560,6 +675,88 @@ function InstallForm({
                     <InputError message={errors.version} />
                     <DialogButtons
                         label={t('Install')}
+                        processing={processing}
+                    />
+                </>
+            )}
+        </Form>
+    );
+}
+
+function UpdateForm({
+    versions,
+    onSuccess,
+}: {
+    versions: PhpVersion[];
+    onSuccess: () => void;
+}) {
+    const only = versions.length === 1 ? versions[0] : null;
+
+    return (
+        <Form
+            {...updatePhp.form()}
+            options={{ preserveScroll: true, only: ['job'] }}
+            transform={() => ({ version: only?.version ?? null })}
+            onSuccess={onSuccess}
+            className="space-y-4"
+        >
+            {({ processing, errors }) => (
+                <>
+                    <DialogHeader>
+                        <DialogTitle>
+                            {only
+                                ? t('Update PHP :version?', {
+                                      version: only.version,
+                                  })
+                                : tc(
+                                      'Update :count PHP version?|Update :count PHP versions?',
+                                      versions.length,
+                                  )}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {t(
+                                'This takes about half a minute for each version. Websites keep running, and move to the new PHP once the server has seen it start.',
+                            )}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <ul className="divide-y rounded-xl border text-sm">
+                        {versions.map((php) => (
+                            <li
+                                key={php.version}
+                                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5"
+                            >
+                                <span className="font-semibold">
+                                    {t('PHP :version', {
+                                        version: php.version,
+                                    })}
+                                </span>
+                                <span className="text-xs text-muted-foreground">
+                                    {php.update_release === php.release ? (
+                                        updateText(php)
+                                    ) : (
+                                        <span className="font-mono">
+                                            {php.release} → {php.update_release}
+                                        </span>
+                                    )}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                    <p className="text-xs text-muted-foreground">
+                        {t(
+                            'A page that is still loading when its website moves, such as a large upload, stops and has to be tried again. The package repository only keeps the newest release, so there is no way back to the old one.',
+                        )}
+                    </p>
+                    {versions.some((php) => php.panel) && (
+                        <Warning>
+                            {t(
+                                'The panel runs on this PHP too, and stops answering for a moment.',
+                            )}
+                        </Warning>
+                    )}
+                    <InputError message={errors.version} />
+                    <DialogButtons
+                        label={t('Update')}
                         processing={processing}
                     />
                 </>

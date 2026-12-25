@@ -476,6 +476,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('software/php', [SoftwareController::class, 'installPhp'])
             ->middleware('throttle:10,1,software-php')
             ->name('software.php.install');
+        Route::post('software/php/update', [SoftwareController::class, 'updatePhp'])
+            ->middleware('throttle:10,1,software-php')
+            ->name('software.php.update');
+        Route::post('software/php/check', [SoftwareController::class, 'checkPhp'])
+            ->middleware('throttle:10,1,software-php')
+            ->name('software.php.check');
         Route::delete('software/php/{version}', [SoftwareController::class, 'removePhp'])
             ->where('version', '[0-9]\.[0-9]')
             ->middleware('throttle:10,1,software-php')

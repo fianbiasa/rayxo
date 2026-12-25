@@ -71,6 +71,10 @@ func (m *Manager) Apply(ctx context.Context, change Change, out io.Writer) error
 		return m.installPHP(ctx, change.PHPVersion, out)
 	case RemovePHP:
 		return m.removePHP(ctx, change.PHPVersion, out)
+	case UpdatePHP:
+		return m.updatePHP(ctx, change.PHPVersion, out)
+	case CheckPHP:
+		return m.checkPHP(ctx, out)
 	default:
 		return m.setExtensions(ctx, change.PHPVersion, change.Extensions, out)
 	}
@@ -182,9 +186,145 @@ func (m *Manager) followIonCube(ctx context.Context, version string, out io.Writ
 	}
 }
 
+// checkPHP refreshes what the repositories offer, which Overview compares
+// the installed packages with.
+func (m *Manager) checkPHP(ctx context.Context, out io.Writer) error {
+	step(out, "Checking for PHP updates")
+
+	if err := m.cfg.Apt(ctx, out, "update"); err != nil {
+		return fmt.Errorf("the package lists could not be updated: %w", err)
+	}
+
+	updates, err := m.phpUpdates(ctx)
+	if err != nil {
+		return err
+	}
+
+	for _, version := range slices.Sorted(maps.Keys(updates)) {
+		note(out, "PHP %s: %d packages to update", version, len(updates[version]))
+	}
+
+	if len(updates) == 0 {
+		note(out, "Every PHP version is up to date")
+	}
+
+	return nil
+}
+
+// phpUpdates lists the installed packages of every PHP version that the
+// repository has a newer one of, by version.
+func (m *Manager) phpUpdates(ctx context.Context) (map[string][]string, error) {
+	versions := map[string]string{}
+
+	for name := range m.installedPackages(ctx, "php*", "libapache2-mod-php*", "libphp*") {
+		if version := phpVersionOf(name); version != "" {
+			versions[name] = version
+		}
+	}
+
+	found, err := m.packages(ctx, slices.Sorted(maps.Keys(versions)))
+	if err != nil {
+		return nil, err
+	}
+
+	updates := map[string][]string{}
+
+	for _, name := range slices.Sorted(maps.Keys(versions)) {
+		// apt's candidate is never older than what is installed.
+		if entry := found[name]; entry.installed != "" && entry.candidate != "" && entry.candidate != entry.installed {
+			updates[versions[name]] = append(updates[versions[name]], name)
+		}
+	}
+
+	return updates, nil
+}
+
+// updatePHP updates one PHP version or, when wanted is empty, every one that
+// has something new. They go one by one, so one that fails does not keep the
+// others from their security fixes.
+func (m *Manager) updatePHP(ctx context.Context, wanted string, out io.Writer) error {
+	step(out, "Looking for PHP updates")
+	m.updateLists(ctx, out)
+
+	updates, err := m.phpUpdates(ctx)
+	if err != nil {
+		return err
+	}
+
+	versions := slices.Sorted(maps.Keys(updates))
+	if wanted != "" {
+		versions = slices.DeleteFunc(versions, func(version string) bool { return version != wanted })
+	}
+
+	if len(versions) == 0 {
+		note(out, "Nothing to update")
+
+		return nil
+	}
+
+	var failed []error
+
+	for _, version := range versions {
+		if err := m.updateVersion(ctx, version, updates[version], out); err != nil {
+			note(out, "%v", err)
+			failed = append(failed, err)
+		}
+	}
+
+	return errors.Join(failed...)
+}
+
+// updateVersion brings the packages names of a PHP version up to date. The
+// pools run on with the old PHP, which stays in memory, until they are
+// reloaded; that only happens when the new one starts and still loads
+// everything the old one did.
+func (m *Manager) updateVersion(ctx context.Context, version string, names []string, out io.Writer) error {
+	step(out, "Updating PHP %s", version)
+
+	// A PHP that does not start may be just what the update repairs.
+	before, _ := m.modules(ctx, version)
+
+	// Nothing new comes along that an update does not need, such as what a
+	// package recommends since.
+	options := []string{"--only-upgrade", "--no-install-recommends"}
+	if err := m.aptInstall(ctx, out, append(options, names...)); err != nil {
+		return fmt.Errorf("apt could not update PHP %s, and its websites run on as before: %w", version, err)
+	}
+
+	after, err := m.modules(ctx, version)
+	if err != nil {
+		return fmt.Errorf("PHP %s does not start after the update, so its running websites were left on the old one: %w", version, err)
+	}
+
+	lost := slices.DeleteFunc(before, func(module string) bool { return slices.Contains(after, module) })
+	if len(lost) > 0 {
+		return fmt.Errorf("PHP %s no longer loads %s after the update, so its running websites were left on the old one", version, strings.Join(lost, ", "))
+	}
+
+	if err := m.disableSharedPool(ctx, version); err != nil {
+		return err
+	}
+
+	if err := m.reloadPools(ctx, version); err != nil {
+		return err
+	}
+
+	fpm := packageName(version, "fpm")
+	step(out, "PHP %s is up to date (%s)", version, release(m.installedPackages(ctx, fpm)[fpm]))
+
+	return nil
+}
+
 // phpPackagePattern matches every package that belongs to one PHP version.
-func phpPackagePattern(version string) *regexp.Regexp {
-	return regexp.MustCompile(`^(php|libapache2-mod-php|libphp)` + regexp.QuoteMeta(version) + `(-.+)?$`)
+var phpPackagePattern = regexp.MustCompile(`^(?:php|libapache2-mod-php|libphp)([0-9]\.[0-9])(?:-.+)?$`)
+
+// phpVersionOf is the PHP version a package belongs to, or empty.
+func phpVersionOf(name string) string {
+	if match := phpPackagePattern.FindStringSubmatch(name); match != nil {
+		return match[1]
+	}
+
+	return ""
 }
 
 // removePHP removes every package of a PHP version and nothing else. Its
@@ -197,11 +337,9 @@ func (m *Manager) removePHP(ctx context.Context, version string, out io.Writer) 
 		return err
 	}
 
-	pattern := phpPackagePattern(version)
-
 	var names []string
 	for name := range m.installedPackages(ctx, "php"+version+"*", "libapache2-mod-php"+version+"*", "libphp"+version+"*") {
-		if pattern.MatchString(name) {
+		if phpVersionOf(name) == version {
 			names = append(names, name)
 		}
 	}
@@ -338,6 +476,10 @@ func (m *Manager) checkExtensions(ctx context.Context, version string, packages 
 	return nil
 }
 
+// modulePattern matches a line of "php -m" that names a module, unlike the
+// headings between them and the warnings of an extension that does not load.
+var modulePattern = regexp.MustCompile(`^[a-z][a-z0-9_ ]*$`)
+
 // modules lists, in lower case, what the PHP-FPM of version loads.
 func (m *Manager) modules(ctx context.Context, version string) ([]string, error) {
 	output, err := m.cfg.Run(ctx, nil, filepath.Join(m.cfg.PHPFPMDir, "php-fpm"+version), "-m")
@@ -345,7 +487,15 @@ func (m *Manager) modules(ctx context.Context, version string) ([]string, error)
 		return nil, err
 	}
 
-	return strings.Fields(strings.ToLower(string(output))), nil
+	var modules []string
+
+	for line := range strings.Lines(strings.ToLower(string(output))) {
+		if line = strings.TrimSpace(line); modulePattern.MatchString(line) {
+			modules = append(modules, line)
+		}
+	}
+
+	return modules, nil
 }
 
 // reloadPools has the pools of version that run load its extensions; those
@@ -380,17 +530,22 @@ func (m *Manager) updateLists(ctx context.Context, out io.Writer) {
 // install installs packages without starting services and without removing
 // any other package.
 func (m *Manager) install(ctx context.Context, out io.Writer, names []string) error {
+	if err := m.aptInstall(ctx, out, names); err != nil {
+		return fmt.Errorf("apt could not install %s: %w", strings.Join(names, " "), err)
+	}
+
+	return nil
+}
+
+// aptInstall is install with apt's own error, for options and packages.
+func (m *Manager) aptInstall(ctx context.Context, out io.Writer, args []string) error {
 	restore, err := m.blockServiceStarts()
 	if err != nil {
 		return err
 	}
 	defer restore()
 
-	if err := m.cfg.Apt(ctx, out, append([]string{"install", "--no-remove"}, names...)...); err != nil {
-		return fmt.Errorf("apt could not install %s: %w", strings.Join(names, " "), err)
-	}
-
-	return nil
+	return m.cfg.Apt(ctx, out, append([]string{"install", "--no-remove"}, args...)...)
 }
 
 // AddPackages installs those of packages that are missing, with only what they

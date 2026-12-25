@@ -77,7 +77,7 @@ const eventLabels: Record<
     update_available: {
         title: tk('Update available'),
         description: tk(
-            'A new RAYXO release can be installed from Server Settings.',
+            'A new RAYXO release, or a newer release of an installed PHP version, can be installed.',
         ),
     },
     config_drifted: {

@@ -3,16 +3,18 @@
 namespace Tests\Feature\Admin;
 
 use App\Agent\AgentClient;
-use App\Agent\FakeAgentClient;
+use App\Agent\AgentException;
 use App\Jobs\DeliverAlert;
 use App\Models\NotificationChannel;
 use App\Models\Setting;
 use App\Models\User;
+use App\Services\SoftwareService;
 use App\Services\UpdateService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Mockery\MockInterface;
 use Tests\TestCase;
 
 class CheckUpdatesCommandTest extends TestCase
@@ -24,7 +26,41 @@ class CheckUpdatesCommandTest extends TestCase
         parent::setUp();
 
         Cache::flush();
-        $this->app->instance(AgentClient::class, new FakeAgentClient);
+        $this->agent([]);
+    }
+
+    /**
+     * A server with these PHP versions, as [release, release after an update,
+     * packages to update], or one whose agent cannot tell.
+     *
+     * @param  array<string, array{string, string, int}>|null  $php
+     */
+    private function agent(?array $php): void
+    {
+        $this->mock(AgentClient::class, fn (MockInterface $mock) => $mock->shouldReceive('call')->andReturnUsing(
+            fn (string $method): array => match (true) {
+                $method === 'system.info' => ['agent_version' => 'dev'],
+                $method === 'software.status' && $php === null => throw new AgentException('apt is busy'),
+                $method === 'software.status' => ['php' => array_map(fn (string $version): array => [
+                    'version' => $version,
+                    'installed' => true,
+                    'release' => $php[$version][0],
+                    'update_release' => $php[$version][1],
+                    'update_packages' => $php[$version][2],
+                ], array_keys($php))],
+                default => [],
+            },
+        ));
+    }
+
+    /**
+     * The alerts queued so far, each as its subject and body.
+     *
+     * @return list<string>
+     */
+    private function alerts(): array
+    {
+        return Queue::pushed(DeliverAlert::class)->map(fn (DeliverAlert $job): string => $job->subject.': '.$job->body)->values()->all();
     }
 
     /**
@@ -76,5 +112,47 @@ class CheckUpdatesCommandTest extends TestCase
 
         Queue::assertNotPushed(DeliverAlert::class);
         $this->assertDatabaseMissing(Setting::class, ['key' => UpdateService::LAST_NOTIFIED]);
+    }
+
+    public function test_it_announces_each_newer_php_release_once()
+    {
+        Queue::fake();
+        $this->fakeReleases([]);
+        NotificationChannel::factory()->for(User::factory()->admin()->create())->create(['target' => 'admin@example.test']);
+
+        // A newer build of the same release is not worth an alert.
+        $this->agent(['7.4' => ['7.4.33', '7.4.33', 16], '8.3' => ['8.3.37', '8.3.38', 17], '8.4' => ['8.4.29', '', 0]]);
+
+        $this->artisan('rayxo:check-updates')->assertSuccessful();
+        Cache::flush();
+        $this->artisan('rayxo:check-updates')->assertSuccessful();
+
+        $first = 'PHP update available: Newer PHP releases can be installed from the Software page in the panel: PHP 8.3.37 → 8.3.38.';
+        $this->assertSame([$first], $this->alerts());
+
+        // One more version has a newer release; the alert names both.
+        $this->agent(['8.3' => ['8.3.37', '8.3.38', 17], '8.5' => ['8.5.13', '8.5.14', 15]]);
+        $this->artisan('rayxo:check-updates')->assertSuccessful();
+
+        $this->assertSame([$first, 'PHP update available: Newer PHP releases can be installed from the Software page in the panel: PHP 8.3.37 → 8.3.38, PHP 8.5.13 → 8.5.14.'], $this->alerts());
+
+        // 8.3 is updated, and nothing is new.
+        $this->agent(['8.3' => ['8.3.38', '', 0], '8.5' => ['8.5.13', '8.5.14', 15]]);
+        $this->artisan('rayxo:check-updates')->assertSuccessful();
+
+        $this->assertCount(2, $this->alerts());
+        $this->assertSame(['8.3' => '8.3.38', '8.5' => '8.5.14'], Setting::query()->where('key', SoftwareService::ANNOUNCED)->value('value'));
+    }
+
+    public function test_a_panel_release_is_announced_when_the_php_versions_are_unknown()
+    {
+        Queue::fake();
+        $this->fakeReleases(['0.9.0']);
+        $this->agent(null);
+        NotificationChannel::factory()->for(User::factory()->admin()->create())->create(['target' => 'admin@example.test']);
+
+        $this->artisan('rayxo:check-updates')->assertSuccessful();
+
+        $this->assertCount(1, $this->alerts());
     }
 }

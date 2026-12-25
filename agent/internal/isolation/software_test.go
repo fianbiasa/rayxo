@@ -22,7 +22,8 @@ const phpReport = `<?php echo PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION, exten
 // TestPHPVersionsAndExtensionsComeAndGo changes the server's PHP through the
 // agent as the panel's Software page does, with the real package repository.
 // A version a website runs on must stay, and go once the website moves. An
-// extension must reach a running website and leave it again. A version that
+// extension must reach a running website and leave it again, and so must an
+// update of PHP, whose old program stays in memory until then. A version that
 // is not installed by default must serve a website, without becoming the
 // command "php" or bringing the distribution's shared pool. Nothing else may
 // change the server meanwhile. In the end the server has what it had.
@@ -63,6 +64,38 @@ func TestPHPVersionsAndExtensionsComeAndGo(t *testing.T) {
 
 		makeChange(t, change(software.SetExtensions, oldest))
 		waitForAnswer(t, site.domain, "/report.php", 200, oldest+" -")
+	})
+
+	// The next test removes this version, and with it the package made here.
+	t.Run("an update reaches the running websites", func(t *testing.T) {
+		publishNewerFPM(t, oldest)
+		makeChange(t, change(software.CheckPHP, ""))
+
+		if php := phpNamed(t, oldest); php.UpdatePackages != 1 || php.UpdateRelease != php.Release {
+			t.Fatalf("the page offers no update of one package: %+v", php)
+		}
+
+		makeChange(t, change(software.UpdatePHP, oldest))
+		waitForAnswer(t, site.domain, "/report.php", 200, oldest+" -")
+
+		if php := phpNamed(t, oldest); php.UpdatePackages != 0 {
+			t.Errorf("the update is still on offer: %+v", php)
+		}
+
+		// The program of a pool that was not reloaded is "… (deleted)".
+		unit := "rayxo-php" + strings.ReplaceAll(oldest, ".", "") + "@" + site.Username + ".service"
+
+		pid, err := exec.Command("systemctl", "show", "--property=MainPID", "--value", unit).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		program, err := os.Readlink(filepath.Join("/proc", strings.TrimSpace(string(pid)), "exe"))
+		if err != nil || program != "/usr/sbin/php-fpm"+oldest {
+			t.Errorf("%s runs %q, %v", unit, program, err)
+		}
+
+		servesWebsites(t, site, oldest)
 	})
 
 	t.Run("a version goes and comes back", func(t *testing.T) {
@@ -137,6 +170,51 @@ func TestPHPVersionsAndExtensionsComeAndGo(t *testing.T) {
 	for _, program := range after.Software {
 		t.Logf("%s %s", program.Name, program.Version)
 	}
+}
+
+// publishNewerFPM offers the server's own PHP-FPM package of version again
+// with a higher version number, from a repository in a folder.
+func publishNewerFPM(t *testing.T, version string) {
+	t.Helper()
+
+	const source = "/etc/apt/sources.list.d/rayxo-test.list"
+
+	t.Cleanup(func() { _ = os.Remove(source) })
+
+	output, err := exec.Command("bash", "-euc", `
+cd "$1"
+chmod 0755 .
+apt-get download -q "php$2-fpm"
+dpkg-deb -R ./*.deb tree
+sed -i 's/^Version: .*/&+rayxotest1/' tree/DEBIAN/control
+mkdir repo
+dpkg-deb -b tree repo/newer.deb
+{
+    cat tree/DEBIAN/control
+    echo "Filename: ./newer.deb"
+    echo "Size: $(stat -c %s repo/newer.deb)"
+    echo "SHA256: $(sha256sum repo/newer.deb | cut -d" " -f1)"
+} >repo/Packages
+echo "deb [trusted=yes] file:$1/repo ./" >"$3"
+`, "publish", t.TempDir(), version, source).CombinedOutput()
+	if err != nil {
+		t.Fatalf("make a newer package: %v\n%s", err, output)
+	}
+}
+
+// phpNamed is what the Software page knows of an installed PHP version.
+func phpNamed(t *testing.T, version string) software.PHP {
+	t.Helper()
+
+	for _, php := range softwareOverview(t).PHP {
+		if php.Version == version {
+			return php
+		}
+	}
+
+	t.Fatalf("PHP %s is not there", version)
+
+	return software.PHP{}
 }
 
 func change(operation, version string, extensions ...string) software.Change {
