@@ -165,10 +165,10 @@ Repo ini berisi kode sumber lengkap. Server tidak membangun apa pun: `setup.sh` 
 
 RAYXO 1.0.0 adalah rilis stabil pertama: seluruh target fitur sampai siap produksi sudah ada, plus beberapa fitur lanjutan yang dimajukan (Redis, ClamAV, PostgreSQL, aplikasi Node.js). RAYXO 1.1.0 menambahkan Composer untuk akun hosting dan avatar Gravatar di panel, RAYXO 1.2.0 menghadirkan panel dalam dua bahasa (Indonesia & English), RAYXO 1.3.0 menambahkan installer dan manager WordPress, RAYXO 1.4.0 menambahkan staging dan update otomatis WordPress serta installer aplikasi Laravel, RAYXO 1.5.0 membolehkan PHP website memakai `proc_open` (misalnya untuk antrean Laravel dan Composer) bila paketnya mengizinkan, RAYXO 1.6.0 menambahkan aplikasi Python (Flask, Django, FastAPI), RAYXO 1.7.0 memasukkan database PostgreSQL ke backup dan pindahan akun, RAYXO 1.8.0 menambahkan Git deploy dengan webhook, RAYXO 1.9.0 menambahkan terminal di browser, RAYXO 1.10.0 menambahkan pengelolaan versi dan ekstensi PHP dari panel, RAYXO 1.11.0 menambahkan DNS cluster, RAYXO 1.12.0 menambahkan DNSSEC, cek propagasi DNS, dan halaman depan baru, dan RAYXO 1.12.6 menambahkan CrowdSec, pemeriksaan malware website, dan audit server. Rencana berikutnya:
 
-| Versi | Isi                                                                                    |
-| ----- | -------------------------------------------------------------------------------------- |
-| 1.13  | Lacak pengiriman email: apa yang terjadi dengan sebuah email.                          |
-| Nanti | Ganti username akun, installer aplikasi lain, multi-server, dan lainnya.               |
+| Versi | Isi                                                                      |
+| ----- | ------------------------------------------------------------------------ |
+| 1.13  | Lacak pengiriman email: apa yang terjadi dengan sebuah email.            |
+| Nanti | Ganti username akun, installer aplikasi lain, multi-server, dan lainnya. |
 
 Panel dirancang untuk menjual shared hosting (Admin → Reseller → User) di satu server; desain agent sudah disiapkan untuk multi-server.
 
