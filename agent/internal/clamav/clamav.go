@@ -60,6 +60,10 @@ const (
 	sourceOnDemand  = "on-demand"
 	sourceScheduled = "scheduled"
 	sourceOnAccess  = "on-access"
+
+	// SourceMalwareCheck: an administrator moved a file the malware check
+	// (package malware) had found.
+	SourceMalwareCheck = "malware-check"
 )
 
 // rspamdAntivirusConf wires Rspamd's antivirus module to clamd over its
@@ -162,6 +166,7 @@ type Config struct {
 	ClamdConf     string // /etc/clamav/clamd.conf
 	DatabaseDir   string // /var/lib/clamav
 	QuarantineDir string // /var/lib/rayxo/clamav/quarantine
+	HomeDir       string // /home
 	Run           func(ctx context.Context, program string, args ...string) ([]byte, error)
 }
 
@@ -173,6 +178,7 @@ func DefaultConfig() Config {
 		ClamdConf:     "/etc/clamav/clamd.conf",
 		DatabaseDir:   "/var/lib/clamav",
 		QuarantineDir: "/var/lib/rayxo/clamav/quarantine",
+		HomeDir:       "/home",
 		Run:           runner.Run,
 	}
 }
