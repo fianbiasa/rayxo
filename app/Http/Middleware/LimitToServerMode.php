@@ -59,6 +59,7 @@ class LimitToServerMode
         'admin.server-settings.timezone',
         'admin.server-settings.update',
         'admin.server-settings.update-channel',
+        'admin.server-settings.update-check',
     ];
 
     /**
