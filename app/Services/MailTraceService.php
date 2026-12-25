@@ -194,13 +194,18 @@ class MailTraceService
         $this->keepNewest(MailDelivery::query(), self::MAX_DELIVERIES);
 
         // Without a delivery: a connection that broke off, or all of its
-        // deliveries went above.
-        MailMessage::query()
-            ->where('sent_at', '<', now()->subDay())
-            ->whereDoesntHave('deliveries')
-            ->delete();
+        // deliveries went above. Looking through all of them takes a while.
+        if (Cache::add('mail-trace.swept', true, 3600)) {
+            MailMessage::query()
+                ->where('sent_at', '<', now()->subDay())
+                ->whereDoesntHave('deliveries')
+                ->delete();
+        }
 
-        $this->keepNewest(MailMessage::query()->whereDoesntHave('deliveries'), self::MAX_UNFINISHED);
+        $this->keepNewest(
+            MailMessage::query()->where('sent_at', '>=', now()->subDay())->whereDoesntHave('deliveries'),
+            self::MAX_UNFINISHED,
+        );
     }
 
     /**
