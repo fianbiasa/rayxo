@@ -254,13 +254,15 @@ final class FakeAgentClient implements AgentClient
 
     /**
      * The server's software as software.status reports it: the PHP versions
-     * of php.versions, a few on offer, and ionCube off.
+     * of php.versions, a few on offer, and ionCube off. PHP 8.3 has a newer
+     * release, and 7.4 a newer build of one package.
      *
      * @return array<string, mixed>
      */
     private function softwareReport(): array
     {
-        $releases = ['7.3' => '7.3.33', '7.4' => '7.4.33', '8.0' => '8.0.30', '8.1' => '8.1.34', '8.2' => '8.2.30', '8.3' => '8.3.38', '8.4' => '8.4.29', '8.5' => '8.5.14', '8.6' => '8.6.1'];
+        $releases = ['7.3' => '7.3.33', '7.4' => '7.4.33', '8.0' => '8.0.30', '8.1' => '8.1.34', '8.2' => '8.2.30', '8.3' => '8.3.37', '8.4' => '8.4.29', '8.5' => '8.5.14', '8.6' => '8.6.1'];
+        $updates = ['7.4' => ['7.4.33', 1], '8.3' => ['8.3.38', 17]];
         $extensions = ['apcu', 'gmp', 'imap', 'ldap', 'memcached', 'mongodb', 'ssh2', 'tidy'];
         $php = [];
 
@@ -272,6 +274,8 @@ final class FakeAgentClient implements AgentClient
                 'release' => $release,
                 'installed' => $installed,
                 'panel' => $version === '8.4',
+                'update_release' => $updates[$version][0] ?? '',
+                'update_packages' => $updates[$version][1] ?? 0,
                 'extensions' => $installed
                     ? array_map(fn (string $name): array => ['name' => $name, 'installed' => $version === '8.3' && $name === 'memcached'], $extensions)
                     : [],

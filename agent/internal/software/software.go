@@ -227,6 +227,11 @@ type PHP struct {
 	// the one an installation would give.
 	Release   string `json:"release"`
 	Installed bool   `json:"installed"`
+	// UpdateRelease is the full version an update gives, and UpdatePackages
+	// how many packages it replaces; empty and 0 when there is none. Both
+	// versions are the same when only a build or an extension is newer.
+	UpdateRelease  string `json:"update_release"`
+	UpdatePackages int    `json:"update_packages"`
 	// Panel marks the version the panel runs on.
 	Panel bool `json:"panel"`
 	// Extensions are those that can be added to an installed version.
@@ -279,6 +284,11 @@ func (m *Manager) Overview(ctx context.Context) (Overview, error) {
 		return Overview{}, err
 	}
 
+	updates, err := m.phpUpdates(ctx)
+	if err != nil {
+		return Overview{}, err
+	}
+
 	overview := Overview{PHP: []PHP{}, CommandLine: commandLineVersion(m.alternative(ctx, "php"))}
 
 	var installed []string
@@ -291,6 +301,10 @@ func (m *Manager) Overview(ctx context.Context) (Overview, error) {
 		case php.Installed:
 			php.Release = release(fpm.installed)
 			installed = append(installed, version)
+
+			if packages := len(updates[version]); packages > 0 {
+				php.UpdateRelease, php.UpdatePackages = release(fpm.candidate), packages
+			}
 		case fpm.candidate != "":
 			php.Release = release(fpm.candidate)
 		default:

@@ -52,6 +52,32 @@ class SoftwareController extends Controller
     }
 
     /**
+     * Update one PHP version, or all of them when none is named.
+     */
+    public function updatePhp(Request $request): RedirectResponse
+    {
+        $version = $request->validate([
+            'version' => ['nullable', 'string', Rule::in($this->phpVersions->available())],
+        ])['version'] ?? null;
+
+        $this->software->update($version, $request->user());
+
+        return $this->started($version === null
+            ? __('Updating PHP has started; follow it on this page.')
+            : __('Updating PHP :version has started; follow it on this page.', ['version' => $version]));
+    }
+
+    /**
+     * Look for PHP updates now.
+     */
+    public function checkPhp(): RedirectResponse
+    {
+        $this->software->checkForUpdates();
+
+        return $this->started(__('The check for PHP updates has started; follow it on this page.'));
+    }
+
+    /**
      * Remove a PHP version no website uses.
      */
     public function removePhp(Request $request, string $version): RedirectResponse

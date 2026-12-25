@@ -35,8 +35,11 @@ type server struct {
 	php string
 	// active says whether the job's unit runs.
 	active bool
-	// failing makes apt-get fail for this command ("update", "install").
-	failing string
+	// failing makes apt-get fail for this command ("update", "install"), and
+	// failingPackage for an installation of this package.
+	failing, failingPackage string
+	// installing runs once packages are installed.
+	installing func()
 
 	calls []string
 	log   bytes.Buffer
@@ -148,7 +151,9 @@ func (s *server) run(_ context.Context, _ []string, program string, args ...stri
 				return nil, errors.New("segmentation fault")
 			}
 
-			if !slices.Contains(s.silent, extension.name) {
+			if slices.Contains(s.silent, extension.name) {
+				output += "PHP Warning:  PHP Startup: Unable to load dynamic library '" + extension.name + "'\n"
+			} else {
 				output += extension.module + "\n"
 			}
 		}
@@ -248,7 +253,15 @@ func (s *server) apt(_ context.Context, out io.Writer, args ...string) error {
 				return errors.New("unable to locate package " + name)
 			}
 
+			if name == s.failingPackage {
+				return errors.New("exit status 100")
+			}
+
 			s.installed[name] = s.repository[name]
+		}
+
+		if s.installing != nil {
+			s.installing()
 		}
 
 		// The newest PHP takes over the command php, as Debian's does.
@@ -542,6 +555,145 @@ func TestPoolsAreLeftAloneWhenPHPNoLongerStarts(t *testing.T) {
 	}
 }
 
+// publish puts a newer build of every installed package of version in the
+// repository, and returns their names.
+func (s *server) publish(version, release string) []string {
+	var names []string
+
+	for _, name := range slices.Sorted(maps.Keys(s.installed)) {
+		if strings.HasPrefix(name, "php"+version+"-") {
+			s.repository[name] = release
+			names = append(names, name)
+		}
+	}
+
+	return names
+}
+
+func TestUpdatingAPHPVersion(t *testing.T) {
+	s := newServer(t)
+	s.installed["php8.3-apcu"] = "3.4.0-3"
+	names := s.publish("8.3", "8.3.38-1+deb.sury.org~1")
+	s.publish("7.4", "1:7.4.33-43+deb.sury.org~1")
+
+	if err := s.apply(UpdatePHP, "8.3"); err != nil {
+		t.Fatal(err)
+	}
+
+	s.assertCalls(
+		"apt-get update",
+		"apt-get install --no-remove --only-upgrade --no-install-recommends "+strings.Join(names, " "),
+		"systemctl disable --now php8.3-fpm.service",
+		"systemctl try-reload-or-restart rayxo-php83@*.service",
+	)
+
+	if !strings.Contains(s.log.String(), "PHP 8.3 is up to date (8.3.38)") {
+		t.Errorf("log = %s", &s.log)
+	}
+
+	if s.installed["php7.4-fpm"] != "1:7.4.9-1+deb.sury.org~1" || s.read(s.cfg.VersionsFile) != "7.4\n8.3\n8.4\n" || s.read(s.cfg.ExtensionsFile) != "(missing)" {
+		t.Error("the update changed something else")
+	}
+
+	// Once it is there, another update has nothing to do.
+	if err := s.apply(UpdatePHP, "8.3"); err != nil {
+		t.Fatal(err)
+	}
+
+	s.assertCalls("apt-get update")
+}
+
+func TestUpdatingEveryPHPVersionGoesOnAfterOneThatFails(t *testing.T) {
+	s := newServer(t)
+	s.publish("7.4", "1:7.4.33-43+deb.sury.org~1")
+	names := s.publish("8.4", "8.4.30-1+deb.sury.org~1")
+	s.failingPackage = "php7.4-fpm"
+
+	err := s.apply(UpdatePHP, "")
+	if err == nil || !strings.Contains(err.Error(), "could not update PHP 7.4") || strings.Contains(err.Error(), "8.4") {
+		t.Fatalf("err = %v", err)
+	}
+
+	// Nothing of 7.4 is reloaded; the panel's own service runs on 8.4, so it
+	// is reloaded and not turned off.
+	if want := []string{
+		"apt-get install --no-remove --only-upgrade --no-install-recommends " + strings.Join(names, " "),
+		"systemctl try-reload-or-restart rayxo-php84@*.service php8.4-fpm.service",
+	}; !slices.Equal(s.calls[2:], want) {
+		t.Fatalf("calls = %q", s.calls)
+	}
+}
+
+func TestWebsitesStayOnTheOldPHPWhenTheNewOneIsBroken(t *testing.T) {
+	for name, test := range map[string]struct {
+		breaks func(s *server)
+		want   string
+	}{
+		"does not start":     {func(s *server) { s.broken = []string{"apcu"} }, "does not start after the update"},
+		"loses an extension": {func(s *server) { s.silent = []string{"apcu"} }, "no longer loads apcu after the update"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newServer(t)
+			s.installed["php8.3-apcu"] = "3.4.0-3"
+			s.publish("8.3", "8.3.38-1")
+			s.installing = func() { test.breaks(s) }
+
+			if err := s.apply(UpdatePHP, "8.3"); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("err = %v", err)
+			}
+
+			if len(s.calls) != 2 {
+				t.Fatalf("calls = %q", s.calls)
+			}
+		})
+	}
+}
+
+func TestAnUpdateMayRepairAPHPVersion(t *testing.T) {
+	for name, broken := range map[string]func(s *server, extensions ...string){
+		"that does not start":           func(s *server, extensions ...string) { s.broken = extensions },
+		"that warns about an extension": func(s *server, extensions ...string) { s.silent = extensions },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newServer(t)
+			s.installed["php8.3-apcu"] = "3.4.0-3"
+			s.publish("8.3", "8.3.38-1")
+			broken(s, "apcu")
+			s.installing = func() { broken(s) }
+
+			if err := s.apply(UpdatePHP, "8.3"); err != nil {
+				t.Fatal(err)
+			}
+
+			if last := s.calls[len(s.calls)-1]; last != "systemctl try-reload-or-restart rayxo-php83@*.service" {
+				t.Fatalf("calls = %q", s.calls)
+			}
+		})
+	}
+}
+
+func TestCheckingForPHPUpdatesInstallsNothing(t *testing.T) {
+	s := newServer(t)
+	names := s.publish("8.3", "8.3.38-1")
+
+	if err := s.apply(CheckPHP, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	s.assertCalls("apt-get update")
+
+	if want := fmt.Sprintf("PHP 8.3: %d packages to update", len(names)); !strings.Contains(s.log.String(), want) {
+		t.Errorf("log = %s", &s.log)
+	}
+
+	// Lists that could not be refreshed would call an old PHP up to date.
+	s.failing = "update"
+
+	if err := s.apply(CheckPHP, ""); err == nil {
+		t.Error("a check without an answer worked")
+	}
+}
+
 func TestExtensionsOfAPHPVersionThatIsNotThere(t *testing.T) {
 	s := newServer(t)
 
@@ -586,6 +738,12 @@ func TestOnlyKnownChangesAreMade(t *testing.T) {
 		{Operation: SetExtensions, PHPVersion: "8.3", Extensions: []string{"../apcu"}},
 		{Operation: SetExtensions, PHPVersion: "8.3", Extensions: []string{"apcu", "apcu"}},
 		{Operation: RemovePHP, PHPVersion: PanelPHP},
+		{Operation: InstallPHP},
+		{Operation: RemovePHP},
+		{Operation: SetExtensions},
+		{Operation: UpdatePHP, PHPVersion: "8.3 8.4"},
+		{Operation: UpdatePHP, Extensions: []string{"apcu"}},
+		{Operation: CheckPHP, PHPVersion: "8.3"},
 	} {
 		s := newServer(t)
 
@@ -660,6 +818,12 @@ func TestOverview(t *testing.T) {
 	s.installed["mariadb-server"] = "1:10.11.14-0ubuntu0.24.04.1"
 	s.installed["postgresql"] = "16+257build1.1"
 	s.ioncube = []string{"7.4", "8.3"}
+
+	// A new release of 8.3, and only a new build of an extension of 7.4;
+	// Apache's PHP module is installed but held back by apt's preferences.
+	names := s.publish("8.3", "8.3.38-1+deb.sury.org~1")
+	s.repository["php7.4-redis"] = "6.3.0-2"
+	s.installed["libapache2-mod-php8.4"] = "8.4.9-1"
 	s.write(filepath.Join(s.cfg.ReleaseDir, "phpmyadmin/RELEASE-DATE-5.2.3"), "")
 	s.write(filepath.Join(s.cfg.ReleaseDir, "roundcube/program/include/iniset.php"), "<?php\ndefine('RCMAIL_VERSION', '1.7.6');\n")
 
@@ -677,14 +841,14 @@ func TestOverview(t *testing.T) {
 			}
 		}
 
-		lines = append(lines, fmt.Sprintf("%s %s installed=%t panel=%t on offer=%d has=%v", php.Version, php.Release, php.Installed, php.Panel, len(php.Extensions), has))
+		lines = append(lines, fmt.Sprintf("%s %s installed=%t panel=%t on offer=%d has=%v update=%d %s", php.Version, php.Release, php.Installed, php.Panel, len(php.Extensions), has, php.UpdatePackages, php.UpdateRelease))
 	}
 
 	want := []string{
-		fmt.Sprintf("7.4 7.4.9 installed=true panel=false on offer=%d has=[]", len(extensions)),
-		fmt.Sprintf("8.3 8.3.9 installed=true panel=false on offer=%d has=[memcached]", len(extensions)),
-		fmt.Sprintf("8.4 8.4.9 installed=true panel=true on offer=%d has=[]", len(extensions)),
-		"8.6 8.6.9 installed=false panel=false on offer=0 has=[]",
+		fmt.Sprintf("7.4 7.4.9 installed=true panel=false on offer=%d has=[] update=1 7.4.9", len(extensions)),
+		fmt.Sprintf("8.3 8.3.9 installed=true panel=false on offer=%d has=[memcached] update=%d 8.3.38", len(extensions), len(names)),
+		fmt.Sprintf("8.4 8.4.9 installed=true panel=true on offer=%d has=[] update=0 ", len(extensions)),
+		"8.6 8.6.9 installed=false panel=false on offer=0 has=[] update=0 ",
 	}
 	if !slices.Equal(lines, want) {
 		t.Fatalf("PHP =\n  %s\nwant\n  %s", strings.Join(lines, "\n  "), strings.Join(want, "\n  "))

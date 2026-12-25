@@ -154,6 +154,7 @@ export const auditActionLabels: Record<string, TranslationKey> = {
     'server.ioncube_changed': tk('ionCube Loader changed'),
     'server.php_install_started': tk('PHP version installation started'),
     'server.php_remove_started': tk('PHP version removal started'),
+    'server.php_update_started': tk('PHP update started'),
     'server.php_extensions_started': tk('PHP extension change started'),
     'server.clamav_changed': tk('ClamAV changed'),
     'server.waf_changed': tk('ModSecurity (WAF) changed'),

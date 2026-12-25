@@ -89,6 +89,8 @@ class SoftwareTest extends TestCase
         foreach ([User::factory()->create(), User::factory()->reseller()->create()] as $user) {
             $this->actingAs($user)->get(route('admin.software.index'))->assertForbidden();
             $this->actingAs($user)->post(route('admin.software.php.install'), ['version' => '8.6'])->assertForbidden();
+            $this->actingAs($user)->post(route('admin.software.php.update'))->assertForbidden();
+            $this->actingAs($user)->post(route('admin.software.php.check'))->assertForbidden();
             $this->actingAs($user)->delete(route('admin.software.php.remove', '7.4'))->assertForbidden();
             $this->actingAs($user)->put(route('admin.software.php.extensions', '8.3'), ['extensions' => ['apcu']])->assertForbidden();
             $this->actingAs($user)->put(route('admin.software.ioncube'), ['enabled' => true])->assertForbidden();
@@ -126,6 +128,8 @@ class SoftwareTest extends TestCase
                         $this->assertSame(['8.4'], $php->where('panel', true)->pluck('version')->all());
                         $this->assertSame(['8.3' => 2], $php->where('websites', '>', 0)->map(fn ($entry): int => $entry['websites'])->all());
                         $this->assertSame(['7.4' => 2], $php->where('commands', '>', 0)->map(fn ($entry): int => $entry['commands'])->all());
+                        $this->assertSame(['7.4' => ['7.4.33', '7.4.33', 1], '8.3' => ['8.3.37', '8.3.38', 17]], $php->where('update_packages', '>', 0)
+                            ->map(fn ($entry): array => [$entry['release'], $entry['update_release'], $entry['update_packages']])->all());
 
                         return true;
                     })));
@@ -167,6 +171,63 @@ class SoftwareTest extends TestCase
         $this->actingAs($admin)->get(route('admin.software.index'))->assertOk();
 
         $this->assertSame(['7.4', '8.3', '8.4', '8.6'], $versions->available());
+    }
+
+    /**
+     * @return array<string, array{array<string, string>, string, string, string}>
+     */
+    public static function phpUpdates(): array
+    {
+        return [
+            'one version' => [['version' => '8.3'], '8.3', '8.3', 'Updating PHP 8.3 has started; follow it on this page.'],
+            'every version' => [[], '', 'all', 'Updating PHP has started; follow it on this page.'],
+        ];
+    }
+
+    /**
+     * @param  array<string, string>  $input
+     */
+    #[DataProvider('phpUpdates')]
+    public function test_the_administrator_updates_php(array $input, string $version, string $audited, string $message)
+    {
+        $agent = $this->agent();
+        $admin = $this->admin();
+
+        $this->actingAs($admin)
+            ->post(route('admin.software.php.update'), $input)
+            ->assertSessionHasNoErrors()
+            ->assertInertiaFlash('toast.message', $message);
+
+        $this->assertSame([['operation' => 'php_update', 'php_version' => $version, 'extensions' => []]], $agent->started);
+        $this->assertSame(['version' => $audited], AuditLog::query()->where('action', 'server.php_update_started')->where('actor_id', $admin->id)->firstOrFail()->changes);
+
+        // Websites can choose the same versions while it runs.
+        $this->assertSame(['7.4', '8.3', '8.4'], app(PhpVersionService::class)->available());
+    }
+
+    public function test_only_an_installed_php_version_is_updated()
+    {
+        $agent = $this->agent();
+
+        foreach (['8.6', '8.3 8.4', '--all', ['8.3']] as $version) {
+            $this->actingAs($this->admin())
+                ->post(route('admin.software.php.update'), ['version' => $version])
+                ->assertSessionHasErrors('version');
+        }
+
+        $this->assertSame([], $agent->started);
+    }
+
+    public function test_the_administrator_checks_for_php_updates_now()
+    {
+        $agent = $this->agent();
+
+        $this->actingAs($this->admin())
+            ->post(route('admin.software.php.check'))
+            ->assertSessionHasNoErrors()
+            ->assertInertiaFlash('toast.message', 'The check for PHP updates has started; follow it on this page.');
+
+        $this->assertSame([['operation' => 'php_check', 'php_version' => '', 'extensions' => []]], $agent->started);
     }
 
     public function test_only_a_php_version_that_is_not_there_yet_is_installed()

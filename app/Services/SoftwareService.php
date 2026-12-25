@@ -19,6 +19,9 @@ use Illuminate\Validation\ValidationException;
  */
 class SoftwareService
 {
+    /** The PHP releases the administrators were already told about. */
+    public const ANNOUNCED = 'notifications.php_updates_notified';
+
     /**
      * The last day php.net fixes security holes in each version. Older
      * versions get none any more; newer ones are not listed yet.
@@ -66,6 +69,8 @@ class SoftwareService
                 'version' => $version,
                 'release' => (string) ($php['release'] ?? ''),
                 'installed' => ($php['installed'] ?? false) === true,
+                'update_release' => (string) ($php['update_release'] ?? ''),
+                'update_packages' => (int) ($php['update_packages'] ?? 0),
                 'panel' => ($php['panel'] ?? false) === true,
                 'default' => $version === $this->phpVersions->default(),
                 'outdated' => $this->outdated($version),
@@ -84,6 +89,27 @@ class SoftwareService
             'ioncube' => $this->ionCubeState((array) ($server['ioncube'] ?? [])),
             'software' => $software,
         ];
+    }
+
+    /**
+     * The installed PHP versions the package repository has a newer release
+     * of. A newer build of the same release is left to the Software page.
+     *
+     * @return array<string, array{from: string, to: string}>
+     *
+     * @throws AgentException
+     */
+    public function newPhpReleases(): array
+    {
+        $releases = [];
+
+        foreach ($this->overview()['php'] as $php) {
+            if ($php['update_release'] !== '' && $php['update_release'] !== $php['release']) {
+                $releases[$php['version']] = ['from' => $php['release'], 'to' => $php['update_release']];
+            }
+        }
+
+        return $releases;
     }
 
     /**
@@ -118,9 +144,34 @@ class SoftwareService
      */
     public function install(string $version, User $actor): void
     {
-        $this->start('php_install', $version, [], $actor);
+        $this->start('php_install', $version);
 
         $this->audit->record('server.php_install_started', null, ['version' => $version], $actor);
+    }
+
+    /**
+     * Bring a PHP version, or every installed one, up to what the package
+     * repository has now. Its websites run on, and get the new PHP once the
+     * agent has seen it start.
+     *
+     * @throws ValidationException
+     */
+    public function update(?string $version, User $actor): void
+    {
+        $this->start('php_update', $version ?? '');
+
+        $this->audit->record('server.php_update_started', null, ['version' => $version ?? 'all'], $actor);
+    }
+
+    /**
+     * Have the agent ask the package repository what is new. The server does
+     * so once a day by itself.
+     *
+     * @throws ValidationException
+     */
+    public function checkForUpdates(): void
+    {
+        $this->start('php_check', '');
     }
 
     /**
@@ -148,7 +199,7 @@ class SoftwareService
             ])]);
         }
 
-        $this->start('php_remove', $version, [], $actor);
+        $this->start('php_remove', $version);
 
         $this->audit->record('server.php_remove_started', null, ['version' => $version], $actor);
     }
@@ -163,7 +214,7 @@ class SoftwareService
      */
     public function setExtensions(string $version, array $extensions, User $actor): void
     {
-        $this->start('php_extensions', $version, $extensions, $actor);
+        $this->start('php_extensions', $version, $extensions);
 
         $this->audit->record('server.php_extensions_started', null, ['version' => $version, 'extensions' => $extensions], $actor);
     }
@@ -208,7 +259,7 @@ class SoftwareService
      *
      * @throws ValidationException
      */
-    private function start(string $operation, string $version, array $extensions, User $actor): void
+    private function start(string $operation, string $version, array $extensions = []): void
     {
         $leaving = $operation === 'php_remove' ? $version : null;
         $before = $this->phpVersions->changing($leaving, started: false);
