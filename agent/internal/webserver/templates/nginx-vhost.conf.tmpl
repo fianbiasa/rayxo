@@ -1,4 +1,16 @@
 # {{.Domain}} of account {{.User}}. Written by rayxod; changes are overwritten.
+{{- range .HeaderMaps}}
+
+# {{.Name}} by address, and elsewhere what the website itself sends.
+map $uri ${{.Variable}} {
+    default ${{.Upstream}};
+{{- range .Entries}}
+    "~{{.Pattern}}" {{.Value}};
+{{- end}}
+}
+{{- end}}
+{{- if .HeaderMaps}}
+{{end}}
 server {
 {{- range .Listen}}
     listen {{.}}80;
@@ -68,12 +80,87 @@ server {
 {{- end}}
 {{- /* What the domain answers with, the same over HTTP and HTTPS. */ -}}
 {{define "content"}}
+{{- template "headers" .}}
 {{- if .ForwardTo}}
 {{- template "forward" .}}
 {{- else if .App}}
 {{- template "app" .}}
 {{- else}}
 {{- template "site" .}}
+{{- end}}
+{{- end}}
+{{- /* Response headers set in the panel, each in place of the one the website or
+       app sends: two of a kind would contradict each other. */ -}}
+{{define "headers"}}
+{{- if .Headers}}
+
+    # Headers set in the panel, instead of the website's own.
+{{- range .Headers}}
+    proxy_hide_header {{.Name}};
+{{- if .Value}}
+    add_header {{.Name}} {{.Value}}{{if .Always}} always{{end}};
+{{- end}}
+{{- end}}
+{{- end}}
+{{- end}}
+{{- /* The administrator's additions for this website, before its own locations:
+       Nginx takes the first regular expression that matches. After the hidden
+       files, which stay hidden. */ -}}
+{{define "custom"}}
+{{- if .SiteNginx}}
+
+    # The administrator's additions for this website.
+    include {{.SiteNginx}};
+{{- end}}
+{{- end}}
+{{- /* The paths that lead to another website of the account, and the folders an
+       app has Nginx serve from disk. */ -}}
+{{define "rules"}}
+{{- range .Rules}}
+{{- if .Target}}
+
+    # {{.Path}} and everything under it is answered by {{.Target}}.
+{{- else}}
+
+    # {{.Path}}/ comes straight from disk, without asking the app.
+{{- end}}
+    location ~ {{.Location}} {
+{{- if .Target}}
+        # Without the other website, there is nothing here: not even the files
+        # of this one, whose PHP Nginx would send as text.
+        root /nonexistent;
+{{- end}}
+{{- with .Auth}}
+        auth_basic "{{.Realm}}";
+        auth_basic_user_file {{.File}};
+{{- end}}
+{{- $rule := .}}
+{{- if and .Target .Protected}}
+        # An app may read a backslash as a slash, which would lead around the
+        # folders that ask for a password.
+        location ~ \\\\ {
+            return 400;
+        }
+{{- end}}
+{{- range .Protected}}
+        location {{$rule.Match}} {{.Location}} {
+            auth_basic "{{.Realm}}";
+            auth_basic_user_file {{.File}};
+{{- if $rule.Target}}
+            include {{$rule.Include}};
+{{- else}}
+            alias {{$rule.Directory}}/$rayxo_static;
+            disable_symlinks if_not_owner;
+{{- end}}
+        }
+{{- end}}
+{{- if .Target}}
+        include {{.Include}};
+{{- else}}
+        alias {{.Directory}}/$rayxo_static;
+        disable_symlinks if_not_owner;
+{{- end}}
+    }
 {{- end}}
 {{- end}}
 {{- /* A domain pointer that sends every visitor to its main domain. */ -}}
@@ -114,6 +201,8 @@ server {
         return 400;
     }
 {{- end}}
+{{- template "custom" .}}
+{{- template "rules" .}}
 {{- range .Protected}}
 
     # {{.Path}} and everything under it ask for a username and password. In
@@ -201,6 +290,8 @@ server {
     location ~ /\.(?!well-known(?:/|$)) {
         deny all;
     }
+{{- template "custom" .}}
+{{- template "rules" .}}
 {{- range .Protected}}
 
     # {{.Path}} and everything in it ask for a username and password.
@@ -252,7 +343,12 @@ server {
         # reached Apache, so it goes again on a new connection, a POST too.
         # Nothing else is retried: there is only one Apache to try.
         proxy_next_upstream error non_idempotent;
+{{- if .Routed}}
+        proxy_set_header Host {{.Domain}};
+        proxy_set_header X-Forwarded-Host $host;
+{{- else}}
         proxy_set_header Host $host;
+{{- end}}
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -278,5 +374,9 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 300s;
+        proxy_read_timeout {{.AppTimeout}}s;
+{{- if .AppStreaming}}
+        # What the app sends reaches the visitor at once, not in blocks.
+        proxy_buffering off;
+{{- end}}
 {{- end}}

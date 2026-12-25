@@ -62,6 +62,7 @@ class BackupService
         private GitDeployService $git,
         private DnssecService $dnssec,
         private DnsBackupService $dnsRecords,
+        private NginxRulesService $nginxRules,
         private MailRulesService $mailRules,
     ) {}
 
@@ -473,6 +474,10 @@ class BackupService
             // The records of the zones, so that those the owner added come
             // back, also on another server.
             'dns' => $this->dnsRecords->backupSettings($account),
+            // How Nginx answers for each website, as its owner set it. What an
+            // administrator added to its configuration is left out on purpose
+            // ({@see WebsiteConfigService}).
+            'nginx_rules' => $this->nginxRules->backupSettings($account),
             // Each Node.js app's entry and environment, so a restore runs it
             // again.
             'node_apps' => $this->nodeApps->backupSettings($account),

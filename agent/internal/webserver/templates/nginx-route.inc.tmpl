@@ -1,0 +1,47 @@
+# What {{.Domain}} of account {{.User}} answers to a path of another website that
+# leads to it. Written by rayxod; changes are overwritten.
+{{- if .Suspended}}
+
+# The website reached a limit its account set for it.
+default_type text/html;
+return 503 '{{template "unavailable-page"}}';
+{{- else if .App}}
+{{- if .Protected}}
+
+# Many apps read a backslash in an address as a slash, which would lead around
+# the folders that ask for a password.
+location ~ \\\\ {
+    return 400;
+}
+{{- end}}
+{{- template "rules" .OnlyStatic}}
+{{- range .Protected}}
+
+# {{.Path}} and everything under it ask for a username and password.
+location ~* {{.Location}} {
+        auth_basic "{{.Realm}}";
+        auth_basic_user_file {{.File}};
+{{- template "routed-app" $}}
+}
+{{- end}}
+{{- template "routed-app" .}}
+{{- else}}
+{{- range .Protected}}
+
+# {{.Path}} and everything in it ask for a username and password.
+location ~ {{.Location}} {
+        auth_basic "{{.Realm}}";
+        auth_basic_user_file {{.File}};
+{{- template "routed-site" $}}
+}
+{{- end}}
+{{- template "routed-site" .}}
+{{- end}}
+{{- define "routed-app"}}
+        client_max_body_size {{.AppMaxBodySize}};
+{{- template "app-proxy" .}}
+{{- end}}
+{{- define "routed-site"}}
+        client_max_body_size {{.ClientMaxBodySize}};
+{{- template "proxy" .}}
+{{- end}}

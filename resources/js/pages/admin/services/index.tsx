@@ -552,6 +552,10 @@ function kindLabel(kind: string): string {
             return t('Nginx vhost');
         case 'apache-vhost':
             return t('Apache vhost');
+        case 'nginx-route':
+            return t('Nginx: answers for other websites');
+        case 'custom-config':
+            return t("The administrator's website config");
         case 'php-pool':
             return t('PHP-FPM pool');
         case 'php-pool-master':

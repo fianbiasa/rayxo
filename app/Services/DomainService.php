@@ -22,6 +22,7 @@ use App\Rules\DocumentRoot;
 use App\Rules\ValidDomain;
 use App\Support\AccountLimits;
 use App\Support\CustomCertificate;
+use App\Support\NginxRules;
 use App\Support\PhpSettings;
 use App\Support\WebSettings;
 use Carbon\CarbonImmutable;
@@ -41,6 +42,14 @@ use LogicException;
  */
 class DomainService
 {
+    /**
+     * What the configuration of a website is made of, besides its own record.
+     */
+    private const AGENT_RELATIONS = [
+        'urlRedirects', 'protectedDirectories.logins', 'routes.target', 'config',
+        'parent.protectedDirectories.logins', 'parent.routes.target', 'parent.config',
+    ];
+
     public function __construct(
         private TaskDispatcher $tasks,
         private AuditLogger $audit,
@@ -248,7 +257,19 @@ class DomainService
 
             $this->dns->removeDomain($domain, $actor);
             $this->mail->removeDomain($domain, $actor);
+
+            // Paths of other websites lead to this one: they go with it.
+            $sources = Domain::query()
+                ->whereHas('routes', fn (Builder $query) => $query->where('target_id', $domain->id))
+                ->where('status', '!=', DomainStatus::Deleting)
+                ->orderBy('id')
+                ->get();
+
             $domain->delete();
+
+            foreach ($sources as $source) {
+                $this->reapplyWebsite($source, $actor);
+            }
 
             if ($parent?->status === DomainStatus::Deleting && ! $parent->children()->exists()) {
                 $this->dispatchRemove($parent, $account, $actor);
@@ -1024,7 +1045,7 @@ class DomainService
         $without = array_flip($withoutDefaultPages);
 
         Domain::query()
-            ->with(['account.ipv4Address', 'account.ipv6Address', 'parent.protectedDirectories.logins', 'urlRedirects', 'protectedDirectories.logins'])
+            ->with(['account.ipv4Address', 'account.ipv6Address', ...self::AGENT_RELATIONS])
             ->whereIn('status', [DomainStatus::Active, DomainStatus::Failed])
             ->whereHas('account', fn (Builder $query) => $query->whereIn('status', [
                 AccountStatus::Active,
@@ -1048,7 +1069,7 @@ class DomainService
         $queued = 0;
 
         Domain::query()
-            ->with(['account.ipv4Address', 'account.ipv6Address', 'parent.protectedDirectories.logins', 'urlRedirects', 'protectedDirectories.logins'])
+            ->with(['account.ipv4Address', 'account.ipv6Address', ...self::AGENT_RELATIONS])
             ->where('status', DomainStatus::Active)
             ->whereHas('account', fn (Builder $query) => $query->whereIn('status', [
                 AccountStatus::Active,
@@ -1072,7 +1093,7 @@ class DomainService
     public function reapplyAccountWebsites(User $account, ?User $actor): void
     {
         Domain::query()
-            ->with(['parent.protectedDirectories.logins', 'urlRedirects', 'protectedDirectories.logins'])
+            ->with([...self::AGENT_RELATIONS])
             ->where('user_id', $account->id)
             ->whereIn('status', [DomainStatus::Active, DomainStatus::Pending, DomainStatus::Failed])
             ->orderBy('id')
@@ -1137,16 +1158,55 @@ class DomainService
     }
 
     /**
-     * Queue the (re)configuration of the website. It is served over HTTPS
-     * only while its certificate is active. A pointer tells the agent what
+     * A website was put on the server outside the queue while it was being
+     * deleted, which may have brought it back: take it off again. When the
+     * account has added it anew meanwhile, that one is applied instead.
+     * Callers hold a transaction.
+     */
+    public function removeLeftover(string $name, int $accountId, ?User $actor): void
+    {
+        $account = User::query()->find($accountId);
+
+        if ($account === null || $account->status === AccountStatus::Deleting) {
+            return;
+        }
+
+        $domain = Domain::query()->where('user_id', $account->id)->where('name', $name)->lockForUpdate()->first();
+
+        if ($domain !== null && $domain->status !== DomainStatus::Deleting) {
+            $this->reapplyWebsite($domain, $actor);
+
+            return;
+        }
+
+        // While it still has subdomains or pointers, its own removal is yet
+        // to come ({@see completeRemoval()}).
+        if ($domain === null || ! $domain->children()->exists()) {
+            $this->tasks->dispatch('web.remove_domain', ['username' => $account->username, 'domain' => $name], $account, $actor);
+        }
+    }
+
+    /**
+     * Queue the (re)configuration of the website ({@see agentParams()}).
+     */
+    private function dispatchApply(Domain $domain, User $account, ?User $actor, string $action = 'web.apply_domain', bool $defaultPage = true, bool $certificateOptional = false): void
+    {
+        $this->tasks->dispatch($action, $this->agentParams($domain, $account, $defaultPage, $certificateOptional), $account, $actor);
+    }
+
+    /**
+     * The website as the agent's `web.apply_domain` expects it. It is served
+     * over HTTPS only while its certificate is active. A pointer tells the agent what
      * it does and which domain it belongs to; redirects are only sent when
      * there are any, so the payload of a plain website stays as it was.
      * The agent writes a default page into a folder it makes for the
      * website, unless defaultPage is off, and refuses a website whose
      * certificate is not on the server, unless certificateOptional is on:
      * then it serves it over HTTP.
+     *
+     * @return array<string, mixed>
      */
-    private function dispatchApply(Domain $domain, User $account, ?User $actor, string $action = 'web.apply_domain', bool $defaultPage = true, bool $certificateOptional = false): void
+    public function agentParams(Domain $domain, User $account, bool $defaultPage = true, bool $certificateOptional = false): array
     {
         $ssl = $domain->hasActiveSsl();
 
@@ -1226,10 +1286,13 @@ class DomainService
 
             // An alias shows its domain's folder with its web settings:
             // the same error pages, and the same folders ask for a login.
+            // So it has its Nginx rules and the administrator's additions.
             $website = $domain->type === DomainType::Pointer ? $domain->parent : $domain;
 
             if ($website !== null) {
                 $params += WebSettings::forAgent($website);
+                $params += NginxRules::forAgent($website, $this->serverSettings->phpUploadLimit());
+                $params += $website->config?->forAgent() ?? [];
             }
         }
 
@@ -1261,7 +1324,7 @@ class DomainService
             $params['ipv6'] = $account->ipv6Address->address;
         }
 
-        $this->tasks->dispatch($action, $params, $account, $actor);
+        return $params;
     }
 
     /**
@@ -1356,6 +1419,35 @@ class DomainService
                     : __("This account's package allows :limit pointers.", $replace),
             },
         ]);
+    }
+
+    /**
+     * Only a domain or subdomain has web settings of its own; a pointer
+     * shows its domain's. Changes may follow each other before the agent
+     * applied the first: the single queue worker runs the website's tasks
+     * in order, and each carries all of its settings.
+     *
+     * @throws ValidationException
+     */
+    public function ensureWebSettingsCanChange(Domain $website, string $errorKey): void
+    {
+        if (! $website->hasOwnFolder()) {
+            throw ValidationException::withMessages([
+                $errorKey => __('A pointer uses the web settings of its domain.'),
+            ]);
+        }
+
+        if ($website->status === DomainStatus::Deleting) {
+            throw ValidationException::withMessages([
+                $errorKey => __('This domain is being deleted.'),
+            ]);
+        }
+
+        if ($website->ssl_status?->isBusy()) {
+            throw ValidationException::withMessages([
+                $errorKey => __('Wait until the SSL certificate has been installed or removed.'),
+            ]);
+        }
     }
 
     /**

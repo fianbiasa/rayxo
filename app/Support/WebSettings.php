@@ -65,7 +65,7 @@ final class WebSettings
      * "/" or folders below the document root of letters, digits and ._-
      * that do not start with a dot.
      */
-    public const PROTECTED_PATH_PATTERN = '/^(?:\/|(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99})+)$/';
+    public const PROTECTED_PATH_PATTERN = '/^(?:\/|(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99})+)$/D';
 
     /**
      * What the browser shows when it asks for the login: no quotes,

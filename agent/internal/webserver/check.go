@@ -3,7 +3,8 @@ package webserver
 import "rayxo/agent/internal/drift"
 
 // CheckDomain renders every file RAYXO writes for a domain and its account —
-// the Nginx and Apache vhosts, the PHP-FPM pool section and master, the
+// the Nginx and Apache vhosts with the files they include, the PHP-FPM pool
+// section and master, the
 // php-guard prepend, the password-protected-folder htpasswd files, and the
 // suspended page when the account is suspended — and reports where the files
 // on disk differ, without changing anything. Reads are safe without the write
@@ -32,6 +33,21 @@ func (m *Manager) CheckDomain(site Site) (drift.Report, error) {
 		}
 
 		report.Add(drift.CompareFile("apache-vhost", m.apacheVhost(site.User, site.Domain), apache))
+	}
+
+	routes, err := m.routeChanges(site, data)
+	if err != nil {
+		return drift.Report{}, err
+	}
+
+	for _, change := range routes {
+		report.Add(drift.CompareFile("nginx-route", change.path, change.content))
+	}
+
+	for _, change := range m.customChanges(site) {
+		if change.content != nil {
+			report.Add(drift.CompareFile("custom-config", change.path, change.content))
+		}
 	}
 
 	// htpasswd of the domain's password-protected folders. Only the files

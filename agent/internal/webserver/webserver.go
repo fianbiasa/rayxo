@@ -39,6 +39,7 @@ var (
 	// ErrConfigRejected means Nginx or Apache refused the new configuration.
 	// The files were restored to what they were before and the services
 	// were not reloaded.
+	// It is a *RejectedError, which has the server's own explanation.
 	ErrConfigRejected = errors.New("the web server rejected the configuration")
 	// ErrPoolRejected means PHP-FPM refused a new pool configuration, which
 	// was not installed.
@@ -47,6 +48,21 @@ var (
 	// certificate yet. Nothing was changed.
 	ErrNoCertificate = errors.New("the domain has no certificate")
 )
+
+// RejectedError is an ErrConfigRejected with what the server said about it.
+type RejectedError struct {
+	// Unit is the service that refused, nginx or apache2.
+	Unit string
+	// Output names files of the server and quotes their lines, so it is for
+	// administrators only.
+	Output string
+}
+
+func (e *RejectedError) Error() string {
+	return fmt.Sprintf("%v (%s)", ErrConfigRejected, e.Unit)
+}
+
+func (e *RejectedError) Unwrap() error { return ErrConfigRejected }
 
 // Config holds every location the Manager reads or writes and the
 // operations it needs from the system, so tests can run without root.
@@ -357,6 +373,24 @@ type Site struct {
 	// the other functions that start programs stay disabled. An alias
 	// carries that of the website it shows.
 	ProcOpen bool
+	// Headers, Routes and StaticFolders are the site's Nginx rules
+	// (rules.go). An alias carries those of the website it shows; a forward
+	// has none.
+	Headers       []HeaderRule
+	Routes        []Route
+	StaticFolders []StaticFolder
+	// AppMaxBodyMB is the largest upload Nginx passes to the site's app, in
+	// MB, and AppTimeout how many seconds it waits for its answer; 0 is the
+	// default. AppStreaming passes on what the app sends at once. They do
+	// nothing on a site without an app.
+	AppMaxBodyMB int
+	AppTimeout   int
+	AppStreaming bool
+	// CustomNginx and CustomApache are the administrator's additions to the
+	// site's vhosts, as configuration. Only an administrator may write
+	// them: both servers read them as root.
+	CustomNginx  string
+	CustomApache string
 	// Suspended answers every request with the page of a suspended
 	// account: the website reached a limit of its own. An alias carries
 	// that of the website it shows.
@@ -495,6 +529,10 @@ func (s Site) Validate() error {
 	}
 
 	if err := validateWebSettings(site); err != nil {
+		return err
+	}
+
+	if err := validateRules(site); err != nil {
 		return err
 	}
 
@@ -808,10 +846,10 @@ func (m *Manager) removeDomainVhosts(ctx context.Context, user, domain string) e
 		return err
 	}
 
-	changes := []fileChange{
+	changes := append([]fileChange{
 		{path: m.nginxVhost(user, domain)},
 		{path: m.apacheVhost(user, domain)},
-	}
+	}, m.ruleFileRemovals(user, domain)...)
 
 	for _, path := range htpasswd {
 		changes = append(changes, fileChange{path: path, mode: 0o640, gid: gid})
@@ -996,7 +1034,15 @@ func (m *Manager) removeVhosts(ctx context.Context, user string) ([]string, erro
 				continue
 			}
 
-			changes = append(changes, fileChange{path: path})
+			change := fileChange{path: path}
+
+			// A rejected change puts the file back as it was, and these may
+			// hold passwords.
+			if strings.HasPrefix(entry.Name(), customFilePrefix) && strings.HasSuffix(entry.Name(), ".inc") {
+				change.mode = 0o600
+			}
+
+			changes = append(changes, change)
 
 			domain, ok := strings.CutSuffix(entry.Name(), ".conf")
 			if ok && validate.Domain(domain) == nil && !slices.Contains(domains, domain) {
@@ -1082,6 +1128,11 @@ func (m *Manager) applyVhosts(ctx context.Context, site Site) error {
 		}
 	}
 
+	routes, err := m.routeChanges(site, data)
+	if err != nil {
+		return err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1098,6 +1149,8 @@ func (m *Manager) applyVhosts(ctx context.Context, site Site) error {
 		return err
 	}
 
+	changes = append(changes, m.customChanges(site)...)
+	changes = append(changes, routes...)
 	changes = append(changes,
 		fileChange{path: m.nginxVhost(site.User, site.Domain), content: nginx},
 		fileChange{path: m.apacheVhost(site.User, site.Domain), content: apache},

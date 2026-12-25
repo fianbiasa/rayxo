@@ -60,7 +60,7 @@ func (m *Manager) commit(ctx context.Context, changes []fileChange, services ...
 	}
 
 	for _, svc := range services {
-		_, err := m.cfg.Run(ctx, svc.test[0], svc.test[1:]...)
+		output, err := m.cfg.Run(ctx, svc.test[0], svc.test[1:]...)
 		if err == nil {
 			continue
 		}
@@ -78,7 +78,7 @@ func (m *Manager) commit(ctx context.Context, changes []fileChange, services ...
 				svc.unit, errors.Join(err, restoreErr))
 		}
 
-		return fmt.Errorf("%w (%s)", ErrConfigRejected, svc.unit)
+		return &RejectedError{Unit: svc.unit, Output: strings.TrimSpace(string(output))}
 	}
 
 	for _, svc := range services {

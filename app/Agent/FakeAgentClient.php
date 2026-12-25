@@ -154,6 +154,11 @@ final class FakeAgentClient implements AgentClient
                 'nameservers' => DnsSource::query()->exists() ? ['ns1.example.test', 'ns2.example.test'] : [],
                 'simulated' => true,
             ],
+            'web.show_domain' => [
+                'nginx' => "server {\n    listen 80;\n    server_name ".($params['domain'] ?? 'example.com').";\n}\n",
+                'apache' => "<VirtualHost *:8080>\n    ServerName ".($params['domain'] ?? 'example.com')."\n</VirtualHost>\n",
+                'simulated' => true,
+            ],
             'web.check_domain', 'dns.check_zone', 'mail.check_sieve', 'waf.check',
             'account.check_slice', 'redis.check', 'nodeapp.check', 'pyapp.check', 'panel.check_login_domain' => ['targets' => [], 'simulated' => true],
             'nodeapp.provision', 'nodeapp.deprovision', 'nodeapp.restart' => ['simulated' => true],

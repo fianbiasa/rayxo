@@ -21,7 +21,7 @@ import (
 	"rayxo/agent/internal/webserver"
 )
 
-var webMethodNames = []string{"web.apply_domain", "web.remove_domain", "php.remove_pool", "php.versions", "ssl.issue", "ssl.install", "ssl.delete", "ssl.expiry"}
+var webMethodNames = []string{"web.apply_domain", "web.remove_domain", "web.show_domain", "php.remove_pool", "php.versions", "ssl.issue", "ssl.install", "ssl.delete", "ssl.expiry"}
 
 // webEnv runs the web methods against a fake account system and a real
 // webserver.Manager whose files live in a temporary directory and whose
@@ -110,7 +110,8 @@ func (e *webEnv) run(_ context.Context, program string, args ...string) ([]byte,
 	e.programs = append(e.programs, name+" "+args[0])
 
 	if slices.Contains(e.failing, name) {
-		return nil, &runner.Error{Program: program, ExitCode: 1, Output: "emerg: unexpected }", Err: errors.New("exit status 1")}
+		// Like runner.Run: the output comes back beside the error.
+		return []byte("emerg: unexpected }\n"), &runner.Error{Program: program, ExitCode: 1, Output: "emerg: unexpected }", Err: errors.New("exit status 1")}
 	}
 
 	if name == "certbot" {
@@ -213,7 +214,7 @@ func TestWebMethodsLockTheAccount(t *testing.T) {
 	env := newWebEnv(t)
 
 	for name, method := range webMethods(env.system, env.web) {
-		if name == "php.versions" || name == "ssl.expiry" {
+		if name == "php.versions" || name == "ssl.expiry" || name == "web.show_domain" {
 			// Only reads, so it locks nothing (checked in its own test).
 			continue
 		}
@@ -592,6 +593,7 @@ func TestWebMethodsNeedAnExistingManagedAccount(t *testing.T) {
 	params := map[string]map[string]string{
 		"web.apply_domain":  applyParams("example.com", "8.4"),
 		"web.remove_domain": {"username": "budi", "domain": "example.com"},
+		"web.show_domain":   {"username": "budi", "domain": "example.com"},
 		"php.remove_pool":   {"username": "budi", "php_version": "8.4"},
 		"ssl.issue":         {"username": "budi", "domain": "example.com"},
 		"ssl.delete":        {"username": "budi", "domain": "example.com"},
@@ -638,6 +640,79 @@ func TestApplyDomainReportsARejectedConfiguration(t *testing.T) {
 	if _, err := os.Stat(env.cfg.NginxDir + "/budi/example.com.conf"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the rejected vhost was kept (%v)", err)
 	}
+}
+
+// The administrator who adds to a website's configuration is told what the
+// web server refused, which names files of the server. Its owner never is.
+func TestOnlyTheAdministratorSeesWhyAConfigurationWasRejected(t *testing.T) {
+	env := newWebEnv(t)
+	env.failing = []string{"nginx"}
+
+	params := map[string]any{"username": "budi", "domain": "example.com", "php_version": "8.4", "custom_nginx": "nonsense"}
+
+	_, err := env.call("web.apply_domain", params)
+
+	agentErr := assertCode(t, err, rpc.CodeActionFailed)
+	if strings.Contains(agentErr.Message, "emerg") || !strings.Contains(agentErr.Message, "ask them to look at it") {
+		t.Errorf("the owner reads %q", agentErr.Message)
+	}
+
+	params["explain_rejection"] = true
+	_, err = env.call("web.apply_domain", params)
+
+	agentErr = assertCode(t, err, rpc.CodeActionFailed)
+	if agentErr.Message != "emerg: unexpected }" {
+		t.Errorf("the administrator reads %q", agentErr.Message)
+	}
+
+	if data, ok := agentErr.Data.(map[string]string); !ok || data["reason"] != "rejected" || data["server"] != "nginx" {
+		t.Errorf("data = %v", agentErr.Data)
+	}
+}
+
+func TestApplyDomainSetsUpTheNginxRules(t *testing.T) {
+	env := newWebEnv(t)
+
+	params := map[string]any{
+		"username": "budi", "domain": "example.com", "php_version": "8.4", "node_app": true,
+		"headers":         []map[string]any{{"path": "/", "name": "X-Frame-Options", "value": "DENY"}},
+		"routes":          []map[string]any{{"path": "/api", "target": "api.example.com"}},
+		"static_folders":  []map[string]any{{"path": "/_next/static", "folder": ".next/static", "cache_seconds": 3600}},
+		"app_max_body_mb": 700, "app_timeout": 900, "app_streaming": true,
+		"custom_nginx": "# from the administrator",
+	}
+
+	if _, err := env.call("web.apply_domain", params); err != nil {
+		t.Fatalf("apply failed: %v", err)
+	}
+
+	result, err := env.call("web.show_domain", map[string]string{"username": "budi", "domain": "example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var shown struct{ Nginx, Apache string }
+	if err := json.Unmarshal(result, &shown); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{
+		`add_header X-Frame-Options "DENY" always;`, "/budi/route.api.example.com.in[c];", "/public_html/.next/static/$rayxo_static;",
+		`"public, max-age=3600";`, "client_max_body_size 700m;", "proxy_read_timeout 900s;", "proxy_buffering off;", "custom.example.com.inc;",
+	} {
+		if !strings.Contains(shown.Nginx, want) {
+			t.Errorf("the vhost does not contain %q:\n%s", want, shown.Nginx)
+		}
+	}
+
+	// An app has no Apache vhost.
+	if shown.Apache != "" {
+		t.Errorf("Apache = %q", shown.Apache)
+	}
+
+	params["routes"] = []map[string]any{{"path": "/api", "target": "../sari/shop.com"}}
+	_, err = env.call("web.apply_domain", params)
+	assertCode(t, err, rpc.CodeInvalidParams)
 }
 
 func TestApplyDomainReportsARejectedPool(t *testing.T) {

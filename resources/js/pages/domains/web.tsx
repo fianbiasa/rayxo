@@ -63,6 +63,7 @@ import {
     update as updatePythonApp,
 } from '@/routes/domains/python-app';
 import { update as updateHotlink } from '@/routes/domains/hotlink';
+import { show as showNginxRules } from '@/routes/domains/nginx';
 import { update as updateMimeTypes } from '@/routes/domains/mime-types';
 import { update as updatePhpExtensions } from '@/routes/domains/php-extensions';
 import { update as updateProcOpen } from '@/routes/domains/proc-open';
@@ -253,10 +254,15 @@ export default function DomainWebSettings({
                 })}
             />
 
-            <div>
+            <div className="flex flex-wrap gap-2">
                 <Button variant="ghost" size="sm" asChild className="-ml-2">
                     <Link href={domainsIndex()}>
                         <ArrowLeft /> {t('Domain names')}
+                    </Link>
+                </Button>
+                <Button variant="ghost" size="sm" asChild>
+                    <Link href={showNginxRules(domain.id)}>
+                        {t('Nginx rules')}
                     </Link>
                 </Button>
             </div>
@@ -315,7 +321,7 @@ export default function DomainWebSettings({
                         })}
                     </span>{' '}
                     {t(
-                        'Visitors reach the app directly, so only protected folders and website limits apply to it. The other settings are kept and work again once the app is off: error pages, hotlink protection, MIME types, PHP extensions, CGI, proc_open, ModSecurity and URL redirects.',
+                        'Visitors reach the app directly, so only protected folders, website limits and the Nginx rules apply to it. The other settings are kept and work again once the app is off: error pages, hotlink protection, MIME types, PHP extensions, CGI, proc_open, ModSecurity and URL redirects.',
                     )}
                 </div>
             )}

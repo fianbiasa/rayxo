@@ -25,6 +25,7 @@ type webServer interface {
 	ApplyDomain(ctx context.Context, site webserver.Site) (documentRoot string, err error)
 	HasSiteCertificate(site webserver.Site) bool
 	CheckDomain(site webserver.Site) (drift.Report, error)
+	Vhosts(user, domain string) (nginx, apache string, err error)
 	RemoveDomain(ctx context.Context, user, domain string) error
 	RemovePool(ctx context.Context, user, version string) error
 	IssueCertificate(ctx context.Context, user, domain string) (webserver.Certificate, error)
@@ -84,6 +85,26 @@ type applyDomainParams struct {
 	CGI bool `json:"cgi"`
 	// ProcOpen lets the website's PHP start programs with proc_open.
 	ProcOpen bool `json:"proc_open"`
+	// Headers, Routes and StaticFolders are the website's Nginx rules:
+	// response headers by path, paths another website of the account
+	// answers, and folders Nginx serves from disk instead of the app.
+	Headers       []headerParams       `json:"headers"`
+	Routes        []routeParams        `json:"routes"`
+	StaticFolders []staticFolderParams `json:"static_folders"`
+	// AppMaxBodyMB is the largest upload the app takes, AppTimeout how many
+	// seconds it has to answer (0 is the default for both), and AppStreaming
+	// passes on what it sends at once.
+	AppMaxBodyMB int  `json:"app_max_body_mb"`
+	AppTimeout   int  `json:"app_timeout"`
+	AppStreaming bool `json:"app_streaming"`
+	// CustomNginx and CustomApache are the administrator's additions to the
+	// website's configuration, which the panel takes from administrators
+	// only: the web servers read them as root.
+	CustomNginx  string `json:"custom_nginx"`
+	CustomApache string `json:"custom_apache"`
+	// ExplainRejection says in the error what the web server refused, with
+	// its files and lines: only for an administrator who waits for it.
+	ExplainRejection bool `json:"explain_rejection"`
 	// Suspended shows the unavailable page instead of the website, which
 	// reached a limit of its own.
 	Suspended bool `json:"suspended"`
@@ -136,6 +157,28 @@ type hotlinkParams struct {
 type mimeTypeParams struct {
 	Extension string `json:"extension"`
 	Type      string `json:"type"`
+}
+
+// headerParams are one response header of web.apply_domain.
+type headerParams struct {
+	Path  string `json:"path"`
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// routeParams are one path of web.apply_domain that another website of the
+// account answers.
+type routeParams struct {
+	Path   string `json:"path"`
+	Target string `json:"target"`
+}
+
+// staticFolderParams are one folder of web.apply_domain that Nginx serves
+// from disk, on a website that runs an app.
+type staticFolderParams struct {
+	Path         string `json:"path"`
+	Folder       string `json:"folder"`
+	CacheSeconds int    `json:"cache_seconds"`
 }
 
 // redirectParams are one URL redirect of web.apply_domain.
@@ -197,6 +240,21 @@ func (p applyDomainParams) site(user sysuser.User) webserver.Site {
 		mimeTypes[i] = webserver.MIMEType(mime)
 	}
 
+	headers := make([]webserver.HeaderRule, len(p.Headers))
+	for i, header := range p.Headers {
+		headers[i] = webserver.HeaderRule(header)
+	}
+
+	routes := make([]webserver.Route, len(p.Routes))
+	for i, route := range p.Routes {
+		routes[i] = webserver.Route(route)
+	}
+
+	staticFolders := make([]webserver.StaticFolder, len(p.StaticFolders))
+	for i, static := range p.StaticFolders {
+		staticFolders[i] = webserver.StaticFolder(static)
+	}
+
 	return webserver.Site{
 		User:                 user.Name,
 		UID:                  user.UID,
@@ -221,6 +279,14 @@ func (p applyDomainParams) site(user sysuser.User) webserver.Site {
 		PHPExtensions:        p.PHPExtensions,
 		CGI:                  p.CGI,
 		ProcOpen:             p.ProcOpen,
+		Headers:              headers,
+		Routes:               routes,
+		StaticFolders:        staticFolders,
+		AppMaxBodyMB:         p.AppMaxBodyMB,
+		AppTimeout:           p.AppTimeout,
+		AppStreaming:         p.AppStreaming,
+		CustomNginx:          p.CustomNginx,
+		CustomApache:         p.CustomApache,
 		Suspended:            p.Suspended,
 		IPv4Address:          p.IPv4,
 		IPv6Address:          p.IPv6,
@@ -297,6 +363,7 @@ func webMethods(system accountSystem, web webServer) map[string]rpc.Method {
 	return map[string]rpc.Method{
 		"web.apply_domain":  {Handler: actions.applyDomain, LockKey: webLockKey[applyDomainParams]},
 		"web.check_domain":  {Handler: actions.checkDomainDrift, LockKey: webLockKey[applyDomainParams]},
+		"web.show_domain":   {Handler: actions.showDomain},
 		"web.remove_domain": {Handler: actions.removeDomain, LockKey: webLockKey[domainParams]},
 		"php.remove_pool":   {Handler: actions.removePool, LockKey: webLockKey[removePoolParams]},
 		"php.versions":      {Handler: actions.phpVersions},
@@ -368,7 +435,7 @@ func (w webActions) applyDomain(ctx context.Context, raw json.RawMessage) (any, 
 
 	documentRoot, err := w.web.ApplyDomain(ctx, site)
 	if err != nil {
-		return nil, webError(err, params.Domain)
+		return nil, rejectionError(err, params)
 	}
 
 	return domainInfo{Domain: params.Domain, DocumentRoot: documentRoot, WithoutCertificate: missing}, nil
@@ -393,6 +460,62 @@ func (w webActions) checkDomainDrift(ctx context.Context, raw json.RawMessage) (
 	}
 
 	return report, nil
+}
+
+// rejectionError is webError for a website's own configuration. A website
+// with additions of the administrator may be refused because of them, which
+// its owner cannot see or change; the administrator who asked is told what
+// the web server said.
+func rejectionError(err error, params applyDomainParams) error {
+	rejected, ok := errors.AsType[*webserver.RejectedError](err)
+	if !ok {
+		return webError(err, params.Domain)
+	}
+
+	if params.ExplainRejection {
+		output := []rune(rejected.Output)
+		if len(output) > 1500 {
+			output = append(output[:1500], '…')
+		}
+
+		return &rpc.Error{Code: rpc.CodeActionFailed, Message: string(output), Data: map[string]string{"reason": "rejected", "server": rejected.Unit}}
+	}
+
+	if params.CustomNginx != "" || params.CustomApache != "" {
+		return rpc.Errorf(rpc.CodeActionFailed,
+			"the web server rejected the configuration for %s; the administrator of the server added settings of their own to it, so ask them to look at it", params.Domain)
+	}
+
+	return webError(err, params.Domain)
+}
+
+// vhostsInfo is the result of web.show_domain.
+type vhostsInfo struct {
+	Nginx  string `json:"nginx"`
+	Apache string `json:"apache"`
+}
+
+// showDomain implements web.show_domain {username, domain}: the website's
+// configuration as the web servers read it now, empty for a server it has
+// none on. For administrators, who add to it; it changes nothing, so it locks
+// nothing.
+func (w webActions) showDomain(ctx context.Context, raw json.RawMessage) (any, error) {
+	params, err := decodeWebParams[domainParams](raw)
+	if err != nil {
+		return nil, err
+	}
+
+	user, err := w.checkDomain(ctx, params.Username, params.Domain)
+	if err != nil {
+		return nil, err
+	}
+
+	nginx, apache, err := w.web.Vhosts(user.Name, params.Domain)
+	if err != nil {
+		return nil, err
+	}
+
+	return vhostsInfo{Nginx: nginx, Apache: apache}, nil
 }
 
 // removeDomain implements web.remove_domain: it removes the domain's Nginx
