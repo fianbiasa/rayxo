@@ -54,10 +54,18 @@ func (m *Manager) ScanAndQuarantine(ctx context.Context, path, source string) (S
 		return ScanResult{}, err
 	}
 
+	// A file that cannot be moved, such as one its account goes on writing to,
+	// must not keep the others where they are.
+	var failed []error
+
 	for _, d := range result.Infected {
 		if err := m.QuarantineFile(d.File, d.Virus, source, nil); err != nil {
-			return ScanResult{}, fmt.Errorf("quarantine %s: %w", d.File, err)
+			failed = append(failed, fmt.Errorf("quarantine %s: %w", d.File, err))
 		}
+	}
+
+	if len(failed) > 0 {
+		return ScanResult{}, errors.Join(failed...)
 	}
 
 	return result, nil

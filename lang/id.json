@@ -3980,7 +3980,7 @@
     "Move to quarantine": "Pindahkan ke karantina",
     "Mark as safe": "Tandai aman",
     ":shown of :total files are shown. Handle these first; the others follow.": ":shown dari :total file ditampilkan. Selesaikan yang ini dulu; sisanya menyusul.",
-    "There are more such files in :accounts. Handle these first, then check every website again.": "Masih ada file seperti ini di :accounts. Selesaikan yang ini dulu, lalu periksa semua website lagi.",
+    "Accounts with more such files than are listed: :accounts. Handle what is listed, then check every website again.": "Akun dengan file seperti ini lebih banyak dari yang ditampilkan: :accounts. Selesaikan yang tampil, lalu periksa semua website lagi.",
     "Move this file to quarantine?": "Pindahkan file ini ke karantina?",
     "Mark this file as safe?": "Tandai file ini aman?",
     "The website can no longer use this file. If it belongs to the website itself and only had something added to it, the website can stop working; you can put the file back from the quarantine below.": "Website tidak bisa memakai file ini lagi. Kalau file ini memang bagian dari website dan hanya disisipi sesuatu, website bisa berhenti bekerja; kamu bisa mengembalikannya dari karantina di bawah.",

@@ -63,9 +63,17 @@ class SecurityToolsTest extends TestCase
     }
 
     /**
+     * @return array<string, array{string, string, array<string, mixed>}>
+     */
+    public static function requests(): array
+    {
+        return array_map(fn (array $change): array => array_slice($change, 0, 3), self::changes());
+    }
+
+    /**
      * @param  array<string, mixed>  $input
      */
-    #[DataProvider('changes')]
+    #[DataProvider('requests')]
     public function test_only_administrators_change_the_tools(string $verb, string $route, array $input): void
     {
         $agent = $this->app->instance(AgentClient::class, new FakeAgentClient);

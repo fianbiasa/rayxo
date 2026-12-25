@@ -187,6 +187,26 @@ func TestQuarantineFileTakesOnlyTheContentThatWasFound(t *testing.T) {
 	}
 }
 
+func TestAFileThatCannotBeMovedDoesNotKeepTheOthers(t *testing.T) {
+	m, rec := newManager(t)
+
+	folder := filepath.Join(m.cfg.HomeDir, "budi")
+	other := filepath.Join(folder, "b.php")
+	if err := errors.Join(os.MkdirAll(folder, 0o755), os.WriteFile(other, []byte("evil"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+
+	gone := filepath.Join(folder, "a.php")
+	rec.scanOut = []byte(gone + ": Shell FOUND\n" + other + ": Shell FOUND\n")
+
+	if _, err := m.ScanAndQuarantine(context.Background(), folder, "on-demand"); err == nil || !strings.Contains(err.Error(), "a.php") {
+		t.Errorf("got %v, want the file that could not be moved", err)
+	}
+	if entries, err := m.QuarantineList(); err != nil || len(entries) != 1 || entries[0].OriginalPath != other {
+		t.Errorf("got %+v, %v; want the other file in the quarantine", entries, err)
+	}
+}
+
 func contentOf(text string) *Content {
 	sum := sha256.Sum256([]byte(text))
 
