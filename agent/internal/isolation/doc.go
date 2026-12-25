@@ -28,7 +28,11 @@
 // panel's nginx and proves that the shell is the account in its SSH jail and
 // slice with nothing of the agent's, that only the panel's page opens one,
 // once per ticket, and that turning SSH off or suspending the account ends
-// it.
+// it. A tenth gives websites Nginx rules and an administrator's own
+// configuration and proves that headers, paths another website answers, an
+// app's static folders and its limits work over HTTP and HTTPS, that none of
+// them opens a folder with a password, shows PHP as text or follows a link out
+// of the account, and that what a web server refuses changes nothing.
 //
 // One more test is for a server installed with --mode dns-server, where the
 // others do not apply: it runs two PowerDNS servers of its own as hosting

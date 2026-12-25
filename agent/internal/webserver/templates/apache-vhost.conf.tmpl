@@ -104,4 +104,9 @@
         Require all granted
     </Directory>
 {{- end}}
+{{- if .SiteApache}}
+
+    # The administrator's additions for this website.
+    Include {{.SiteApache}}
+{{- end}}
 {{- end}}

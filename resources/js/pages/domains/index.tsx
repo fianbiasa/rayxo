@@ -16,6 +16,7 @@ import {
     ShieldAlert,
     SlidersHorizontal,
     Trash2,
+    Waypoints,
     X,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -70,6 +71,7 @@ import { update as updateForceHttps } from '@/routes/domains/force-https';
 import { update as updateDocumentRoot } from '@/routes/domains/document-root';
 import { update as updatePhpEnabled } from '@/routes/domains/php-enabled';
 import { show as showLogs } from '@/routes/domains/logs';
+import { show as showNginxRules } from '@/routes/domains/nginx';
 import { show as showWebSettings } from '@/routes/domains/web';
 import { update as updateWww } from '@/routes/domains/www';
 import { update as updatePhpVersion } from '@/routes/domains/php';
@@ -100,6 +102,7 @@ type DomainRow = {
         ftp_accounts: number;
         apps: number;
         site_entries: number;
+        routes: string[];
     };
     php_version: string;
     php_settings: Record<string, string>;
@@ -899,6 +902,13 @@ function RowActions({
                     )}
                     {canEditWeb && (
                         <DropdownMenuItem asChild>
+                            <Link href={showNginxRules(domain.id)}>
+                                <Waypoints /> {t('Nginx rules…')}
+                            </Link>
+                        </DropdownMenuItem>
+                    )}
+                    {canEditWeb && (
+                        <DropdownMenuItem asChild>
                             <Link href={showLogs(domain.id)}>
                                 <ScrollText /> {t('Logs & statistics…')}
                             </Link>
@@ -1564,6 +1574,18 @@ function deletedWith(
                 ':count site on the WordPress or Apps page; its files and database stay|:count sites on the WordPress and Apps pages; their files and databases stay',
                 deleted.site_entries,
             ),
+        });
+    }
+
+    if (deleted.routes.length > 0) {
+        lines.push({
+            key: 'routes',
+            text: tc(
+                'A path of another website that it answers: :paths|Paths of other websites that it answers: :paths',
+                deleted.routes.length,
+                { paths: deleted.routes.join(', ') },
+            ),
+            danger: true,
         });
     }
 

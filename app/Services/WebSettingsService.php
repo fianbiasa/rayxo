@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Agent\AgentClient;
 use App\Agent\AgentException;
 use App\Enums\AccountStatus;
-use App\Enums\DomainStatus;
 use App\Enums\ModSecurityMode;
 use App\Models\Domain;
 use App\Models\ProtectedDirectory;
@@ -67,7 +66,7 @@ class WebSettingsService
      */
     public function saveErrorPage(Domain $website, int $status, string $content, User $actor): void
     {
-        $this->ensureCanChange($website, 'content');
+        $this->domains->ensureWebSettingsCanChange($website, 'content');
 
         if ($website->account->status !== AccountStatus::Active) {
             throw ValidationException::withMessages([
@@ -108,7 +107,7 @@ class WebSettingsService
      */
     public function removeErrorPage(Domain $website, int $status, User $actor): void
     {
-        $this->ensureCanChange($website, 'status');
+        $this->domains->ensureWebSettingsCanChange($website, 'status');
 
         DB::transaction(function () use ($website, $status, $actor): void {
             $locked = $this->lock($website);
@@ -139,7 +138,7 @@ class WebSettingsService
      */
     public function protectDirectory(Domain $website, string $path, string $realm, User $actor): ProtectedDirectory
     {
-        $this->ensureCanChange($website, 'path');
+        $this->domains->ensureWebSettingsCanChange($website, 'path');
 
         try {
             return DB::transaction(function () use ($website, $path, $realm, $actor): ProtectedDirectory {
@@ -179,7 +178,7 @@ class WebSettingsService
     {
         $website = $directory->domain;
 
-        $this->ensureCanChange($website, 'path');
+        $this->domains->ensureWebSettingsCanChange($website, 'path');
 
         DB::transaction(function () use ($directory, $website, $actor): void {
             $locked = $this->lock($website);
@@ -205,7 +204,7 @@ class WebSettingsService
     {
         $website = $directory->domain;
 
-        $this->ensureCanChange($website, 'username');
+        $this->domains->ensureWebSettingsCanChange($website, 'username');
 
         try {
             return DB::transaction(function () use ($directory, $website, $username, $password, $actor): ProtectedDirectoryUser {
@@ -249,7 +248,7 @@ class WebSettingsService
         $directory = $login->protectedDirectory;
         $website = $directory->domain;
 
-        $this->ensureCanChange($website, 'password');
+        $this->domains->ensureWebSettingsCanChange($website, 'password');
 
         DB::transaction(function () use ($login, $directory, $website, $password, $actor): void {
             $locked = $this->lock($website);
@@ -278,7 +277,7 @@ class WebSettingsService
         $directory = $login->protectedDirectory;
         $website = $directory->domain;
 
-        $this->ensureCanChange($website, 'username');
+        $this->domains->ensureWebSettingsCanChange($website, 'username');
 
         DB::transaction(function () use ($login, $directory, $website, $actor): void {
             $locked = $this->lock($website);
@@ -385,7 +384,7 @@ class WebSettingsService
      */
     private function update(Domain $website, string $column, mixed $value, string $action, User $actor): void
     {
-        $this->ensureCanChange($website, $column);
+        $this->domains->ensureWebSettingsCanChange($website, $column);
 
         DB::transaction(function () use ($website, $column, $value, $action, $actor): void {
             $locked = $this->lock($website);
@@ -404,35 +403,6 @@ class WebSettingsService
                 'username' => $locked->account->username,
             ], $actor);
         });
-    }
-
-    /**
-     * Only a domain or subdomain has web settings of its own; a pointer
-     * shows its domain's. Changes may follow each other before the agent
-     * applied the first: the single queue worker runs the website's tasks
-     * in order, and each carries all of its settings.
-     *
-     * @throws ValidationException
-     */
-    private function ensureCanChange(Domain $website, string $errorKey): void
-    {
-        if (! $website->hasOwnFolder()) {
-            throw ValidationException::withMessages([
-                $errorKey => __('A pointer uses the web settings of its domain.'),
-            ]);
-        }
-
-        if ($website->status === DomainStatus::Deleting) {
-            throw ValidationException::withMessages([
-                $errorKey => __('This domain is being deleted.'),
-            ]);
-        }
-
-        if ($website->ssl_status?->isBusy()) {
-            throw ValidationException::withMessages([
-                $errorKey => __('Wait until the SSL certificate has been installed or removed.'),
-            ]);
-        }
     }
 
     /**

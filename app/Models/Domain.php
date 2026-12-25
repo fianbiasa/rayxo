@@ -10,6 +10,7 @@ use App\Enums\SslSource;
 use App\Enums\SslStatus;
 use App\Enums\WwwMode;
 use App\Services\DomainLimitService;
+use App\Support\NginxRules;
 use App\Support\PhpSettings;
 use App\Support\WebSettings;
 use Database\Factories\DomainFactory;
@@ -66,6 +67,7 @@ use Illuminate\Support\Carbon;
  * @property bool $cgi_enabled Whether the scripts in cgi-bin run, while the package allows CGI.
  * @property bool $proc_open_enabled Whether the website's PHP may start programs with proc_open, while the package allows it.
  * @property ModSecurityMode $modsecurity_mode The website's ModSecurity (WAF) override; a pointer follows its domain.
+ * @property array{headers?: list<array{path: string, name: string, value: string}>, static_folders?: list<array{path: string, folder: string, cache_seconds: int}>, max_body_mb?: int, timeout?: int, streaming?: bool}|null $nginx_rules How Nginx answers for the website ({@see NginxRules}); a pointer shows its domain's.
  * @property int|null $bandwidth_limit_mb The bandwidth the website may use in a calendar month.
  * @property int|null $disk_limit_mb The disk its folder may take.
  * @property int|null $disk_used_mb What its folder took when last measured, for a website with a disk limit.
@@ -136,6 +138,7 @@ class Domain extends Model
             'cgi_enabled' => 'boolean',
             'proc_open_enabled' => 'boolean',
             'modsecurity_mode' => ModSecurityMode::class,
+            'nginx_rules' => 'array',
             'bandwidth_limit_mb' => 'integer',
             'disk_limit_mb' => 'integer',
             'disk_used_mb' => 'integer',
@@ -219,6 +222,47 @@ class Domain extends Model
     public function protectedDirectories(): HasMany
     {
         return $this->hasMany(ProtectedDirectory::class);
+    }
+
+    /**
+     * The paths of the website that another website of the account answers.
+     *
+     * @return HasMany<DomainRoute, $this>
+     */
+    public function routes(): HasMany
+    {
+        return $this->hasMany(DomainRoute::class);
+    }
+
+    /**
+     * The paths of other websites that this one answers.
+     *
+     * @return HasMany<DomainRoute, $this>
+     */
+    public function answeredRoutes(): HasMany
+    {
+        return $this->hasMany(DomainRoute::class, 'target_id');
+    }
+
+    /**
+     * What the administrator added to the website's configuration: the
+     * newest version, which is the one in use.
+     *
+     * @return HasOne<WebsiteConfig, $this>
+     */
+    public function config(): HasOne
+    {
+        return $this->hasOne(WebsiteConfig::class)->latestOfMany();
+    }
+
+    /**
+     * Every version of it that is kept.
+     *
+     * @return HasMany<WebsiteConfig, $this>
+     */
+    public function configs(): HasMany
+    {
+        return $this->hasMany(WebsiteConfig::class);
     }
 
     /**

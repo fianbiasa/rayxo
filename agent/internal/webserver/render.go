@@ -2,6 +2,7 @@ package webserver
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -11,6 +12,8 @@ import (
 	"rayxo/agent/internal/fpmpool"
 	"rayxo/agent/internal/pyapp"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"text/template"
 )
@@ -105,6 +108,24 @@ type siteData struct {
 	App            bool
 	AppProxyTo     string
 	AppMaxBodySize string
+	// AppTimeout is how many seconds Nginx waits for the app, and
+	// AppStreaming passes on what the app sends at once.
+	AppTimeout   int
+	AppStreaming bool
+	// Headers are the response headers the site sets, and HeaderMaps pick
+	// the values of those that differ by path.
+	Headers    []headerData
+	HeaderMaps []headerMapData
+	// Rules are the site's routes and static folders, as its HTTP server
+	// sees them; tlsRules as its HTTPS server does (OverTLS).
+	Rules    []ruleData
+	tlsRules []ruleData
+	// Routed is set while a path of another website leads to the site.
+	Routed bool
+	// SiteNginx and SiteApache are the files with the administrator's
+	// additions for this website; empty for none.
+	SiteNginx  string
+	SiteApache string
 	// ModSecEngine is the SecRuleEngine value for a per-site WAF override
 	// ("Off", "DetectionOnly" or "On"); empty inherits the server-wide
 	// default, so the vhost emits no override.
@@ -128,6 +149,16 @@ type staticData struct {
 // A site's force-HTTPS rule would otherwise redirect forever.
 func (d siteData) OverTLS() siteData {
 	d.ProxyTo = d.tlsProxyTo
+	d.Rules = d.tlsRules
+
+	return d
+}
+
+// OnlyStatic is the site without its routes. A path of another website that
+// leads to it never leads on to a third one, so no two websites can send a
+// request around in circles.
+func (d siteData) OnlyStatic() siteData {
+	d.Rules = slices.DeleteFunc(slices.Clone(d.Rules), func(rule ruleData) bool { return rule.Target != "" })
 
 	return d
 }
@@ -228,6 +259,24 @@ func (m *Manager) siteData(site Site) siteData {
 	}
 
 	documentRoot := m.siteDocumentRoot(site)
+	protected := m.protectedData(site, documentRoot)
+	headers, headerMaps := headersData(site)
+
+	rules := func(overTLS bool) []ruleData {
+		return rulesData(site, documentRoot, protected, func(target string) string {
+			return m.routeInclude(site.User, target, overTLS)
+		})
+	}
+
+	var siteNginx, siteApache string
+
+	if customContent(site.CustomNginx) != nil {
+		siteNginx = m.customNginxFile(site.User, site.Domain)
+	}
+
+	if customContent(site.CustomApache) != nil {
+		siteApache = m.customApacheFile(site.User, site.Domain)
+	}
 
 	return siteData{
 		User:              site.User,
@@ -254,7 +303,7 @@ func (m *Manager) siteData(site Site) siteData {
 		Certificate:       certificate,
 		CertificateKey:    certificateKey,
 		ErrorPages:        errorPagesData(site.ErrorPages),
-		Protected:         m.protectedData(site, documentRoot),
+		Protected:         protected,
 		Hotlink:           hotlinkTemplateData(site.Domain, site.Hotlink),
 		StaticPattern:     strings.Join(StaticExtensions, "|"),
 		StaticTypes:       mimeTypesData(site.MIMETypes, isStaticExtension),
@@ -265,6 +314,14 @@ func (m *Manager) siteData(site Site) siteData {
 		App:               site.app(),
 		AppProxyTo:        appProxyTo(site),
 		AppMaxBodySize:    appMaxBodySize(site),
+		AppTimeout:        cmp.Or(site.AppTimeout, defaultAppTimeout),
+		AppStreaming:      site.AppStreaming,
+		Headers:           headers,
+		HeaderMaps:        headerMaps,
+		Rules:             rules(false),
+		tlsRules:          rules(true),
+		SiteNginx:         siteNginx,
+		SiteApache:        siteApache,
 		ModSecEngine:      site.ModSecurity.EngineDirective(),
 		ModSecAuditLog:    filepath.Join(m.cfg.LogDir, site.Domain+".modsec_audit.log"),
 		CustomNginx:       m.cfg.CustomNginx,
@@ -297,12 +354,16 @@ func appProxyTo(site Site) string {
 }
 
 // appMaxBodySize is the largest request body Nginx passes to the domain's
-// Node.js or Python app: that of a PHP website (256 MB, or its POST limit
-// when larger), as Nginx's own 1 MB would refuse an upload before it reached
-// the app.
+// Node.js or Python app: the one its owner chose, or that of a PHP website
+// (256 MB, or its POST limit when larger), as Nginx's own 1 MB would refuse
+// an upload before it reached the app.
 func appMaxBodySize(site Site) string {
 	if !site.NodeApp && !site.PythonApp {
 		return ""
+	}
+
+	if site.AppMaxBodyMB > 0 {
+		return strconv.Itoa(site.AppMaxBodyMB) + "m"
 	}
 
 	return clientMaxBodySize(site.PHPSettings)

@@ -11,6 +11,7 @@ import {
     Clock,
     GitBranch,
     Cpu,
+    FileCode,
     FileCog,
     Database,
     DatabaseBackup,
@@ -78,6 +79,7 @@ import { index as softwareIndex } from '@/routes/admin/software';
 import { index as servicesIndex } from '@/routes/admin/services';
 import { index as statisticsIndex } from '@/routes/admin/statistics';
 import { index as systemFilesIndex } from '@/routes/admin/system-files';
+import { index as websiteConfigsIndex } from '@/routes/admin/website-configs';
 import { index as tasksIndex } from '@/routes/admin/tasks';
 import { index as resellerAccountsIndex } from '@/routes/reseller/accounts';
 import { index as resellerBackupsIndex } from '@/routes/reseller/backups';
@@ -303,6 +305,11 @@ export function useNavigation(): {
             href: ipAddressesIndex(),
             icon: Network,
         };
+        const websiteConfigs: NavItem = {
+            title: t('Website Config'),
+            href: websiteConfigsIndex(),
+            icon: FileCode,
+        };
         const systemFiles: NavItem = {
             title: t('Config Files'),
             href: systemFilesIndex(),
@@ -360,6 +367,7 @@ export function useNavigation(): {
                     serverBackups,
                     transfers,
                     serverSettings,
+                    websiteConfigs,
                     systemFiles,
                     tasks,
                     auditLog,
@@ -392,6 +400,7 @@ export function useNavigation(): {
                     software,
                     mailQueue,
                     serverSettings,
+                    websiteConfigs,
                     systemFiles,
                 ],
             },

@@ -9,6 +9,7 @@ use App\Http\Requests\StoreCustomCertificateRequest;
 use App\Http\Requests\StoreDomainRequest;
 use App\Http\Requests\UpdatePhpSettingsRequest;
 use App\Models\Domain;
+use App\Models\DomainRoute;
 use App\Rules\DocumentRoot;
 use App\Services\DomainService;
 use App\Services\PhpVersionService;
@@ -52,6 +53,7 @@ class DomainController extends Controller
             ->orderBy('name')
             ->get();
         $childrenByParent = $websites->whereNotNull('parent_id')->groupBy('parent_id');
+        $routes = DomainRoute::query()->whereIn('domain_id', $websites->modelKeys())->with('domain:id,name')->orderBy('path')->get();
 
         $domains = $websites
             ->filter(fn (Domain $domain): bool => $domain->parent_id === null)
@@ -71,7 +73,7 @@ class DomainController extends Controller
                 'parent_id' => $domain->parent_id,
                 'parent_display_name' => $domain->parent_id === null ? null : $websites->firstWhere('id', $domain->parent_id)?->display_name,
                 'children_count' => $childrenByParent->get($domain->id)?->count() ?? 0,
-                'deleted_with' => $this->deletedWith($domain, $childrenByParent->get($domain->id) ?? collect()),
+                'deleted_with' => $this->deletedWith($domain, $childrenByParent->get($domain->id) ?? collect(), $routes),
                 'php_version' => $domain->php_version,
                 'php_settings' => PhpSettings::effective($domain->php_settings, $phpDefaults, $uploadLimit),
                 'php_settings_changed' => $domain->php_settings !== null,
@@ -121,14 +123,17 @@ class DomainController extends Controller
     /**
      * What deleting a website takes with it besides the website itself, for
      * its confirmation: counted over the website and the subdomains and
-     * pointers that go with it.
+     * pointers that go with it. The routes are the paths of other websites
+     * that one of them answers.
      *
      * @param  Collection<int, Domain>  $children
-     * @return array{dns_zone: bool, dnssec: list<string>, mailboxes: int, forwarders: int, ftp_accounts: int, apps: int, site_entries: int}
+     * @param  Collection<int, DomainRoute>  $routes  Those of every website of the account.
+     * @return array{dns_zone: bool, dnssec: list<string>, mailboxes: int, forwarders: int, ftp_accounts: int, apps: int, site_entries: int, routes: list<string>}
      */
-    private function deletedWith(Domain $domain, Collection $children): array
+    private function deletedWith(Domain $domain, Collection $children, Collection $routes): array
     {
         $websites = collect([$domain, ...$children->all()]);
+        $ids = $websites->map(fn (Domain $website): int => $website->id)->all();
         $count = fn (string $attribute): int => (int) $websites->sum(fn (Domain $website): int => (int) $website->getAttribute($attribute));
         $has = fn (string $attribute): int => $websites->filter(fn (Domain $website): bool => (bool) $website->getAttribute($attribute))->count();
 
@@ -140,6 +145,10 @@ class DomainController extends Controller
             'ftp_accounts' => $count('ftp_accounts_count'),
             'apps' => $websites->filter(fn (Domain $website): bool => (bool) $website->getAttribute('node_app_exists') || (bool) $website->getAttribute('python_app_exists'))->count(),
             'site_entries' => $count('wordpress_sites_count') + $has('app_installation_exists'),
+            'routes' => array_values($routes
+                ->filter(fn (DomainRoute $route): bool => in_array($route->target_id, $ids, true) && ! in_array($route->domain_id, $ids, true))
+                ->map(fn (DomainRoute $route): string => $route->domain->display_name.$route->path)
+                ->all()),
         ];
     }
 

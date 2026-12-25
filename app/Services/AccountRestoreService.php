@@ -50,6 +50,7 @@ class AccountRestoreService
         private GitDeployService $git,
         private DnssecService $dnssec,
         private DnsBackupService $dnsRecords,
+        private NginxRulesService $nginxRules,
         private MailService $mail,
     ) {}
 
@@ -152,6 +153,7 @@ class AccountRestoreService
                 'status' => AccountRestore::STATUS_WAITING,
                 'skipped' => [
                     ...$this->bringBackDomains($account, $domains, $primary['name'] ?? null, $actor),
+                    ...$this->nginxRules->bringBack($account, $described['settings']),
                     ...$this->dnsRecords->bringBack($account, $described['settings']),
                     ...$this->dnssec->bringBack($account, $described['settings']),
                 ],

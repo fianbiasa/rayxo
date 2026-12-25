@@ -97,9 +97,9 @@ class DomainManagementTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('domains/index')
                 ->where('domains.0.name', 'example.com')
-                ->where('domains.0.deleted_with', ['dns_zone' => true, 'dnssec' => ['example.com', 'example.net'], 'mailboxes' => 3, 'forwarders' => 1, 'ftp_accounts' => 1, 'apps' => 1, 'site_entries' => 1])
+                ->where('domains.0.deleted_with', ['dns_zone' => true, 'dnssec' => ['example.com', 'example.net'], 'mailboxes' => 3, 'forwarders' => 1, 'ftp_accounts' => 1, 'apps' => 1, 'site_entries' => 1, 'routes' => []])
                 ->where('domains.1.name', 'blog.example.com')
-                ->where('domains.1.deleted_with', ['dns_zone' => false, 'dnssec' => [], 'mailboxes' => 1, 'forwarders' => 0, 'ftp_accounts' => 0, 'apps' => 1, 'site_entries' => 0]));
+                ->where('domains.1.deleted_with', ['dns_zone' => false, 'dnssec' => [], 'mailboxes' => 1, 'forwarders' => 0, 'ftp_accounts' => 0, 'apps' => 1, 'site_entries' => 0, 'routes' => []]));
     }
 
     public function test_accounts_can_add_a_domain_that_the_agent_then_sets_up()

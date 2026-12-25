@@ -107,7 +107,7 @@ final class SocketAgentClient implements AgentClient
             if ($line === false) {
                 $timedOut = stream_get_meta_data($connection)['timed_out'];
 
-                throw new AgentException($timedOut
+                throw new NoAnswerException($timedOut
                     ? "The agent did not respond within {$timeoutSeconds} seconds."
                     : 'The agent closed the connection without a response.');
             }
