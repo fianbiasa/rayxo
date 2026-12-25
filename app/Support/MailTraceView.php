@@ -47,7 +47,7 @@ final class MailTraceView
         $like = "%{$filters['search']}%";
 
         return MailDelivery::query()
-            ->with(['message', 'senderAccount:id,username', 'recipientAccount:id,username'])
+            ->with(['message', 'senderAccount:id,username', 'recipientAccount:id,username', 'forwarderAccount:id,username'])
             ->where('last_at', '>=', now()->subDays($filters['days']))
             ->when($this->accounts !== null || $filters['direction'] !== '', fn (Builder $query) => $query
                 ->where(function (Builder $query) use ($filters): void {
@@ -124,7 +124,8 @@ final class MailTraceView
             'login' => $sent ? $message->login : null,
             'script' => $sent && $message->username !== null,
             'sender_account' => $sent ? ($delivery->senderAccount->username ?? $message->username) : null,
-            'recipient_account' => $received ? $delivery->recipientAccount?->username : null,
+            'recipient_account' => ($received ? $delivery->recipientAccount?->username : null)
+                ?? ($forwarded ? $delivery->forwarderAccount?->username : null),
         ];
     }
 

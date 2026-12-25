@@ -37,6 +37,8 @@ final class MailDeliveryReason
         $local = str_contains((string) $delivery->relay, 'dovecot-lmtp');
 
         return match (true) {
+            $delivery->relay === 'local' && str_starts_with((string) $delivery->answer, 'forwarded as') => __('The email was passed on to another address.'),
+            $delivery->relay === 'local' => __('The email is in the mail file of the Linux user (/var/mail) on this server, not in a mailbox.'),
             ! $local => __('The other mail server accepted the email. If the recipient does not see it, it may be in their spam folder.'),
             ! $mailbox => __('The email is in the mailbox of the recipient.'),
             $delivery->discarded => __('A filter of the mailbox deleted the email.'),
@@ -82,6 +84,7 @@ final class MailDeliveryReason
         $code = substr((string) $code, 2);
 
         return match (true) {
+            self::has($answer, '/mail to (command|file) is restricted/') => __('A .forward file can pass email on to an address only, not to a program or a file.'),
             str_contains($answer, 'nullmx') => __("The recipient's domain does not take email."),
             self::has($answer, '/greylist|gr[ae]y-list|rate limit|too many|try again later|slow down/') => __('The mail server asks to try again later.'),
             $code === '2.2' || self::has($answer, '/quota|mailbox (is )?full|out of storage|insufficient (system )?storage/') => __("The recipient's mailbox is full."),

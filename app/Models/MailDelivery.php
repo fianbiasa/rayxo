@@ -80,4 +80,12 @@ class MailDelivery extends Model
     {
         return $this->belongsTo(User::class, 'recipient_user_id');
     }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function forwarderAccount(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'forwarder_user_id');
+    }
 }

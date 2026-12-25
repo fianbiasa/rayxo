@@ -42,10 +42,11 @@ send() {
         runuser -u "$LOGIN" -- /usr/sbin/sendmail "$LOGIN@$host"
 }
 
-# outcome <subject>: what the agent says became of it, each recipient's.
+# outcome <subject>: what the agent says became of it, each recipient's. An
+# email that a ~/.forward passes on is another one, of no user.
 outcome() {
     "$rayxo" call mail.trace '{"days":1}' | jq -r --arg id "<$1.$$@$host>" \
-        '.messages[] | select(.message_id == $id) | .user as $user | .deliveries[] | "\($user) \(.status)"' | sort -u
+        '.messages[] | select(.message_id == $id and .user != "") | .user as $user | .deliveries[] | "\($user) \(.status)"' | sort -u
 }
 
 # expect <subject> <outcome>

@@ -163,6 +163,7 @@ class EmailDeliveryTest extends TestCase
 
         $this->row($this->lain, fn (Assert $page) => $page
             ->where('direction', 'received')
+            ->where('recipient_account', 'lain')
             ->where('recipient', 'pribadi@example.org')
             ->where('original', 'sales@lain.test')
             ->where('relay', 'mx.example.org[192.0.2.1]:25')
@@ -231,15 +232,15 @@ class EmailDeliveryTest extends TestCase
     }
 
     #[DataProvider('answers')]
-    public function test_answers_are_explained_in_plain_words(string $status, string $code, string $answer, ?string $reason)
+    public function test_answers_are_explained_in_plain_words(string $status, string $code, string $answer, ?string $reason, string $relay = 'mx.example.org[192.0.2.1]:25')
     {
-        $this->delivery(['sender_user_id' => $this->toko->id, 'status' => $status, 'code' => $code, 'answer' => $answer]);
+        $this->delivery(['sender_user_id' => $this->toko->id, 'relay' => $relay, 'status' => $status, 'code' => $code, 'answer' => $answer]);
 
         $this->row($this->toko, fn (Assert $page) => $page->where('reason', $reason)->etc());
     }
 
     /**
-     * @return iterable<string, array{string, string, string, string|null}>
+     * @return iterable<string, array{0: string, 1: string, 2: string, 3: string|null, 4?: string}>
      */
     public static function answers(): iterable
     {
@@ -259,6 +260,9 @@ class EmailDeliveryTest extends TestCase
         yield 'someone else as sender' => ['rejected', '5.7.1', '<x@example.org>: Sender address rejected: not owned by user info@toko.test', "The mail app signed in as one address but sent as another. Use the mailbox's own address as the sender."];
         yield 'spam refused here' => ['rejected', '5.7.1', 'Spam message rejected', 'This server refused the email because it looks like spam.'];
         yield 'accepted elsewhere' => ['sent', '2.0.0', '250 OK', 'The other mail server accepted the email. If the recipient does not see it, it may be in their spam folder.'];
+        yield 'to a Linux user' => ['sent', '2.0.0', 'delivered to mailbox', 'The email is in the mail file of the Linux user (/var/mail) on this server, not in a mailbox.', 'local'];
+        yield 'a program in .forward' => ['bounced', '5.7.1', 'mail to command is restricted', 'A .forward file can pass email on to an address only, not to a program or a file.', 'local'];
+        yield 'passed on by a Linux user' => ['sent', '2.0.0', 'forwarded as 9BD822532A', 'The email was passed on to another address.', 'local'];
         yield 'anything else' => ['bounced', '5.0.0', 'host mx said: 550 Administrative prohibition', null];
     }
 

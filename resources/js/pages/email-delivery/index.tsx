@@ -308,13 +308,6 @@ export default function EmailDelivery({
                                     <th className={tableStyles.th}>
                                         {t('Sender and recipient')}
                                     </th>
-                                    {scope !== 'user' && (
-                                        <th
-                                            className={`${tableStyles.th} hidden md:table-cell`}
-                                        >
-                                            {t('Account')}
-                                        </th>
-                                    )}
                                     <th
                                         className={`${tableStyles.th} hidden sm:table-cell`}
                                     >
@@ -473,6 +466,13 @@ function DeliveryRow({
                                 })}
                             </p>
                         )}
+                        {scope !== 'user' && accounts.length > 0 && (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                                {t('Account: :name', {
+                                    name: accounts.join(' → '),
+                                })}
+                            </p>
+                        )}
                         {/* A phone has no room for the other columns. */}
                         <div className="mt-2 sm:hidden">
                             <p className="mb-2 text-xs text-muted-foreground">
@@ -483,13 +483,6 @@ function DeliveryRow({
                     </div>
                 </div>
             </td>
-            {scope !== 'user' && (
-                <td
-                    className={`${tableStyles.td} hidden align-top md:table-cell`}
-                >
-                    {accounts.join(' → ') || '—'}
-                </td>
-            )}
             <td className={`${tableStyles.td} hidden align-top sm:table-cell`}>
                 {result}
             </td>
