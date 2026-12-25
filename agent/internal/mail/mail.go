@@ -44,9 +44,9 @@ const (
 	// SieveFile is the Sieve script of a mailbox, in its folder: the
 	// panel's filters and autoreply. Dovecot runs it on delivery, after the
 	// server's own script (spam into Junk).
-	SieveFile = "rayxo.sieve"
+	SieveFile = files.MailScript
 	// SieveBinary is what Dovecot compiles SieveFile to.
-	SieveBinary = "rayxo.svbin"
+	SieveBinary = files.MailScriptBinary
 	// MaxSieveBytes is the largest script the panel may write.
 	MaxSieveBytes = 64 << 10
 )

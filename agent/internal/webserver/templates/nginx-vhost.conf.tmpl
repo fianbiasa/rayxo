@@ -106,6 +106,24 @@ server {
     location ~ /\.(?!well-known(?:/|$)) {
         deny all;
     }
+{{- if .Protected}}
+
+    # Many apps read a backslash in an address as a slash, which would lead
+    # around the folders that ask for a password.
+    location ~ \\\\ {
+        return 400;
+    }
+{{- end}}
+{{- range .Protected}}
+
+    # {{.Path}} and everything under it ask for a username and password. In
+    # any case: most apps answer /Admin as they do /admin.
+    location ~* {{.Location}} {
+        auth_basic "{{.Realm}}";
+        auth_basic_user_file {{.File}};
+{{template "app-proxy" $}}
+    }
+{{- end}}
 
     location / {
 {{- template "app-proxy" .}}

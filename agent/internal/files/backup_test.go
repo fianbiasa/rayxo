@@ -368,3 +368,80 @@ func TestBackupPackKeepsAFolderDeepInTheHomeWhereItWas(t *testing.T) {
 		t.Fatal("the website folder came back at the top of the home")
 	}
 }
+
+// Dovecot runs the script in a mailbox's folder, and the panel writes it
+// from the filters it shows. One from a backup would run filters nobody sees.
+func TestARestoreLeavesTheFilterScriptsOfMailboxesOut(t *testing.T) {
+	mailbox := "imap/example.com/info"
+
+	for name, restore := range map[string]func(h *Home, home string) error{
+		"the account's own backup": func(h *Home, _ string) error {
+			_, err := h.BackupExtract("backups/budi.tar.gz", "", nil, []string{BackupFolder, "backups"}, nil)
+
+			return err
+		},
+		"a backup of the server": func(h *Home, home string) error {
+			var stream bytes.Buffer
+			if _, err := h.BackupStream(&stream, []string{"imap", "domains"}); err != nil {
+				return err
+			}
+
+			if err := os.RemoveAll(filepath.Join(home, "imap")); err != nil {
+				return err
+			}
+
+			_, err := h.BackupUnpack(&stream, "", nil)
+
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, home, _ := newHome(t)
+
+			writeFile(t, filepath.Join(home, BackupManifest), "{}", 0o600)
+			writeFile(t, filepath.Join(home, mailbox, "cur/1"), "mail", 0o600)
+			writeFile(t, filepath.Join(home, mailbox, MailScript), "redirect \"old@example.net\";", 0o600)
+			writeFile(t, filepath.Join(home, mailbox, MailScriptBinary), "compiled", 0o600)
+			// Files of the same name that are no script of a mailbox.
+			writeFile(t, filepath.Join(home, "domains", MailScript), "a file", 0o600)
+			writeFile(t, filepath.Join(home, mailbox, "cur", MailScript), "a mail", 0o600)
+
+			if err := os.Mkdir(filepath.Join(home, "backups"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := h.BackupPack([]string{BackupFolder, "imap", "domains"}, "backups/budi.tar.gz"); err != nil {
+				t.Fatal(err)
+			}
+
+			if name == "the account's own backup" {
+				for _, folder := range []string{"imap", "domains"} {
+					if err := os.RemoveAll(filepath.Join(home, folder)); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				// The script of the filters the mailbox has now.
+				writeFile(t, filepath.Join(home, mailbox, MailScript), "current", 0o600)
+			}
+
+			if err := restore(h, home); err != nil {
+				t.Fatal(err)
+			}
+
+			if readFile(t, filepath.Join(home, mailbox, "cur/1")) != "mail" ||
+				readFile(t, filepath.Join(home, "domains", MailScript)) != "a file" ||
+				readFile(t, filepath.Join(home, mailbox, "cur", MailScript)) != "a mail" {
+				t.Fatal("files that are no script did not come back")
+			}
+
+			if content, err := os.ReadFile(filepath.Join(home, mailbox, MailScript)); err == nil && string(content) != "current" {
+				t.Fatalf("the old script came back: %s", content)
+			}
+
+			if _, err := os.Lstat(filepath.Join(home, mailbox, MailScriptBinary)); err == nil {
+				t.Fatal("the compiled old script came back")
+			}
+		})
+	}
+}

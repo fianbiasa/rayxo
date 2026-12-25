@@ -18,12 +18,11 @@ use Illuminate\Contracts\Support\Arrayable;
  * uses. Both enforcement and the pages read limits from here.
  *
  * Accounts without a package (admins, resellers and accounts created before
- * packages existed) have no limits and may use SSL. The panel counts the
- * account's domains, subdomains, pointers and databases itself; disk space and inodes
- * are measured by the
- * server ({@see QuotaService}), which also enforces their limits, so the
- * panel never blocks anything on them. The other limits are stored and
- * shown, and are enforced once their features exist.
+ * packages existed) have no limits and may use SSL. The panel counts what
+ * the account has itself; disk space and inodes are measured by the server
+ * ({@see QuotaService}), which also enforces their limits, so the panel
+ * never blocks anything on them. Bandwidth is measured from the logs
+ * ({@see BandwidthService}).
  *
  * @implements Arrayable<string, mixed>
  */

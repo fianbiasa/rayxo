@@ -282,3 +282,52 @@ func TestCurrentFallsBackToThePanelsSite(t *testing.T) {
 		t.Fatalf("Current() = %d, want 2222 from the site", got)
 	}
 }
+
+// The firewall is told whenever a port starts or stops being tried.
+func TestTheFirewallHearsOfEveryTrial(t *testing.T) {
+	e := newEnv(t)
+	idle := func(context.Context) bool { return false }
+
+	var heard []int
+	e.cfg.Changed = func(context.Context) { heard = append(heard, New(e.cfg).TrialPort()) }
+
+	open := func() {
+		t.Helper()
+
+		if _, err := e.manager().Open(context.Background(), 8443); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	open()
+
+	if err := e.manager().Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	open()
+
+	e.now = e.now.Add(6 * time.Minute)
+	if err := e.manager().Tick(context.Background(), idle); err != nil {
+		t.Fatal(err)
+	}
+
+	open()
+
+	if _, err := e.manager().Confirm(context.Background(), confirmed); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(e.cfg.PortFile, []byte("8443\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	e.now = e.now.Add(time.Minute)
+	if err := e.manager().Tick(context.Background(), idle); err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(heard, []int{8443, 0, 8443, 0, 8443, 0}) {
+		t.Fatalf("heard of %v", heard)
+	}
+}

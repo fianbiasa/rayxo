@@ -8,6 +8,7 @@ use App\Models\CronJob;
 use App\Models\Package;
 use App\Models\Task;
 use App\Models\User;
+use App\Services\CronJobService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -131,6 +132,19 @@ class CronJobManagementTest extends TestCase
             ->assertSessionHasErrors('schedule');
 
         $this->assertDatabaseCount(CronJob::class, 1);
+    }
+
+    public function test_no_package_allows_more_jobs_than_the_agent_takes()
+    {
+        $account = User::factory()->create(['package_id' => Package::factory()->create(['cron_jobs' => null])->id]);
+        CronJob::factory()->for($account, 'account')->count(CronJobService::MAX_JOBS)->create();
+
+        $this->actingAs($account)
+            ->post(route('cron-jobs.store'), ['schedule' => '0 * * * *', 'command' => 'true'])
+            ->assertSessionHasErrors(['schedule' => 'An account can have at most 100 cron jobs. Remove one first.']);
+
+        $this->assertSame(CronJobService::MAX_JOBS, CronJob::query()->count());
+        Queue::assertNothingPushed();
     }
 
     public function test_a_paused_job_leaves_the_crontab()

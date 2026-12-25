@@ -14,9 +14,11 @@ use App\Models\AuditLog;
 use App\Models\Domain;
 use App\Models\Package;
 use App\Models\ServerBackup;
+use App\Models\Setting;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\AccountImportService;
+use App\Services\ServerSettingsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
@@ -145,6 +147,11 @@ class AccountImportTest extends TestCase
     {
         $this->actingAs($this->admin)->post(route('admin.transfers.imports.store'), ['file' => 'cpmove-gone.tar.gz', 'password' => 'Kata-Sandi-Baru-2026'])
             ->assertSessionHasErrors(['file' => 'This file is not in the backups folder.']);
+
+        // The minimum the administrator set for accounts counts here too.
+        Setting::query()->create(['key' => ServerSettingsService::PASSWORD_MIN_LENGTH, 'value' => ['user' => 20]]);
+        $this->actingAs($this->admin)->post(route('admin.transfers.imports.store'), ['file' => self::FILE, 'username' => 'baru', 'password' => 'Kata-Sandi-Baru-26'])
+            ->assertSessionHasErrors('password');
 
         $this->actingAs($this->admin)->post(route('admin.transfers.imports.store'), ['file' => self::FILE, 'username' => 'baru', 'password' => 'Kata-Sandi-Baru-2026'])
             ->assertSessionHasNoErrors();

@@ -3,14 +3,12 @@
 namespace App\Http\Requests;
 
 use App\Models\Mailbox;
-use App\Models\MailFilter;
-use App\Rules\ValidMailAddresses;
 use App\Support\MailAddress;
+use App\Support\MailRuleValidation;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\Rule;
 
 class StoreMailFilterRequest extends FormRequest
 {
@@ -37,19 +35,7 @@ class StoreMailFilterRequest extends FormRequest
      */
     public function rules(): array
     {
-        $action = $this->input('action');
-
-        return [
-            'field' => ['required', Rule::in(MailFilter::FIELDS)],
-            'operator' => ['required', Rule::in(MailFilter::OPERATORS)],
-            'value' => ['required', 'string', 'max:200', 'regex:/^[^\x00-\x1f\x7f]+$/uD'],
-            'action' => ['required', Rule::in(MailFilter::ACTIONS)],
-            'target' => match ($action) {
-                'move' => ['required', 'string', 'max:64', 'regex:/^[^\x00-\x1f\x7f\/"\\\\.][^\x00-\x1f\x7f\/"\\\\]*$/u'],
-                'forward' => ['required', 'string', 'max:254', new ValidMailAddresses],
-                default => ['nullable'],
-            },
-        ];
+        return MailRuleValidation::filter($this->input('action'));
     }
 
     /**

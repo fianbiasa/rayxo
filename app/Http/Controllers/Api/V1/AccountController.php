@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Concerns\PasswordValidationRules;
 use App\Enums\AccountStatus;
 use App\Enums\Role;
 use App\Http\Controllers\Controller;
@@ -17,7 +18,6 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
 
 /**
  * The hosting accounts an administrator or reseller manages, as in the
@@ -26,6 +26,8 @@ use Illuminate\Validation\Rules\Password;
  */
 class AccountController extends Controller
 {
+    use PasswordValidationRules;
+
     public function __construct(private AccountService $accounts) {}
 
     /**
@@ -136,7 +138,7 @@ class AccountController extends Controller
     {
         $this->authorizeAccount($account);
 
-        $validated = $request->validate(['password' => ['required', 'string', Password::default()]]);
+        $validated = $request->validate(['password' => ['required', ...$this->passwordStrengthRules($account->role)]]);
 
         $this->accounts->changePassword($account, $validated['password'], $request->user());
 

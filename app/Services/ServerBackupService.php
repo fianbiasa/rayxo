@@ -609,9 +609,10 @@ class ServerBackupService
     /**
      * Queue the restore of the parts asked for into the account, as a task
      * on the backups queue. Databases, database users and mailboxes the
-     * backup holds that the account no longer has come back first. A
-     * website the files bring their own index to loses its default page
-     * (see BackupService::defaultPages()).
+     * backup holds that the account no longer has come back first, and with
+     * the files its apps and Git repositories. A website the files bring
+     * their own index to loses its default page (see
+     * BackupService::defaultPages()).
      *
      * @param  list<string>  $databases  Of the MariaDB databases the backup holds.
      * @param  list<string>  $postgresDatabases  Of the PostgreSQL databases the backup holds.
@@ -630,6 +631,10 @@ class ServerBackupService
             [$files, $email, $postgres, $ownerless] = $this->backups->prepareRestore($account, $described, $files, $email, $databases, $postgresDatabases, $actor);
 
             BackupService::refuseOwnerless($ownerless);
+
+            if ($files) {
+                $this->backups->bringBackApps($account, $described['settings']);
+            }
 
             $this->tasks->dispatch('backup.server_restore', [
                 'username' => $account->username,

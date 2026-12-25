@@ -137,6 +137,36 @@ class CollectBandwidthCommandTest extends TestCase
         $this->assertSame(AccountStatus::Active, $within->fresh()->status);
     }
 
+    public function test_a_bandwidth_suspension_is_lifted_when_the_package_allows_more()
+    {
+        Setting::query()->create(['key' => BandwidthService::SUSPEND_SETTING, 'value' => true]);
+        $small = Package::factory()->create(['bandwidth_mb' => 1]);
+        $suspended = ['package_id' => $small->id, 'bandwidth_suspended_at' => '2026-11-02 08:00:00'];
+        $grown = User::factory()->suspended('Bandwidth')->create($suspended);
+        $unlimited = User::factory()->suspended('Bandwidth')->create($suspended);
+        $still = User::factory()->suspended('Bandwidth')->create($suspended);
+        // Suspended by the administrator, not for its bandwidth.
+        $byAdmin = User::factory()->suspended('Abuse')->create(['package_id' => null]);
+
+        foreach ([$grown, $unlimited, $still, $byAdmin] as $account) {
+            BandwidthUsage::factory()->for($account, 'account')->create(['date' => '2026-11-02', 'web_bytes' => 2 * 1048576]);
+        }
+
+        $this->agentCounts([[]]);
+        $this->artisan('rayxo:collect-bandwidth')->assertSuccessful();
+        $this->assertSame(0, Task::query()->count());
+
+        $grown->forceFill(['package_id' => Package::factory()->create(['bandwidth_mb' => 2])->id])->save();
+        $unlimited->forceFill(['package_id' => Package::factory()->create(['bandwidth_mb' => null])->id])->save();
+
+        $this->agentCounts([[]]);
+        $this->artisan('rayxo:collect-bandwidth')->assertSuccessful();
+
+        $this->assertSame([AccountStatus::Active, AccountStatus::Active], [$grown->fresh()->status, $unlimited->fresh()->status]);
+        $this->assertSame([AccountStatus::Suspended, AccountStatus::Suspended], [$still->fresh()->status, $byAdmin->fresh()->status]);
+        $this->assertSame(['account.unsuspend', 'account.unsuspend'], Task::query()->pluck('action')->all());
+    }
+
     public function test_a_bandwidth_suspension_is_lifted_when_a_new_month_starts()
     {
         $account = User::factory()->suspended('Bandwidth')->create(['bandwidth_suspended_at' => '2026-10-20 08:00:00']);

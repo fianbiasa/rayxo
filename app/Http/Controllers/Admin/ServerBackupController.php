@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Agent\AgentException;
+use App\Concerns\PasswordValidationRules;
 use App\Enums\AccountStatus;
 use App\Enums\Role;
 use App\Enums\ServerBackupStatus;
@@ -25,7 +26,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -41,6 +41,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  */
 class ServerBackupController extends Controller
 {
+    use PasswordValidationRules;
+
     public function __construct(
         private ServerBackupService $backups,
         private AccountRestoreService $restores,
@@ -345,7 +347,7 @@ class ServerBackupController extends Controller
 
         $validated = $request->validate([
             'email' => ['nullable', 'string', 'email', 'max:255'],
-            'password' => ['nullable', 'string', Password::default()],
+            'password' => ['nullable', ...$this->passwordStrengthRules(Role::User)],
             'package_id' => ['nullable', 'integer', Rule::in(Package::query()->handedOutBy($owner)->pluck('id')->all())],
         ]);
 

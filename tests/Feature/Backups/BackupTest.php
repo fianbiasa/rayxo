@@ -14,14 +14,18 @@ use App\Models\AuditLog;
 use App\Models\Database;
 use App\Models\DatabaseUser;
 use App\Models\Domain;
+use App\Models\MailAutoreply;
 use App\Models\Mailbox;
 use App\Models\MailDomain;
+use App\Models\MailFilter;
+use App\Models\MailSpamSetting;
 use App\Models\NodeApp;
 use App\Models\Package;
 use App\Models\PythonApp;
 use App\Models\Task;
 use App\Models\User;
 use App\Models\WordpressSite;
+use App\Services\MailRulesService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -66,7 +70,7 @@ class BackupTest extends TestCase
         $this->assertSame([true, false, ['budi_shop']], [$task->payload['files'], $task->payload['email'], $task->payload['databases']]);
         $this->assertSame(['format' => 1, 'username' => 'budi', 'files' => true, 'email' => false, 'databases' => ['budi_shop']], array_intersect_key($task->payload['manifest'], array_flip(['format', 'username', 'files', 'email', 'databases'])));
         $this->assertSame([['name' => 'budi_wp', 'password_hash' => $user->password_hash, 'databases' => ['budi_shop']]], $task->payload['settings']['database_users']);
-        $this->assertSame([['domain' => 'tokobudi.com', 'local_part' => 'info', 'password_hash' => $mailbox->password_hash, 'quota_mb' => 500]], $task->payload['settings']['mailboxes']);
+        $this->assertSame([['domain' => 'tokobudi.com', 'local_part' => 'info', 'password_hash' => $mailbox->password_hash, 'quota_mb' => 500, 'rules' => ['autoreply' => null, 'filters' => [], 'spam' => null]]], $task->payload['settings']['mailboxes']);
         $this->assertDatabaseHas(AuditLog::class, ['action' => 'backup.created', 'actor_id' => $this->account->id]);
         $this->assertSame(21600, (new RunAgentTask($task))->timeout - 300);
     }
@@ -144,6 +148,71 @@ class BackupTest extends TestCase
         $this->assertSame(200, Mailbox::query()->where('local_part', 'sales')->sole()->quota_mb);
         $this->assertSame(2, Mailbox::query()->count());
         $this->assertDatabaseHas(AuditLog::class, ['action' => 'backup.restored']);
+    }
+
+    public function test_a_mailbox_made_again_gets_back_the_rules_it_had()
+    {
+        $mailDomain = MailDomain::factory()->for($this->domain)->create();
+        $mailbox = Mailbox::factory()->for($mailDomain, 'mailDomain')->create(['local_part' => 'info']);
+        MailAutoreply::query()->forceCreate(['mailbox_id' => $mailbox->id, 'enabled' => true, 'subject' => 'Away', 'body' => "Back on Monday.\nBudi", 'starts_on' => '2026-11-01', 'ends_on' => null, 'interval_days' => 3]);
+        MailFilter::query()->forceCreate(['mailbox_id' => $mailbox->id, 'field' => 'subject', 'operator' => 'contains', 'value' => 'invoice', 'action' => 'move', 'target' => 'Invoices']);
+        MailFilter::query()->forceCreate(['mailbox_id' => $mailbox->id, 'field' => 'from', 'operator' => 'is', 'value' => 'spam@example.net', 'action' => 'discard', 'target' => null]);
+        MailSpamSetting::query()->forceCreate(['mailbox_id' => $mailbox->id, 'threshold' => 8, 'action' => 'junk', 'whitelist' => ['@example.org'], 'blacklist' => []]);
+
+        $this->actingAs($this->account)
+            ->post(route('backups.store'), ['files' => false, 'email' => true, 'databases' => false])
+            ->assertSessionHasNoErrors();
+
+        $settings = Task::query()->where('action', 'backup.create')->sole()->payload['settings'];
+        Task::query()->update(['status' => TaskStatus::Success]);
+        app(MailRulesService::class)->apply($mailbox, null);
+        $before = Task::query()->where('action', 'mail.sieve_apply')->sole();
+        $withoutIds = fn (string $script): string => (string) preg_replace('/^# Filter \d+$/m', '# Filter', $script);
+        $script = $withoutIds($before->payload['script']);
+        $before->delete();
+        $this->assertStringContainsString('invoice', $script);
+        $this->assertStringContainsString('Back on Monday.', $script);
+        $mailbox->delete();
+        $this->assertSame([0, 0, 0], [MailAutoreply::query()->count(), MailFilter::query()->count(), MailSpamSetting::query()->count()]);
+
+        // What is not valid any more never reaches the mailbox's script.
+        $settings['mailboxes'][0]['rules']['filters'][] = ['field' => 'subject', 'operator' => 'contains', 'value' => "x\"; discard; #\n", 'action' => 'discard', 'target' => null];
+        $settings['mailboxes'][] = ['domain' => 'tokobudi.com', 'local_part' => 'sales', 'password_hash' => $settings['mailboxes'][0]['password_hash'], 'quota_mb' => null, 'rules' => ['autoreply' => 'x', 'filters' => ['x', ['action' => []]], 'spam' => ['threshold' => 999]]];
+        $this->agentAnswers('backup.inspect', ['username' => 'budi', 'name' => 'b.tar.gz'], $this->meta([], $settings));
+
+        $this->actingAs($this->account)
+            ->post(route('backups.restore', 'b.tar.gz'), ['files' => false, 'email' => true, 'databases' => []])
+            ->assertSessionHasNoErrors();
+
+        $restored = Mailbox::query()->where('local_part', 'info')->sole();
+        $this->assertSame(['invoice', 'spam@example.net'], $restored->filters()->orderBy('id')->pluck('value')->all());
+        // The script is the one it had, written before the emails come back.
+        $applied = Task::query()->where('action', 'mail.sieve_apply')->sole()->payload;
+        $this->assertSame(['budi', 'tokobudi.com', 'info'], [$applied['username'], $applied['domain'], $applied['local_part']]);
+        $this->assertSame($script, $withoutIds($applied['script']));
+        $this->assertSame('backup.restore', Task::query()->latest('id')->first()->action);
+        $this->assertSame(1, MailAutoreply::query()->count());
+        $this->assertTrue(Mailbox::query()->where('local_part', 'sales')->exists());
+    }
+
+    public function test_the_rules_of_a_mailbox_that_still_exists_stay_as_they_are()
+    {
+        $mailDomain = MailDomain::factory()->for($this->domain)->create();
+        $mailbox = Mailbox::factory()->for($mailDomain, 'mailDomain')->create(['local_part' => 'info']);
+        $this->agentAnswers('backup.inspect', ['username' => 'budi', 'name' => 'b.tar.gz'], $this->meta([], [
+            'mailboxes' => [['domain' => 'tokobudi.com', 'local_part' => 'info', 'password_hash' => $mailbox->password_hash, 'quota_mb' => null, 'rules' => [
+                'autoreply' => null,
+                'filters' => [['field' => 'from', 'operator' => 'contains', 'value' => '@', 'action' => 'forward', 'target' => 'old@example.net']],
+                'spam' => null,
+            ]]],
+        ]));
+
+        $this->actingAs($this->account)
+            ->post(route('backups.restore', 'b.tar.gz'), ['files' => false, 'email' => true, 'databases' => []])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(0, $mailbox->filters()->count());
+        $this->assertSame(['backup.restore'], Task::query()->pluck('action')->all());
     }
 
     public function test_a_backup_holds_each_node_app_and_the_folder_a_subdomain_is_served_from()

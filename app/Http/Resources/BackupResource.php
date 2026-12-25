@@ -27,6 +27,7 @@ class BackupResource extends JsonResource
             'files' => $this->files,
             'email' => $this->email,
             'databases' => $this->databases,
+            'postgres_databases' => $this->postgres_databases,
             'size' => $this->size_bytes,
             'error' => $this->error,
             'created_at' => $this->created_at?->toIso8601String(),

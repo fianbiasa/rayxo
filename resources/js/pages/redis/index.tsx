@@ -2,6 +2,7 @@ import { Form, Head } from '@inertiajs/react';
 import { Copy } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
+import { ConfirmButton } from '@/components/confirm-button';
 import InputError from '@/components/input-error';
 import { PageHeader } from '@/components/page-header';
 import { Panel } from '@/components/panel';
@@ -186,33 +187,29 @@ function ConnectionPanels({ connection }: { connection: Connection }) {
                 )}
             >
                 <div className="flex flex-wrap items-center gap-3">
-                    <Form {...rotate.form()} options={{ preserveScroll: true }}>
-                        {({ processing }) => (
-                            <Button
-                                type="submit"
-                                variant="outline"
-                                disabled={processing}
-                            >
-                                {processing && <Spinner />}
-                                {t('Change the Redis password')}
-                            </Button>
+                    <ConfirmButton
+                        form={rotate.form()}
+                        title={t('Change the Redis password?')}
+                        description={t(
+                            'RAYXO makes a new password. Apps cannot use Redis until you give them the new one.',
                         )}
-                    </Form>
-                    <Form
-                        {...destroy.form()}
-                        options={{ preserveScroll: true }}
+                        confirm={t('Change the Redis password')}
+                        destructive={false}
+                        variant="outline"
                     >
-                        {({ processing }) => (
-                            <Button
-                                type="submit"
-                                variant="destructive"
-                                disabled={processing}
-                            >
-                                {processing && <Spinner />}
-                                {t('Turn off Redis')}
-                            </Button>
+                        {t('Change the Redis password')}
+                    </ConfirmButton>
+                    <ConfirmButton
+                        form={destroy.form()}
+                        title={t('Turn off Redis?')}
+                        description={t(
+                            'Redis stops and everything stored in it is deleted. Apps that still use it may show errors, so turn off their Redis setting first.',
                         )}
-                    </Form>
+                        confirm={t('Turn off Redis')}
+                        variant="destructive"
+                    >
+                        {t('Turn off Redis')}
+                    </ConfirmButton>
                 </div>
             </Panel>
         </>

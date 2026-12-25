@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\Mailbox;
+use App\Support\MailRuleValidation;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -32,14 +33,7 @@ class UpdateAutoreplyRequest extends FormRequest
      */
     public function rules(): array
     {
-        return [
-            'enabled' => ['required', 'boolean'],
-            'subject' => ['required_if_accepted:enabled', 'nullable', 'string', 'max:150', 'regex:/^[^\x00-\x1f\x7f]*$/uD'],
-            'body' => ['required_if_accepted:enabled', 'nullable', 'string', 'max:5000', 'regex:/^[^\x00]*$/uD'],
-            'starts_on' => ['nullable', 'date_format:Y-m-d'],
-            'ends_on' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:starts_on'],
-            'interval_days' => ['required', 'integer', 'min:1', 'max:30'],
-        ];
+        return MailRuleValidation::autoreply();
     }
 
     /**

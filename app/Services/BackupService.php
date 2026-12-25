@@ -62,6 +62,7 @@ class BackupService
         private GitDeployService $git,
         private DnssecService $dnssec,
         private DnsBackupService $dnsRecords,
+        private MailRulesService $mailRules,
     ) {}
 
     /**
@@ -284,12 +285,8 @@ class BackupService
 
             self::refuseOwnerless($ownerless);
 
-            // Node.js and Python apps the account turned off since come back
-            // with their files; they are turned on once the restore is done.
             if ($files) {
-                $this->nodeApps->bringBack($account, $backup['settings']);
-                $this->pythonApps->bringBack($account, $backup['settings']);
-                $this->git->bringBack($account, $backup['settings']);
+                $this->bringBackApps($account, $backup['settings']);
             }
 
             $this->tasks->dispatch('backup.restore', [
@@ -304,6 +301,20 @@ class BackupService
 
             $this->audit->record('backup.restored', $account, ['name' => $name, 'files' => $files, 'email' => $email, 'databases' => $databases, ...self::postgresParam($postgresDatabases)], $actor);
         });
+    }
+
+    /**
+     * Bring back the Node.js and Python apps the account turned off since,
+     * and its Git repositories, with the files of a backup: they need them,
+     * so the apps are turned on once the restore is done.
+     *
+     * @param  array<string, mixed>  $settings
+     */
+    public function bringBackApps(User $account, array $settings): void
+    {
+        $this->nodeApps->bringBack($account, $settings);
+        $this->pythonApps->bringBack($account, $settings);
+        $this->git->bringBack($account, $settings);
     }
 
     /**
@@ -422,10 +433,12 @@ class BackupService
     public function settings(User $account): array
     {
         $mailboxes = Mailbox::query()
-            ->with('mailDomain.domain')
+            ->with(['mailDomain.domain', 'autoreply', 'filters', 'spamSetting'])
             ->whereHas('mailDomain.domain', fn (Builder $query) => $query->where('user_id', $account->id))
             ->orderBy('id')
             ->get();
+
+        $rules = $this->mailRules->backupSettings($mailboxes);
 
         $forwarders = MailForwarder::query()
             ->with('mailDomain.domain')
@@ -498,6 +511,7 @@ class BackupService
                 'local_part' => $mailbox->local_part,
                 'password_hash' => $mailbox->password_hash,
                 'quota_mb' => $mailbox->quota_mb,
+                'rules' => $rules[$mailbox->id] ?? null,
             ])->all(),
             'forwarders' => $forwarders->map(fn (MailForwarder $forwarder): array => [
                 'domain' => $forwarder->mailDomain->domain->name,
@@ -709,7 +723,8 @@ class BackupService
                 continue;
             }
 
-            $this->mail->restoreMailbox($account, $domainId, $mailbox['local_part'], $mailbox['password_hash'], $mailbox['quota_mb'], $actor);
+            $made = $this->mail->restoreMailbox($account, $domainId, $mailbox['local_part'], $mailbox['password_hash'], $mailbox['quota_mb'], $actor);
+            $this->mailRules->bringBack($made, $mailbox['rules'], $actor);
         }
     }
 
@@ -717,7 +732,7 @@ class BackupService
      * The well-formed mailboxes of a backup's settings.
      *
      * @param  array<string, mixed>  $settings
-     * @return list<array{domain: string, local_part: string, password_hash: string, quota_mb: int|null}>
+     * @return list<array{domain: string, local_part: string, password_hash: string, quota_mb: int|null, rules: array<mixed>}>
      */
     private function mailboxesOf(array $settings): array
     {
@@ -731,6 +746,7 @@ class BackupService
                     'local_part' => $mailbox['local_part'],
                     'password_hash' => $mailbox['password_hash'],
                     'quota_mb' => is_int($quota) && $quota > 0 ? $quota : null,
+                    'rules' => is_array($mailbox['rules'] ?? null) ? $mailbox['rules'] : [],
                 ];
             }
         }

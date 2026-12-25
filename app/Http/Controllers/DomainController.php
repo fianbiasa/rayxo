@@ -124,7 +124,7 @@ class DomainController extends Controller
      * pointers that go with it.
      *
      * @param  Collection<int, Domain>  $children
-     * @return array{dns_zone: bool, dnssec: bool, mailboxes: int, forwarders: int, ftp_accounts: int, apps: int, site_entries: int}
+     * @return array{dns_zone: bool, dnssec: list<string>, mailboxes: int, forwarders: int, ftp_accounts: int, apps: int, site_entries: int}
      */
     private function deletedWith(Domain $domain, Collection $children): array
     {
@@ -134,7 +134,7 @@ class DomainController extends Controller
 
         return [
             'dns_zone' => (bool) $domain->getAttribute('dns_zone_exists'),
-            'dnssec' => (bool) $domain->getAttribute('dnssec_exists'),
+            'dnssec' => array_values($websites->filter(fn (Domain $website): bool => (bool) $website->getAttribute('dnssec_exists'))->map(fn (Domain $website): string => $website->display_name)->all()),
             'mailboxes' => $count('mailboxes_count'),
             'forwarders' => $count('mail_forwarders_count'),
             'ftp_accounts' => $count('ftp_accounts_count'),
