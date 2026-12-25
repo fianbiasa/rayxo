@@ -19,8 +19,10 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Mockery\MockInterface;
 use Tests\Concerns\AnswersPublicDns;
@@ -131,6 +133,48 @@ class DnsServerModeTest extends TestCase
         $this->put(route('admin.server-settings.nameservers'), ['ns1' => 'ns1.example.com'])->assertNotFound();
         $this->get('/settings')->assertRedirect();
         $this->get('/up')->assertOk();
+    }
+
+    /**
+     * The settings page is the one page both kinds of server have, each with
+     * its own part of the panels. A new setting has to be put on one of the
+     * two lists, or its button answers 404 on a DNS server.
+     */
+    public function test_a_dns_server_changes_every_setting_its_settings_page_shows()
+    {
+        $this->agent();
+        $hosting = ['bandwidth', 'database-remote-access', 'mail-limits', 'nameservers', 'php-uploads', 'waf'];
+        $shared = ['custom-smtp', 'custom-smtp.test', 'hostname', 'hostname-certificate', 'locale', 'port', 'port.cancel', 'port.confirm', 'security-policy', 'telegram', 'telegram.destroy', 'timezone', 'update', 'update-channel', 'update-check'];
+        $settings = collect(Route::getRoutes()->getRoutes())
+            ->filter(fn ($route): bool => str_starts_with((string) $route->getName(), 'admin.server-settings.') && ! in_array('GET', $route->methods(), true))
+            ->mapWithKeys(fn ($route): array => [Str::after($route->getName(), 'admin.server-settings.') => $route->methods()[0]]);
+
+        $this->assertEqualsCanonicalizing([...$hosting, ...$shared], $settings->keys()->all());
+
+        // Sent empty, so most are turned down by their own rules.
+        Http::fake();
+        $this->actingAs($this->admin());
+
+        foreach ($settings as $name => $method) {
+            $status = $this->call($method, route('admin.server-settings.'.$name))->status();
+
+            $this->assertSame(in_array($name, $hosting, true), $status === 404, "$name answered $status");
+            $this->assertLessThan(500, $status, $name);
+        }
+    }
+
+    public function test_a_dns_server_looks_for_updates()
+    {
+        $this->agent();
+        Http::fake(['api.github.com/*' => Http::response([])]);
+
+        $this->actingAs($this->admin())
+            ->from(route('admin.server-settings.index'))
+            ->post(route('admin.server-settings.update-check'))
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('admin.server-settings.index'));
+
+        Http::assertSentCount(1);
     }
 
     public function test_a_dns_server_has_no_api()
