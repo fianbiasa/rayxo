@@ -92,9 +92,9 @@ class NginxRulesTest extends TestCase
      * @param  array<string, mixed>  $data
      */
     #[DataProvider('changes')]
-    public function test_other_accounts_cannot_change_the_rules(string $route, array $data)
+    public function test_other_accounts_cannot_change_the_rules(string $route, array $data, string $field)
     {
-        $this->actingAs(User::factory()->create())->put(route($route, $this->domain), $data)->assertNotFound();
+        $this->actingAs(User::factory()->create())->put(route($route, $this->domain), $data)->assertNotFound()->assertSessionDoesntHaveErrors($field);
 
         $this->assertDatabaseCount('tasks', 0);
         $this->assertNull($this->domain->fresh()->nginx_rules);
