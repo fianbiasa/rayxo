@@ -104,11 +104,16 @@ prometheus:
 `
 
 // acquisition is what CrowdSec reads: failed SSH sign-ins and the visits of
-// every website. Both logs are root's, so no account can write an attack by
-// someone else into them. fail2ban looks after mail, FTP and the panel.
+// every website. An account must not be able to write an attack by someone
+// else into them, as that would block whoever it likes. The logs of the
+// websites are root's. To the journal every user can write under any name
+// (logger -t sshd), and from a program of any name, so the lines of SSH are
+// told by its unit and user, which the journal fills in itself. fail2ban
+// looks after mail, FTP and the panel.
 const acquisition = marker + `source: journalctl
 journalctl_filter:
-  - "SYSLOG_IDENTIFIER=sshd"
+  - "_SYSTEMD_UNIT=ssh.service"
+  - "_UID=0"
 labels:
   type: syslog
 ---

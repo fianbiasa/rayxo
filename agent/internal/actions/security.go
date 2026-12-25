@@ -60,8 +60,8 @@ type malwareCheck interface {
 func newMalwareCheck() *malware.Manager {
 	quarantine := clamav.New(clamav.DefaultConfig())
 
-	return malware.New(malware.DefaultConfig(func(path, signature, sum string) error {
-		return quarantine.QuarantineFile(path, signature, clamav.SourceMalwareCheck, sum)
+	return malware.New(malware.DefaultConfig(func(path, signature, sum string, size int64) error {
+		return quarantine.QuarantineFile(path, signature, clamav.SourceMalwareCheck, &clamav.Content{SHA256: sum, Size: size})
 	}))
 }
 

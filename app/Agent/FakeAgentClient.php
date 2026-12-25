@@ -130,6 +130,7 @@ final class FakeAgentClient implements AgentClient
                     'found_at' => now()->subHours(8)->startOfSecond()->toIso8601ZuluString(),
                 ]],
                 'total' => 1,
+                'more' => [],
                 'simulated' => true,
             ],
             'crowdsec.disable', 'lynis.run', 'lynis.disable', 'malware.enable', 'malware.disable', 'malware.scan', 'malware.quarantine', 'malware.ignore' => ['simulated' => true],

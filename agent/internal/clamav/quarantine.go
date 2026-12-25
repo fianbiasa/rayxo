@@ -17,14 +17,18 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // QuarantineEntry is one infected file held in quarantine. Owner and
 // OriginalPath can be empty when a file reached quarantine through on-access or
 // scheduled scanning and its origin could not be recovered from the scan log.
 type QuarantineEntry struct {
-	ID            string `json:"id"`
-	OriginalPath  string `json:"original_path"`
+	ID           string `json:"id"`
+	OriginalPath string `json:"original_path"`
+	// RawPath is OriginalPath when that is not valid UTF-8, which a file name
+	// may be but JSON cannot hold; it is only kept in the sidecar.
+	RawPath       []byte `json:"raw_path,omitempty"`
 	Owner         string `json:"owner"`
 	Virus         string `json:"virus"`
 	QuarantinedAt string `json:"quarantined_at"` // RFC3339
@@ -51,7 +55,7 @@ func (m *Manager) ScanAndQuarantine(ctx context.Context, path, source string) (S
 	}
 
 	for _, d := range result.Infected {
-		if err := m.QuarantineFile(d.File, d.Virus, source, ""); err != nil {
+		if err := m.QuarantineFile(d.File, d.Virus, source, nil); err != nil {
 			return ScanResult{}, fmt.Errorf("quarantine %s: %w", d.File, err)
 		}
 	}
@@ -125,10 +129,21 @@ func (m *Manager) QuarantineDelete(id string) error {
 // ErrFileChanged means a file is not the one that was found any more.
 var ErrFileChanged = errors.New("the file has changed since it was found")
 
+// Content is what a file held when it was found.
+type Content struct {
+	SHA256 string // in hex
+	Size   int64
+}
+
+// maxQuarantineSize is the largest file the quarantine takes, as large as
+// ClamAV can scan. The quarantine is not in the quota of the account, which
+// could put a file of any size in the place of the one that was found.
+const maxQuarantineSize = 2 << 30
+
 // QuarantineFile moves the file origPath of an account into the store, with
-// what is known about it. With a sum (SHA-256, in hex) it only takes the file
-// while it still has that content, and returns ErrFileChanged otherwise.
-func (m *Manager) QuarantineFile(origPath, virus, source, sum string) error {
+// what is known about it. With a content it only takes the file while it still
+// holds that, and returns ErrFileChanged otherwise.
+func (m *Manager) QuarantineFile(origPath, virus, source string, content *Content) error {
 	if err := os.MkdirAll(m.storeDir(), 0o750); err != nil {
 		return err
 	}
@@ -138,18 +153,22 @@ func (m *Manager) QuarantineFile(origPath, virus, source, sum string) error {
 		return err
 	}
 
-	if err := m.takeFile(origPath, m.filePath(id), sum); err != nil {
-		return err
+	err = m.takeFile(origPath, m.filePath(id), content, func() error {
+		return m.writeSidecar(QuarantineEntry{
+			ID:            id,
+			OriginalPath:  origPath,
+			Owner:         ownerFromPath(origPath),
+			Virus:         virus,
+			QuarantinedAt: time.Now().UTC().Format(time.RFC3339),
+			Source:        source,
+		})
+	})
+	if err != nil {
+		_ = os.Remove(m.filePath(id))
+		_ = os.Remove(m.sidecarPath(id))
 	}
 
-	return m.writeSidecar(QuarantineEntry{
-		ID:            id,
-		OriginalPath:  origPath,
-		Owner:         ownerFromPath(origPath),
-		Virus:         virus,
-		QuarantinedAt: time.Now().UTC().Format(time.RFC3339),
-		Source:        source,
-	})
+	return err
 }
 
 // openHome opens the home folder path is in and returns path within it.
@@ -175,8 +194,10 @@ func (m *Manager) openHome(path string) (*os.Root, string, error) {
 	return home, name, nil
 }
 
-// takeFile moves the regular file path out of its home folder to target.
-func (m *Manager) takeFile(path, target, sum string) (err error) {
+// takeFile moves the regular file path out of its home folder to target. It
+// calls record between copying the file and removing it, so a file is never
+// gone from its place without a trace.
+func (m *Manager) takeFile(path, target string, content *Content, record func() error) error {
 	home, name, err := m.openHome(path)
 	if err != nil {
 		return err
@@ -205,20 +226,27 @@ func (m *Manager) takeFile(path, target, sum string) (err error) {
 		return fmt.Errorf("%s is not a regular file", path)
 	}
 
+	if content != nil && info.Size() != content.Size {
+		return ErrFileChanged
+	}
+
+	if info.Size() > maxQuarantineSize {
+		return fmt.Errorf("%s is too large for the quarantine", path)
+	}
+
 	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
 
-	defer func() {
-		if err != nil {
-			_ = os.Remove(target)
-		}
-	}()
-
 	hash := sha256.New()
 
-	_, err = io.Copy(io.MultiWriter(out, hash), in)
+	// The account may go on writing to the file while it is copied.
+	copied, err := io.Copy(io.MultiWriter(out, hash), io.LimitReader(in, info.Size()+1))
+	if err == nil && copied != info.Size() {
+		err = ErrFileChanged
+	}
+
 	if err == nil {
 		// Kept for when the file is put back.
 		err = out.Chmod(info.Mode().Perm())
@@ -232,8 +260,12 @@ func (m *Manager) takeFile(path, target, sum string) (err error) {
 		return err
 	}
 
-	if sum != "" && hex.EncodeToString(hash.Sum(nil)) != sum {
+	if content != nil && hex.EncodeToString(hash.Sum(nil)) != content.SHA256 {
 		return ErrFileChanged
+	}
+
+	if err := record(); err != nil {
+		return err
 	}
 
 	return home.Remove(name)
@@ -321,6 +353,10 @@ func (m *Manager) reconcile() {
 
 		stagedPath := filepath.Join(m.stagingDir(), e.Name())
 		info := moves[e.Name()]
+
+		if !mayBeFrom(stagedPath, ownerFromPath(info.orig)) {
+			info.orig = ""
+		}
 
 		if info.orig == "" && isEmptyFile(e) {
 			continue
@@ -429,7 +465,36 @@ func (m *Manager) parseOneLog(path, source string, out map[string]moveInfo) {
 	}
 }
 
+// mayBeFrom reports whether the staged file can have come from the home folder
+// of account. A folder name may hold a line break, and with it a line that
+// makes the scan log tell that an account's file came from someone else; put
+// back there, it would become that account's. A file that was moved kept its
+// user; root's was copied, and tells nothing.
+func mayBeFrom(staged, account string) bool {
+	if account == "" {
+		return true
+	}
+
+	owner, err := user.Lookup(account)
+	if err != nil {
+		return true
+	}
+
+	info, err := os.Lstat(staged)
+	if err != nil {
+		return true
+	}
+
+	stat, ok := info.Sys().(*syscall.Stat_t)
+
+	return !ok || stat.Uid == 0 || strconv.FormatUint(uint64(stat.Uid), 10) == owner.Uid
+}
+
 func (m *Manager) writeSidecar(e QuarantineEntry) error {
+	if !utf8.ValidString(e.OriginalPath) {
+		e.RawPath = []byte(e.OriginalPath)
+	}
+
 	data, err := json.MarshalIndent(e, "", "  ")
 	if err != nil {
 		return err
@@ -447,6 +512,10 @@ func (m *Manager) readEntry(id string) (QuarantineEntry, error) {
 	var entry QuarantineEntry
 	if err := json.Unmarshal(data, &entry); err != nil {
 		return QuarantineEntry{}, fmt.Errorf("quarantine item %s is unreadable", id)
+	}
+
+	if len(entry.RawPath) > 0 {
+		entry.OriginalPath = string(entry.RawPath)
 	}
 
 	return entry, nil
@@ -479,6 +548,7 @@ func (m *Manager) readEntries() ([]QuarantineEntry, error) {
 			continue
 		}
 
+		entry.RawPath = nil
 		entries = append(entries, entry)
 	}
 

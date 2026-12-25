@@ -461,12 +461,19 @@ printf "%s\n" \
 fail2ban-regex "$wp_log" /etc/fail2ban/filter.d/rayxo-wordpress.conf | grep -qE "Lines: 3 lines, 0 ignored, 2 matched" \
     || { echo "the rayxo-wordpress filter did not match exactly the failed sign-ins"; fail2ban-regex "$wp_log" /etc/fail2ban/filter.d/rayxo-wordpress.conf; exit 1; }
 rm -f "$wp_log"
-# These two jails watch services whose systemd unit and journal fields differ
-# from the stock jails names, so their journalmatch must be overridden or they
-# silently see nothing. pure-ftpd runs as pure-ftpd-mysql; postfix smtpd runs
-# under postfix@-.service.
-fail2ban-client get pure-ftpd journalmatch | grep -q "SYSLOG_IDENTIFIER=pure-ftpd" \
-    || { echo "the pure-ftpd jail does not match the pure-ftpd syslog identifier"; exit 1; }
+# These jails watch services whose systemd unit differs from the one the stock
+# jails name, so their journalmatch must be overridden or they silently see
+# nothing. pure-ftpd runs as pure-ftpd-mysql; postfix smtpd runs under
+# postfix@-.service. And they may only go by what the journal fills in itself:
+# any user can write there as "sshd" and have someone else blocked.
+fail2ban-client get sshd journalmatch | grep -q "_SYSTEMD_UNIT=ssh.service _UID=0" \
+    || { echo "the sshd jail does not match ssh.service"; exit 1; }
+fail2ban-client get pure-ftpd journalmatch | grep -q "_SYSTEMD_UNIT=pure-ftpd-mysql.service" \
+    || { echo "the pure-ftpd jail does not match the pure-ftpd-mysql unit"; exit 1; }
+for jail in $(fail2ban-client status | sed -n "s/.*Jail list:[[:space:]]*//p" | tr -d ,); do
+    ! fail2ban-client get "$jail" journalmatch | grep -E "_COMM=|SYSLOG_IDENTIFIER=" \
+        || { echo "the $jail jail reads lines any user can write"; exit 1; }
+done
 fail2ban-client get postfix-sasl journalmatch | grep -q "postfix@-.service" \
     || { echo "the postfix-sasl jail does not match the postfix@-.service unit"; exit 1; }
 echo "    fail2ban active; jails: $jails"

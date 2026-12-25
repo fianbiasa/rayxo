@@ -13,6 +13,7 @@ gateway=198.51.100.1
 log=/var/log/rayxo/domains/security-test.example.access.log
 home=/home/rayxosectest
 whitelist_before=""
+forge=""
 
 fail() { echo "FAILED: $*" >&2; exit 1; }
 say() { echo "    $*"; }
@@ -22,7 +23,7 @@ cleanup() {
     ip netns delete rayxosec 2>/dev/null || true
     ip link delete rayxosec0 2>/dev/null || true
     rm -f "$log"
-    rm -rf "$home" /root/rayxo-sectest-outside
+    rm -rf "$home" /root/rayxo-sectest-outside ${forge:+"$forge"}
     [[ -z "$whitelist_before" ]] || call bfm.whitelist "{\"ips\":$whitelist_before}" >/dev/null || true
 }
 trap cleanup EXIT
@@ -88,8 +89,9 @@ readable=$(runuser -u nobody -- find /etc/crowdsec /var/lib/crowdsec -type f -re
 say "CrowdSec runs next to Apache, with its keys out of reach of the accounts"
 
 # What an earlier run of this test left would look like a result.
-for address in "$visitor" 162.158.1.1 203.0.113.20 203.0.113.30 203.0.113.40 203.0.113.50; do
+for address in "$visitor" 162.158.1.1 203.0.113.20 203.0.113.30 203.0.113.40 203.0.113.50 203.0.113.60 203.0.113.61 203.0.113.62; do
     cscli decisions delete --ip "$address" >/dev/null 2>&1 || true
+    fail2ban-client unban "$address" >/dev/null 2>&1 || true
 done
 
 ip netns add rayxosec
@@ -123,6 +125,37 @@ call bfm.unban "{\"ip\":\"$visitor\"}" >/dev/null
 wait_for 30 "an unblocked address stays blocked" reachable
 say "unblocking works"
 
+# Any user can write to the journal as "sshd", also from a program with that
+# name, and must not get anyone blocked with it. Real failed sign-ins, which
+# come after, are noticed by both. They go at once, before the first block.
+forge=$(mktemp -d)
+chmod 0755 "$forge"
+cp /usr/bin/logger "$forge/sshd"
+for n in 1 2 3 4 5 6 7 8; do
+    runuser -u nobody -- logger -t sshd "Failed password for invalid user test$n from 203.0.113.60 port 4000$n ssh2"
+    runuser -u nobody -- "$forge/sshd" -t sshd "Failed password for invalid user test$n from 203.0.113.61 port 4000$n ssh2"
+    runuser -u nobody -- logger -t pure-ftpd "(?@203.0.113.62) [WARNING] Authentication failed for user [test$n]"
+done
+for n in 1 2 3 4 5 6 7 8; do
+    ip netns exec rayxosec ssh -n -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+        -o ConnectTimeout=10 "nobody-here-$n@$gateway" true >/dev/null 2>&1 &
+    ip netns exec rayxosec curl -sk --ssl --max-time 20 -u "nobody-here-$n:wrong" "ftp://$gateway/" >/dev/null 2>&1 &
+done
+wait
+banned() { fail2ban-client get "$1" banip | grep -qwF "$2"; }
+wait_for 60 "CrowdSec does not notice failed SSH sign-ins" blocked "$visitor"
+wait_for 60 "fail2ban does not notice failed SSH sign-ins" banned sshd "$visitor"
+wait_for 60 "fail2ban does not notice failed FTP sign-ins" banned pure-ftpd "$visitor"
+for address in 203.0.113.60 203.0.113.61; do
+    ! blocked "$address" || fail "an account had $address blocked by CrowdSec"
+    ! banned sshd "$address" || fail "an account had $address blocked by fail2ban"
+done
+! banned pure-ftpd 203.0.113.62 || fail "an account had an address blocked by fail2ban with FTP"
+call bfm.unban "{\"ip\":\"$visitor\"}" >/dev/null
+! banned sshd "$visitor" && ! banned pure-ftpd "$visitor" || fail "fail2ban goes on blocking an unblocked address"
+wait_for 30 "an address stays blocked after failed sign-ins" reachable
+say "failed sign-ins block an address; what an account writes to the journal blocks nobody"
+
 call bfm.whitelist "$(jq -cn --argjson now "$whitelist_before" --arg ip "$visitor" '{ips: ($now + [$ip] | unique)}')" >/dev/null
 # CrowdSec has to have the new whitelist and the log again.
 wait_for 60 "CrowdSec does not run after a new whitelist" sh -c 'cscli decisions list >/dev/null 2>&1'
@@ -142,16 +175,33 @@ say "the whitelist of the brute-force protection counts for CrowdSec"
 install -d -m 0755 "$home" "$home/public_html"
 printf '<?php eval(base64_decode($_POST["x"])); ?>' >"$home/public_html/shell.php"
 echo '<?php echo "hello"; ?>' >"$home/public_html/index.php"
+# Places to hide: a name that is not text, a path too long for clamscan's
+# list, and the mailboxes.
+deep=$(printf 'd%.0s' $(seq 200))
+deep="$home/public_html/$deep/$deep/$deep/$deep/$deep"
+install -d -m 0755 "$deep" "$home/imap/sectest.example"
+cp "$home/public_html/shell.php" "$home/public_html/"$'odd\xff.php'
+cp "$home/public_html/shell.php" "$deep/shell.php"
+cp "$home/public_html/shell.php" "$home/imap/sectest.example/hidden.php"
 chown -R nobody: "$home"
 
 check_done() { call malware.status | jq -e '.scan.state == "succeeded" or .scan.state == "failed"' >/dev/null; }
 
-finding() { call malware.status | jq -re --arg path "$home/public_html/shell.php" '.findings[] | select(.path == $path) | .id'; }
+finding() { call malware.status | jq -re --arg path "$home/$1" '.findings[] | select(.path == $path) | .id'; }
 
 call malware.enable >/dev/null || fail "the malware check was not turned on"
 wait_for 120 "the malware check took too long" check_done
 call malware.status | jq -e '.scan.state == "succeeded" and .signature_count > 1000' >/dev/null || { call malware.status; fail "the malware check failed"; }
-id=$(finding) || fail "the malware check did not find a PHP shell"
+id=$(finding public_html/shell.php) || fail "the malware check did not find a PHP shell"
+finding imap/sectest.example/hidden.php >/dev/null || fail "a PHP shell is safe among the emails"
+call malware.status | jq -e '.findings | any(.signature == "RAYXO.Suspicious.VeryLongPath")' >/dev/null || fail "a PHP shell is safe behind a long path"
+odd=$(finding $'public_html/odd\xef\xbf\xbd.php') || fail "a PHP shell is safe behind a name that is not text"
+call malware.quarantine "{\"id\":\"$odd\"}" >/dev/null || fail "a file with a name that is not text could not be moved"
+[[ ! -e "$home/public_html/"$'odd\xff.php' ]] || fail "the file with a name that is not text is still there"
+odd=$(call clamav.quarantine.list | jq -re --arg path "$home/public_html/"$'odd\xef\xbf\xbd.php' '.entries[] | select(.original_path == $path) | .id') ||
+    fail "the file with a name that is not text is not in the quarantine"
+call clamav.quarantine.restore "{\"id\":\"$odd\"}" >/dev/null || fail "a file with a name that is not text could not be restored"
+[[ -e "$home/public_html/"$'odd\xff.php' ]] || fail "a file came back under another name"
 [[ -e "$home/public_html/shell.php" ]] || fail "the malware check moved a file by itself"
 ! call malware.status | grep -q "$home/public_html/index.php" || fail "a clean file was reported"
 

@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"os/user"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -130,7 +132,7 @@ func TestQuarantineNeverLeavesTheHomeFolder(t *testing.T) {
 		t.Errorf("the quarantined file should stay: %v", err)
 	}
 
-	if err := m.QuarantineFile(filepath.Join(folder, "passwd"), "Test", SourceMalwareCheck, ""); err == nil {
+	if err := m.QuarantineFile(filepath.Join(folder, "passwd"), "Test", SourceMalwareCheck, nil); err == nil {
 		t.Error("took a file through a link out of the home folder")
 	}
 	if _, err := os.Stat(filepath.Join(outside, "passwd")); err != nil {
@@ -138,7 +140,7 @@ func TestQuarantineNeverLeavesTheHomeFolder(t *testing.T) {
 	}
 
 	for _, path := range []string{"/etc/passwd", m.cfg.HomeDir, filepath.Join(m.cfg.HomeDir, "budi"), m.cfg.HomeDir + "/../etc/passwd"} {
-		if err := m.QuarantineFile(path, "Test", SourceMalwareCheck, ""); err == nil {
+		if err := m.QuarantineFile(path, "Test", SourceMalwareCheck, nil); err == nil {
 			t.Errorf("took %s", path)
 		}
 	}
@@ -155,16 +157,20 @@ func TestQuarantineFileTakesOnlyTheContentThatWasFound(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sum := sha256.Sum256([]byte("evil"))
-	if err := m.QuarantineFile(path, "Shell", SourceMalwareCheck, hex.EncodeToString(sum[:])); !errors.Is(err, ErrFileChanged) {
-		t.Fatalf("got %v, want ErrFileChanged", err)
+	// Also when only the size or only the content differs.
+	for _, was := range []*Content{contentOf("evil"), contentOf("changed"), {SHA256: contentOf("cleaned").SHA256, Size: 3}} {
+		if err := m.QuarantineFile(path, "Shell", SourceMalwareCheck, was); !errors.Is(err, ErrFileChanged) {
+			t.Fatalf("got %v, want ErrFileChanged", err)
+		}
+	}
+	if left, _ := os.ReadDir(m.storeDir()); slices.ContainsFunc(left, func(e os.DirEntry) bool { return !e.IsDir() }) {
+		t.Errorf("the quarantine keeps %v", left)
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Errorf("the changed file should stay: %v", err)
 	}
 
-	sum = sha256.Sum256([]byte("cleaned"))
-	if err := m.QuarantineFile(path, "Shell", SourceMalwareCheck, hex.EncodeToString(sum[:])); err != nil {
+	if err := m.QuarantineFile(path, "Shell", SourceMalwareCheck, contentOf("cleaned")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -178,6 +184,86 @@ func TestQuarantineFileTakesOnlyTheContentThatWasFound(t *testing.T) {
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o640 {
 		t.Errorf("got %v, %v; want the file back with its permissions", info, err)
+	}
+}
+
+func contentOf(text string) *Content {
+	sum := sha256.Sum256([]byte(text))
+
+	return &Content{SHA256: hex.EncodeToString(sum[:]), Size: int64(len(text))}
+}
+
+// The quarantine is outside the account's quota: a sparse file that took the
+// place of the one that was found must not fill the disk.
+func TestQuarantineRefusesAHugeFile(t *testing.T) {
+	m, _ := newManager(t)
+
+	path := filepath.Join(m.cfg.HomeDir, "budi", "shell.php")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte("evil"), 0o644), os.Truncate(path, maxQuarantineSize+1)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.QuarantineFile(path, "Shell", SourceMalwareCheck, contentOf("evil")); !errors.Is(err, ErrFileChanged) {
+		t.Errorf("got %v, want ErrFileChanged", err)
+	}
+	if err := m.QuarantineFile(path, "Shell", "on-demand", nil); err == nil {
+		t.Error("took a file larger than ClamAV can scan")
+	}
+}
+
+// Without a record of it, the file would be gone from the website and be
+// nowhere in the panel.
+func TestAFileThatCannotBeRecordedStays(t *testing.T) {
+	m, _ := newManager(t)
+
+	path := filepath.Join(m.cfg.HomeDir, "budi", "shell.php")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte("evil"), 0o644), os.MkdirAll(m.storeDir(), 0o750)); err != nil {
+		t.Fatal(err)
+	}
+
+	target := m.filePath("aa")
+	full := errors.New("disk full")
+	if err := m.takeFile(path, target, nil, func() error { return full }); !errors.Is(err, full) {
+		t.Errorf("got %v", err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("the file is gone: %v", err)
+	}
+}
+
+func TestAnOriginalPathThatIsNotUTF8IsKeptExactly(t *testing.T) {
+	m, _ := newManager(t)
+	if err := os.MkdirAll(m.storeDir(), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(m.cfg.HomeDir, "budi", "s\xff.php")
+	if err := m.writeSidecar(QuarantineEntry{ID: "aa", OriginalPath: path}); err != nil {
+		t.Fatal(err)
+	}
+
+	if entry, err := m.readEntry("aa"); err != nil || entry.OriginalPath != path {
+		t.Errorf("got %q, %v; want %q", entry.OriginalPath, err, path)
+	}
+}
+
+// A line break in a folder name lets an account write a line into the scan log.
+func TestAForgedOriginIsNotBelieved(t *testing.T) {
+	staged := filepath.Join(t.TempDir(), "shell.php")
+	if err := os.WriteFile(staged, []byte("evil"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	me, err := user.Current()
+	if err != nil || me.Uid == "0" {
+		t.Skip("needs an ordinary user")
+	}
+
+	if mayBeFrom(staged, "root") {
+		t.Error("believed that the file came from another account")
+	}
+	if !mayBeFrom(staged, me.Username) || !mayBeFrom(staged, "") {
+		t.Error("did not believe the file's own account")
 	}
 }
 
