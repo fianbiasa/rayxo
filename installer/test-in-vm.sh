@@ -571,6 +571,9 @@ as_root bash "$remote_dir/panel-times.sh" || die "the panel's times are not kept
 step "protected folders ask for their login in front of an app"
 as_root bash "$remote_dir/app-folders.sh" || die "a protected folder is open through the app"
 
+step "the panel tells what became of an email, and ~/.forward starts no program"
+as_root bash "$remote_dir/mail-trace.sh" || die "email is not traced, or a ~/.forward starts programs"
+
 step "CrowdSec, the malware check and Lynis do what the panel says"
 as_root bash "$remote_dir/security-tools.sh" || die "a security tool does not work as expected"
 

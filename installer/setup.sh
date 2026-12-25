@@ -2997,9 +2997,6 @@ enabled = true
 
 [postfix-sasl]
 enabled = true
-# Ubuntu runs smtpd under postfix@-.service, not postfix.service, so the
-# stock jail would see no SASL authentication failures in the journal.
-journalmatch = _SYSTEMD_UNIT=postfix@-.service
 
 [pure-ftpd]
 enabled = true
@@ -3016,6 +3013,16 @@ F2B_HOSTING
 [Definition]
 journalmatch = _SYSTEMD_UNIT=ssh.service _UID=0
 F2B_SSHD
+
+    # Ubuntu runs smtpd under postfix@-.service, not postfix.service, so the
+    # stock filter would see no failed sign-ins. DNS servers have no Postfix.
+    if id -u postfix >/dev/null 2>&1; then
+        cat >/etc/fail2ban/filter.d/postfix.local <<F2B_POSTFIX
+# Managed by rayxo setup.sh; changes are overwritten.
+[Init]
+journalmatch = _SYSTEMD_UNIT=postfix@-.service _UID=$(id -u postfix)
+F2B_POSTFIX
+    fi
 
     # RAYXO runs pure-ftpd-mysql, a unit the stock filter does not know.
     cat >/etc/fail2ban/filter.d/pure-ftpd.local <<'F2B_FTP'
@@ -3430,6 +3437,11 @@ MAPS
     # it to itself); any other gets an SRS address. Envelope recipients that
     # are SRS addresses of this server are turned back. Headers stay as
     # they are, so the original sender's DKIM signature still holds.
+    #
+    # Mail to the Linux user of an account (login@hostname) may be passed on
+    # to another address by its ~/.forward, but not to a program or a file:
+    # Postfix would start that outside the account's jail and limits, among
+    # its own processes. /etc/aliases, which is root's, still may.
     quietly postconf -e \
         "inet_interfaces = all" \
         "sender_canonical_maps = proxy:mysql:$POSTFIX_MAPS_DIR/srs-local.cf, socketmap:unix:$SRS_SOCKET:forward" \
@@ -3442,6 +3454,8 @@ MAPS
         "virtual_alias_maps = proxy:mysql:$POSTFIX_MAPS_DIR/mail-forwarders.cf, proxy:mysql:$POSTFIX_MAPS_DIR/mail-addresses.cf, proxy:mysql:$POSTFIX_MAPS_DIR/mail-catchalls.cf" \
         "virtual_alias_domains =" \
         "virtual_transport = lmtp:unix:private/dovecot-lmtp" \
+        "allow_mail_to_commands = alias" \
+        "allow_mail_to_files = alias" \
         "smtpd_sender_login_maps = inline:{ { rayxo@$server_hostname = rayxo@$server_hostname } }, proxy:mysql:$POSTFIX_MAPS_DIR/mail-senders.cf" \
         "local_login_sender_maps = inline:{ { root = * }, { postfix = * } }, mysql:/etc/postfix/rayxo-postdrop/local-senders.cf, regexp:/etc/postfix/rayxo-postdrop/login-senders.regexp" \
         "smtpd_sasl_type = dovecot" \
