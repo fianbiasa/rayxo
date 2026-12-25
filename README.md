@@ -25,7 +25,7 @@
   <img src=".github/screenshots/admin-dashboard.png" alt="Dashboard admin RAYXO" width="900">
 </p>
 
-> **Status:** rilis stabil, versi terbaru [v1.12.5](https://github.com/fianbiasa/rayxo/releases/latest). Lihat juga [Berikutnya](#berikutnya).
+> **Status:** rilis stabil, versi terbaru [v1.12.6](https://github.com/fianbiasa/rayxo/releases/latest). Lihat juga [Berikutnya](#berikutnya).
 
 ## Instalasi
 
@@ -68,7 +68,7 @@ Dengan syarat itu terpenuhi, `setup.sh` otomatis memasang **SSL Let's Encrypt** 
 <details>
 <summary><strong>Pilihan instalasi, email panel, dan lupa password</strong></summary>
 
-`setup.sh` dari sebuah rilis otomatis mengunduh paket rilis yang sama dari GitHub dan memverifikasi tanda tangan serta checksum-nya. Versi tertentu: `--version 1.12.5`. Versi PHP untuk website (default 7.4 sampai 8.5): `--php-versions "8.2 8.3 8.4"`; versi yang sudah terpasang tidak dihapus, dan sesudahnya versi PHP bisa ditambah atau dihapus dari halaman Software di panel. `setup.sh` aman dijalankan ulang kalau berhenti di tengah. Pilihan lengkap: `bash setup.sh --help`.
+`setup.sh` dari sebuah rilis otomatis mengunduh paket rilis yang sama dari GitHub dan memverifikasi tanda tangan serta checksum-nya. Versi tertentu: `--version 1.12.6`. Versi PHP untuk website (default 7.4 sampai 8.5): `--php-versions "8.2 8.3 8.4"`; versi yang sudah terpasang tidak dihapus, dan sesudahnya versi PHP bisa ditambah atau dihapus dari halaman Software di panel. `setup.sh` aman dijalankan ulang kalau berhenti di tengah. Pilihan lengkap: `bash setup.sh --help`.
 
 **Server DNS terpisah (opsional).** Domain dari satu atau banyak server RAYXO bisa dijawab oleh server DNS sendiri (DNS cluster). Di server Ubuntu 24.04 lain yang masih bersih, pasang dengan `bash setup.sh --admin-email kamu@domainmu.com --mode dns-server`. Yang terpasang hanya PowerDNS dan panel sederhana; port yang dibutuhkan 53 (TCP dan UDP), 80, 443, 2222, dan 22, dan PTR tidak wajib. Hostname-nya menampilkan halaman info sederhana (nama bisnis hosting, alamat nameserver, dan apakah DNS-nya berjalan), sedangkan panelnya tetap di port 2222. Langkah menghubungkannya ada di [panduan DNS cluster](https://rayxopanel.com/docs/admin/dns-cluster/).
 
@@ -163,11 +163,12 @@ Repo ini berisi kode sumber lengkap. Server tidak membangun apa pun: `setup.sh` 
 
 ## Berikutnya
 
-RAYXO 1.0.0 adalah rilis stabil pertama: seluruh target fitur sampai siap produksi sudah ada, plus beberapa fitur lanjutan yang dimajukan (Redis, ClamAV, PostgreSQL, aplikasi Node.js). RAYXO 1.1.0 menambahkan Composer untuk akun hosting dan avatar Gravatar di panel, RAYXO 1.2.0 menghadirkan panel dalam dua bahasa (Indonesia & English), RAYXO 1.3.0 menambahkan installer dan manager WordPress, RAYXO 1.4.0 menambahkan staging dan update otomatis WordPress serta installer aplikasi Laravel, RAYXO 1.5.0 membolehkan PHP website memakai `proc_open` (misalnya untuk antrean Laravel dan Composer) bila paketnya mengizinkan, RAYXO 1.6.0 menambahkan aplikasi Python (Flask, Django, FastAPI), RAYXO 1.7.0 memasukkan database PostgreSQL ke backup dan pindahan akun, RAYXO 1.8.0 menambahkan Git deploy dengan webhook, RAYXO 1.9.0 menambahkan terminal di browser, RAYXO 1.10.0 menambahkan pengelolaan versi dan ekstensi PHP dari panel, RAYXO 1.11.0 menambahkan DNS cluster, dan RAYXO 1.12.0 menambahkan DNSSEC, cek propagasi DNS, dan halaman depan baru. Rencana berikutnya:
+RAYXO 1.0.0 adalah rilis stabil pertama: seluruh target fitur sampai siap produksi sudah ada, plus beberapa fitur lanjutan yang dimajukan (Redis, ClamAV, PostgreSQL, aplikasi Node.js). RAYXO 1.1.0 menambahkan Composer untuk akun hosting dan avatar Gravatar di panel, RAYXO 1.2.0 menghadirkan panel dalam dua bahasa (Indonesia & English), RAYXO 1.3.0 menambahkan installer dan manager WordPress, RAYXO 1.4.0 menambahkan staging dan update otomatis WordPress serta installer aplikasi Laravel, RAYXO 1.5.0 membolehkan PHP website memakai `proc_open` (misalnya untuk antrean Laravel dan Composer) bila paketnya mengizinkan, RAYXO 1.6.0 menambahkan aplikasi Python (Flask, Django, FastAPI), RAYXO 1.7.0 memasukkan database PostgreSQL ke backup dan pindahan akun, RAYXO 1.8.0 menambahkan Git deploy dengan webhook, RAYXO 1.9.0 menambahkan terminal di browser, RAYXO 1.10.0 menambahkan pengelolaan versi dan ekstensi PHP dari panel, RAYXO 1.11.0 menambahkan DNS cluster, RAYXO 1.12.0 menambahkan DNSSEC, cek propagasi DNS, dan halaman depan baru, dan RAYXO 1.12.6 menambahkan CrowdSec, pemeriksaan malware website, dan audit server. Rencana berikutnya:
 
 | Versi | Isi                                                                                    |
 | ----- | -------------------------------------------------------------------------------------- |
-| Nanti | Ganti username akun, mailing list, installer aplikasi lain, multi-server, dan lainnya. |
+| 1.13  | Lacak pengiriman email: apa yang terjadi dengan sebuah email.                          |
+| Nanti | Ganti username akun, installer aplikasi lain, multi-server, dan lainnya.               |
 
 Panel dirancang untuk menjual shared hosting (Admin → Reseller → User) di satu server; desain agent sudah disiapkan untuk multi-server.
 
