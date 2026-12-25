@@ -67,6 +67,7 @@ final class FakeAgentClient implements AgentClient
             'backup.system_download' => $this->simulatedDownload((string) ($params['transfer'] ?? ''), (string) ($params['name'] ?? 'rayxo-system.tar.gz')),
             'backup.server_space' => ['total' => 160 * 1024 ** 3, 'free' => 112 * 1024 ** 3, 'reserve' => 8 * 1024 ** 3, 'simulated' => true],
             'mail.queue_list' => $this->mailQueue(),
+            'mail.trace' => $this->mailTrace($params),
             'mail.queue_retry' => ['id' => $params['id'] ?? '', 'simulated' => true],
             'mail.queue_delete' => ['done' => $params['ids'] ?? [], 'failed' => [], 'simulated' => true],
             'service.action' => ['unit' => $params['unit'] ?? '', 'action' => $params['action'] ?? '', 'simulated' => true],
@@ -357,6 +358,37 @@ final class FakeAgentClient implements AgentClient
                     'recipients' => [['address' => 'other@example.net']],
                 ],
             ],
+            'simulated' => true,
+        ];
+    }
+
+    /**
+     * What became of a few emails of example.com, once.
+     *
+     * @param  array<string, mixed>  $params
+     * @return array<string, mixed>
+     */
+    private function mailTrace(array $params): array
+    {
+        $cursor = 's=00000000000000000000000000000001;i=1;b=00000000000000000000000000000001;m=1;t=1;x=1';
+        $at = now()->subMinutes(20)->getTimestamp();
+        $delivery = fn (string $recipient, string $status, string $code, string $relay, string $answer): array => [
+            'recipient' => $recipient, 'original' => '', 'status' => $status, 'code' => $code, 'relay' => $relay,
+            'answer' => $answer, 'folder' => '', 'discarded' => false, 'at' => $at, 'attempts' => 1,
+        ];
+        $message = fn (string $id, array $delivery): array => [
+            'queue_id' => $id, 'at' => $at, 'started' => true, 'finished' => true, 'expired' => false, 'deleted' => false,
+            'client' => 'unknown[203.0.113.7]', 'login' => 'info@example.com', 'user' => '',
+            'message_id' => "<{$id}@example.com>", 'sender' => 'info@example.com', 'size' => 4096, 'deliveries' => [$delivery],
+        ];
+
+        return [
+            'messages' => ($params['cursor'] ?? '') === $cursor ? [] : [
+                $message('4C2E520ABA', $delivery('someone@example.org', 'sent', '2.0.0', 'mx.example.org[192.0.2.1]:25', '250 2.0.0 OK')),
+                $message('4C2E520ABB', $delivery('nobody@example.org', 'bounced', '5.1.1', 'mx.example.org[192.0.2.1]:25', 'host mx.example.org[192.0.2.1] said: 550 5.1.1 User unknown (in reply to RCPT TO command)')),
+            ],
+            'cursor' => $cursor,
+            'complete' => true,
             'simulated' => true,
         ];
     }

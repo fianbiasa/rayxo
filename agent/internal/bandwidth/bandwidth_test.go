@@ -1,20 +1,27 @@
 package bandwidth
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"rayxo/agent/internal/journal"
 )
 
 type logs struct {
 	t       *testing.T
 	counter *Counter
 	web     string
-	mail    string
 	ftp     string
+	// journal is the mail server's lines: time, program and message.
+	journal []string
+	asked   []journal.Query
 }
 
 func newLogs(t *testing.T, budget int64) *logs {
@@ -27,9 +34,16 @@ func newLogs(t *testing.T, budget int64) *logs {
 		t.Fatal(err)
 	}
 
-	counter := New(Config{
+	l := &logs{
+		t:   t,
+		web: filepath.Join(webDir, "example.com.access.log"),
+		ftp: filepath.Join(dir, "transfer.log"),
+	}
+
+	l.counter = New(Config{
 		WebLogDir: webDir,
-		MailLog:   filepath.Join(dir, "mail.log"),
+		Journal:   l.readJournal,
+		UserID:    func(string) (string, error) { return "112", nil },
 		FTPLog:    filepath.Join(dir, "transfer.log"),
 		Budget:    budget,
 		Location:  time.UTC,
@@ -47,13 +61,32 @@ func newLogs(t *testing.T, budget int64) *logs {
 		},
 	})
 
-	return &logs{
-		t:       t,
-		counter: counter,
-		web:     filepath.Join(webDir, "example.com.access.log"),
-		mail:    filepath.Join(dir, "mail.log"),
-		ftp:     filepath.Join(dir, "transfer.log"),
+	return l
+}
+
+// readJournal answers from l.journal; a cursor is the number of lines read.
+func (l *logs) readJournal(_ context.Context, query journal.Query) (journal.Page, error) {
+	l.asked = append(l.asked, query)
+
+	from := 0
+	if query.After != "" {
+		from, _ = strconv.Atoi(query.After)
 	}
+
+	page := journal.Page{Cursor: strconv.Itoa(len(l.journal)), Complete: true}
+
+	for _, line := range l.journal[from:] {
+		parts := strings.SplitN(strings.TrimSpace(line), " ", 3)
+
+		at, err := time.Parse(time.RFC3339Nano, parts[0])
+		if err != nil {
+			return journal.Page{}, err
+		}
+
+		page.Entries = append(page.Entries, journal.Entry{Time: at, Identifier: parts[1], Message: parts[2]})
+	}
+
+	return page, nil
 }
 
 func (l *logs) append(path string, lines ...string) {
@@ -73,7 +106,7 @@ func (l *logs) append(path string, lines ...string) {
 func (l *logs) count(cursor Cursor) Report {
 	l.t.Helper()
 
-	report, err := l.counter.Count(cursor)
+	report, err := l.counter.Count(context.Background(), cursor)
 	if err != nil {
 		l.t.Fatalf("count: %v", err)
 	}
@@ -94,12 +127,12 @@ func TestCountsWhatWebsitesMailAndFTPMoved(t *testing.T) {
 		webHit("12", "-"),
 		`203.0.113.7 - - [12/Nov/2026:10:00:00 +0000] "GET / HTTP/1.1" 200 900`, // not finished yet
 	)
-	l.append(l.mail,
-		"2026-11-12T10:00:00.000000+00:00 host postfix/qmgr[1]: AAA111: from=<info@example.com>, size=300, nrcpt=2 (queue active)\n",
-		"2026-11-12T10:00:01.000000+00:00 host postfix/smtp[2]: AAA111: to=<a@gmail.com>, relay=gmail[1.2.3.4]:25, delay=1, dsn=2.0.0, status=sent (250 ok)\n",
-		"2026-11-12T10:00:01.000000+00:00 host postfix/smtp[2]: AAA111: to=<b@gmail.com>, relay=gmail[1.2.3.4]:25, delay=1, dsn=4.0.0, status=deferred (try later)\n",
-		"2026-11-12T10:01:00.000000+00:00 host postfix/qmgr[1]: BBB222: from=<someone@gmail.com>, size=700, nrcpt=1 (queue active)\n",
-		"2026-11-12T10:01:01.000000+00:00 host postfix/lmtp[3]: BBB222: to=<Info@Example.ORG>, relay=host[private/dovecot-lmtp], delay=0.1, dsn=2.0.0, status=sent (250 Saved)\n",
+	l.journal = append(l.journal,
+		"2026-11-12T10:00:00.000000+00:00 postfix/qmgr AAA111: from=<info@example.com>, size=300, nrcpt=2 (queue active)\n",
+		"2026-11-12T10:00:01.000000+00:00 postfix/smtp AAA111: to=<a@gmail.com>, relay=gmail[1.2.3.4]:25, delay=1, delays=0/0/0/0, dsn=2.0.0, status=sent (250 ok)\n",
+		"2026-11-12T10:00:01.000000+00:00 postfix/smtp AAA111: to=<b@gmail.com>, relay=gmail[1.2.3.4]:25, delay=1, delays=0/0/0/0, dsn=4.0.0, status=deferred (try later)\n",
+		"2026-11-12T10:01:00.000000+00:00 postfix/qmgr BBB222: from=<someone@gmail.com>, size=700, nrcpt=1 (queue active)\n",
+		"2026-11-12T10:01:01.000000+00:00 postfix/lmtp BBB222: to=<Info@Example.ORG>, relay=host[private/dovecot-lmtp], delay=0.1, delays=0/0/0/0, dsn=2.0.0, status=sent (250 Saved)\n",
 	)
 	l.append(l.ftp,
 		"203.0.113.9 - budi_ftp [12/Nov/2026:09:00:00 +0000] \"GET /public_html/a.zip\" 200 2048\n",
@@ -134,30 +167,30 @@ func TestCountsWhatWebsitesMailAndFTPMoved(t *testing.T) {
 
 func TestChargesLocalPickupMailToTheSubmittingLogin(t *testing.T) {
 	l := newLogs(t, 1<<20)
-	l.append(l.mail,
+	l.journal = append(l.journal,
 		// Local pickup mail (PHP mail(), cron) from uid 1001 (budi). The
 		// envelope sender is forged to a victim's domain, but the message
 		// must be charged to budi, not to victim.example.
-		"2026-11-12T10:00:00.000000+00:00 host postfix/pickup[1]: AAA111: uid=1001 from=<forged@victim.example>\n",
-		"2026-11-12T10:00:00.100000+00:00 host postfix/qmgr[2]: AAA111: from=<forged@victim.example>, size=500, nrcpt=1 (queue active)\n",
-		"2026-11-12T10:00:01.000000+00:00 host postfix/smtp[3]: AAA111: to=<out@gmail.com>, relay=gmail[1.2.3.4]:25, delay=1, dsn=2.0.0, status=sent (250 ok)\n",
+		"2026-11-12T10:00:00.000000+00:00 postfix/pickup AAA111: uid=1001 from=<forged@victim.example>\n",
+		"2026-11-12T10:00:00.100000+00:00 postfix/qmgr AAA111: from=<forged@victim.example>, size=500, nrcpt=1 (queue active)\n",
+		"2026-11-12T10:00:01.000000+00:00 postfix/smtp AAA111: to=<out@gmail.com>, relay=gmail[1.2.3.4]:25, delay=1, delays=0/0/0/0, dsn=2.0.0, status=sent (250 ok)\n",
 		// A multi-recipient local message: every delivered recipient is
 		// charged to the same login (the pickup entry is not consumed on
 		// the first delivery).
-		"2026-11-12T10:01:00.000000+00:00 host postfix/pickup[1]: BBB222: uid=1002 from=<forged2@victim.example>\n",
-		"2026-11-12T10:01:00.100000+00:00 host postfix/qmgr[2]: BBB222: from=<forged2@victim.example>, size=100, nrcpt=2 (queue active)\n",
-		"2026-11-12T10:01:01.000000+00:00 host postfix/smtp[3]: BBB222: to=<a@gmail.com>, relay=gmail[1.2.3.4]:25, delay=1, dsn=2.0.0, status=sent (250 ok)\n",
-		"2026-11-12T10:01:02.000000+00:00 host postfix/smtp[3]: BBB222: to=<b@gmail.com>, relay=gmail[1.2.3.4]:25, delay=1, dsn=2.0.0, status=sent (250 ok)\n",
+		"2026-11-12T10:01:00.000000+00:00 postfix/pickup BBB222: uid=1002 from=<forged2@victim.example>\n",
+		"2026-11-12T10:01:00.100000+00:00 postfix/qmgr BBB222: from=<forged2@victim.example>, size=100, nrcpt=2 (queue active)\n",
+		"2026-11-12T10:01:01.000000+00:00 postfix/smtp BBB222: to=<a@gmail.com>, relay=gmail[1.2.3.4]:25, delay=1, delays=0/0/0/0, dsn=2.0.0, status=sent (250 ok)\n",
+		"2026-11-12T10:01:02.000000+00:00 postfix/smtp BBB222: to=<b@gmail.com>, relay=gmail[1.2.3.4]:25, delay=1, delays=0/0/0/0, dsn=2.0.0, status=sent (250 ok)\n",
 		// Authenticated submission (no pickup line): still charged to the
 		// from= domain, which reject_sender_login_mismatch constrains to
 		// the login.
-		"2026-11-12T10:02:00.000000+00:00 host postfix/qmgr[2]: CCC333: from=<news@example.com>, size=700, nrcpt=1 (queue active)\n",
-		"2026-11-12T10:02:01.000000+00:00 host postfix/smtp[3]: CCC333: to=<x@gmail.com>, relay=gmail[1.2.3.4]:25, delay=1, dsn=2.0.0, status=sent (250 ok)\n",
+		"2026-11-12T10:02:00.000000+00:00 postfix/qmgr CCC333: from=<news@example.com>, size=700, nrcpt=1 (queue active)\n",
+		"2026-11-12T10:02:01.000000+00:00 postfix/smtp CCC333: to=<x@gmail.com>, relay=gmail[1.2.3.4]:25, delay=1, delays=0/0/0/0, dsn=2.0.0, status=sent (250 ok)\n",
 		// Local delivery (lmtp) is charged to the recipient's domain as
 		// before, even for a pickup message, not to the sender's login.
-		"2026-11-12T10:03:00.000000+00:00 host postfix/pickup[1]: DDD444: uid=1001 from=<forged@victim.example>\n",
-		"2026-11-12T10:03:00.100000+00:00 host postfix/qmgr[2]: DDD444: from=<forged@victim.example>, size=400, nrcpt=1 (queue active)\n",
-		"2026-11-12T10:03:01.000000+00:00 host postfix/lmtp[3]: DDD444: to=<box@example.org>, relay=host[private/dovecot-lmtp], delay=0.1, dsn=2.0.0, status=sent (250 Saved)\n",
+		"2026-11-12T10:03:00.000000+00:00 postfix/pickup DDD444: uid=1001 from=<forged@victim.example>\n",
+		"2026-11-12T10:03:00.100000+00:00 postfix/qmgr DDD444: from=<forged@victim.example>, size=400, nrcpt=1 (queue active)\n",
+		"2026-11-12T10:03:01.000000+00:00 postfix/lmtp DDD444: to=<box@example.org>, relay=host[private/dovecot-lmtp], delay=0.1, delays=0/0/0/0, dsn=2.0.0, status=sent (250 Saved)\n",
 	)
 
 	report := l.count(nil)
@@ -264,5 +297,56 @@ func TestSkipsLinesLongerThanItReads(t *testing.T) {
 
 	if got := l.count(nil).Web; !reflect.DeepEqual(got, []DomainBytes{{"example.com", "2026-11-12", 4}}) {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestMailIsCountedFromWhereTheJournalWasLeft(t *testing.T) {
+	l := newLogs(t, 1<<20)
+	l.append(l.web, webHit("12", "100"))
+
+	// A cursor of an earlier version, which read the mail log.
+	first := l.count(Cursor{"/var/log/mail.log": {Inode: 7, Offset: 99}})
+	if since := l.asked[0].Since; l.asked[0].After != "" || time.Since(since) < 14*time.Minute || time.Since(since) > 16*time.Minute {
+		t.Errorf("the first read asked %+v", l.asked[0])
+	}
+
+	if _, ok := first.Cursor["/var/log/mail.log"]; ok {
+		t.Errorf("cursor %+v", first.Cursor)
+	}
+
+	l.count(first.Cursor)
+
+	if l.asked[1].After != "0" {
+		t.Errorf("the second read asked %+v", l.asked[1])
+	}
+}
+
+// The mailbox part of an address may hold anything in quotes, also a size or
+// the address of someone else.
+func TestAnAddressSaysNothingOfTheSizeOrWhoReceived(t *testing.T) {
+	l := newLogs(t, 1<<20)
+	l.journal = append(l.journal,
+		"2026-11-12T10:00:00.000000+00:00 postfix/qmgr AAA111: from=<\"x@evil.test>, size=9223372036854775807, nrcpt=\"@evil.test>, size=300, nrcpt=2 (queue active)\n",
+		"2026-11-12T10:00:01.000000+00:00 postfix/lmtp AAA111: to=<info@example.org>, relay=host[private/dovecot-lmtp], delay=0.1, delays=0/0/0/0, dsn=2.0.0, status=sent (250 Saved)\n",
+		"2026-11-12T10:00:02.000000+00:00 postfix/lmtp AAA111: to=<\"x@example.com>, status=sent\"@example.org>, relay=host[private/dovecot-lmtp], delay=0.1, delays=0/0/0/0, dsn=5.1.1, status=bounced (550 status=sent)\n",
+		"2026-11-12T10:01:00.000000+00:00 postfix/qmgr BBB222: from=<a@evil.test>, size=9223372036854775807, nrcpt=1 (queue active)\n",
+		"2026-11-12T10:01:01.000000+00:00 postfix/lmtp BBB222: to=<info@example.org>, relay=host[private/dovecot-lmtp], delay=0.1, delays=0/0/0/0, dsn=2.0.0, status=sent (250 Saved)\n",
+	)
+
+	if got := l.count(nil).Mail; !reflect.DeepEqual(got, []DomainBytes{{"example.org", "2026-11-12", 300}}) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestTroubleWithTheJournalLeavesTheRestCounted(t *testing.T) {
+	l := newLogs(t, 1<<20)
+	l.append(l.web, webHit("12", "100"))
+	l.counter.cfg.Journal = func(context.Context, journal.Query) (journal.Page, error) {
+		return journal.Page{}, errors.New("no journal")
+	}
+
+	report := l.count(Cursor{"journal": {Journal: "kept"}})
+	if len(report.Web) != 1 || !report.Complete || report.Cursor["journal"].Journal != "kept" {
+		t.Errorf("report %+v", report)
 	}
 }

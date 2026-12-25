@@ -75,6 +75,26 @@ class CollectBandwidthCommandTest extends TestCase
         $this->assertSame(389, BandwidthService::monthBytes($account));
     }
 
+    public function test_a_count_that_cannot_be_true_is_left_out()
+    {
+        $account = User::factory()->create();
+        Domain::factory()->for($account, 'account')->create(['name' => 'example.com']);
+
+        $this->agentCounts([[
+            'mail' => [
+                ['domain' => 'example.com', 'date' => '2026-11-12', 'bytes' => PHP_INT_MAX],
+                ['domain' => 'example.com', 'date' => '2026-11-12', 'bytes' => 30],
+            ],
+            'cursor' => self::CURSOR,
+            'complete' => true,
+        ]]);
+
+        $this->artisan('rayxo:collect-bandwidth')->assertSuccessful();
+
+        $this->assertSame(30, BandwidthService::monthBytes($account));
+        $this->assertSame(self::CURSOR, Setting::query()->where('key', BandwidthService::CURSOR_SETTING)->value('value'));
+    }
+
     public function test_the_next_count_starts_from_the_kept_cursor_and_goes_on_while_logs_are_left()
     {
         Setting::query()->create(['key' => BandwidthService::CURSOR_SETTING, 'value' => self::CURSOR]);

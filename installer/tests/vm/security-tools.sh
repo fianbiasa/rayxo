@@ -89,7 +89,7 @@ readable=$(runuser -u nobody -- find /etc/crowdsec /var/lib/crowdsec -type f -re
 say "CrowdSec runs next to Apache, with its keys out of reach of the accounts"
 
 # What an earlier run of this test left would look like a result.
-for address in "$visitor" 162.158.1.1 203.0.113.20 203.0.113.30 203.0.113.40 203.0.113.50 203.0.113.60 203.0.113.61 203.0.113.62; do
+for address in "$visitor" 162.158.1.1 203.0.113.20 203.0.113.30 203.0.113.40 203.0.113.50 203.0.113.60 203.0.113.61 203.0.113.62 203.0.113.63; do
     cscli decisions delete --ip "$address" >/dev/null 2>&1 || true
     fail2ban-client unban "$address" >/dev/null 2>&1 || true
 done
@@ -135,24 +135,29 @@ for n in 1 2 3 4 5 6 7 8; do
     runuser -u nobody -- logger -t sshd "Failed password for invalid user test$n from 203.0.113.60 port 4000$n ssh2"
     runuser -u nobody -- "$forge/sshd" -t sshd "Failed password for invalid user test$n from 203.0.113.61 port 4000$n ssh2"
     runuser -u nobody -- logger -t pure-ftpd "(?@203.0.113.62) [WARNING] Authentication failed for user [test$n]"
+    runuser -u nobody -- logger -t postfix/submission/smtpd "warning: unknown[203.0.113.63]: SASL PLAIN authentication failed: UGFzc3dvcmQ6, sasl_username=test$n"
 done
 for n in 1 2 3 4 5 6 7 8; do
     ip netns exec rayxosec ssh -n -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
         -o ConnectTimeout=10 "nobody-here-$n@$gateway" true >/dev/null 2>&1 &
     ip netns exec rayxosec curl -sk --ssl --max-time 20 -u "nobody-here-$n:wrong" "ftp://$gateway/" >/dev/null 2>&1 &
+    ip netns exec rayxosec curl -sk --max-time 20 -u "nobody-here-$n:wrong" --mail-from a@b.example --mail-rcpt c@d.example \
+        -T /dev/null "smtps://$gateway:465/" >/dev/null 2>&1 &
 done
 wait
 banned() { fail2ban-client get "$1" banip | grep -qwF "$2"; }
 wait_for 60 "CrowdSec does not notice failed SSH sign-ins" blocked "$visitor"
 wait_for 60 "fail2ban does not notice failed SSH sign-ins" banned sshd "$visitor"
 wait_for 60 "fail2ban does not notice failed FTP sign-ins" banned pure-ftpd "$visitor"
+wait_for 60 "fail2ban does not notice failed sign-ins of mailboxes" banned postfix-sasl "$visitor"
 for address in 203.0.113.60 203.0.113.61; do
     ! blocked "$address" || fail "an account had $address blocked by CrowdSec"
     ! banned sshd "$address" || fail "an account had $address blocked by fail2ban"
 done
 ! banned pure-ftpd 203.0.113.62 || fail "an account had an address blocked by fail2ban with FTP"
+! banned postfix-sasl 203.0.113.63 || fail "an account had an address blocked by fail2ban with email"
 call bfm.unban "{\"ip\":\"$visitor\"}" >/dev/null
-! banned sshd "$visitor" && ! banned pure-ftpd "$visitor" || fail "fail2ban goes on blocking an unblocked address"
+! banned sshd "$visitor" && ! banned pure-ftpd "$visitor" && ! banned postfix-sasl "$visitor" || fail "fail2ban goes on blocking an unblocked address"
 wait_for 30 "an address stays blocked after failed sign-ins" reachable
 say "failed sign-ins block an address; what an account writes to the journal blocks nobody"
 

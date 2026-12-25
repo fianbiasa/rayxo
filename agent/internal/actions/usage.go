@@ -9,13 +9,13 @@ import (
 )
 
 // maxCursorLogs bounds the logs a cursor may name; a server has one access
-// log per website, the mail log and the FTP log.
+// log per website, the journal and the FTP log.
 const maxCursorLogs = 100_000
 
 // bandwidthCounter is what usage.bandwidth needs; *bandwidth.Counter
 // implements it.
 type bandwidthCounter interface {
-	Count(cursor bandwidth.Cursor) (bandwidth.Report, error)
+	Count(ctx context.Context, cursor bandwidth.Cursor) (bandwidth.Report, error)
 }
 
 // usageParams are the params of usage.bandwidth: where the previous count
@@ -30,7 +30,7 @@ type usageParams struct {
 // the returned cursor with what it stored, so nothing is counted twice.
 func usageMethods(counter bandwidthCounter) map[string]rpc.Method {
 	return map[string]rpc.Method{
-		"usage.bandwidth": {Handler: func(_ context.Context, raw json.RawMessage) (any, error) {
+		"usage.bandwidth": {Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
 			var params usageParams
 			if err := rpc.DecodeParams(raw, &params); err != nil {
 				return nil, err
@@ -40,7 +40,7 @@ func usageMethods(counter bandwidthCounter) map[string]rpc.Method {
 				return nil, rpc.Errorf(rpc.CodeInvalidParams, "invalid params: the cursor names more than %d logs", maxCursorLogs)
 			}
 
-			report, err := counter.Count(params.Cursor)
+			report, err := counter.Count(ctx, params.Cursor)
 			if err != nil {
 				return nil, rpc.Errorf(rpc.CodeActionFailed, "count bandwidth: %v", err)
 			}

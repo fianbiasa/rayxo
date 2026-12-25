@@ -1,21 +1,26 @@
 // Package bandwidth counts the traffic of websites, mail and FTP from their
 // logs: what websites sent (Nginx access logs), mail sent from and
-// delivered to each domain (Postfix's log), and what each FTP login
-// downloaded and uploaded (Pure-FTPd's transfer log).
+// delivered to each domain (Postfix's lines in the journal), and what each
+// FTP login downloaded and uploaded (Pure-FTPd's transfer log).
 //
 // A count starts where the previous one stopped: the caller keeps the
 // cursor this package returns and hands it back, so a count is never
 // taken twice and the agent keeps no state. Logs rotated since are
 // followed to their ".1" file by inode.
+//
+// Mail is not counted from /var/log/mail.log: a server without rsyslog has
+// none, and any user can write to it as Postfix, at another account's cost.
 package bandwidth
 
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -27,6 +32,8 @@ import (
 	"syscall"
 	"time"
 
+	"rayxo/agent/internal/journal"
+	"rayxo/agent/internal/mailtrace"
 	"rayxo/agent/internal/validate"
 )
 
@@ -34,8 +41,9 @@ import (
 type Config struct {
 	// WebLogDir holds <domain>.access.log of every website.
 	WebLogDir string
-	// MailLog is Postfix's log.
-	MailLog string
+	// Journal reads the journal, which has Postfix's lines; nil reads the
+	// server's.
+	Journal func(ctx context.Context, query journal.Query) (journal.Page, error)
 	// FTPLog is Pure-FTPd's transfer log, in common log format.
 	FTPLog string
 	// Budget is how many bytes of log one count reads at most; the rest
@@ -43,6 +51,9 @@ type Config struct {
 	Budget int64
 	// Location is the time zone dates are counted in; nil is the server's.
 	Location *time.Location
+	// UserID resolves a login name to its Unix user id; nil uses the host's
+	// user database.
+	UserID func(name string) (string, error)
 	// LookupID resolves a Unix user id (as a decimal string) to its login
 	// name, for attributing locally submitted mail to the account that
 	// sent it. nil uses the host's user database (os/user.LookupId); a
@@ -54,21 +65,32 @@ type Config struct {
 func DefaultConfig() Config {
 	return Config{
 		WebLogDir: "/var/log/rayxo/domains",
-		MailLog:   "/var/log/mail.log",
 		FTPLog:    "/var/log/pure-ftpd/transfer.log",
 		Budget:    256 << 20,
 	}
 }
 
 // Position is where a count stopped in one log: the file, by inode, and
-// the offset after the last whole line read.
+// the offset after the last whole line read; or, for the journal, the
+// cursor of the last entry.
 type Position struct {
-	Inode  uint64 `json:"inode"`
-	Offset int64  `json:"offset"`
+	Inode   uint64 `json:"inode"`
+	Offset  int64  `json:"offset"`
+	Journal string `json:"journal,omitempty"`
 }
 
-// Cursor is where a count stopped in each log, by its path.
+// Cursor is where a count stopped in each log, by its path; journalLog
+// stands for the journal.
 type Cursor map[string]Position
+
+const (
+	journalLog = "journal"
+	// journalLines is how many lines of the journal one count reads at most.
+	journalLines = 20_000
+	// firstJournal is how far back the first count of the journal goes: the
+	// time between two counts.
+	firstJournal = 15 * time.Minute
+)
 
 // DomainBytes is the traffic of one domain on one day.
 type DomainBytes struct {
@@ -100,6 +122,7 @@ type Report struct {
 // Counter counts traffic from the logs in its Config.
 type Counter struct {
 	cfg      Config
+	userID   func(name string) (string, error)
 	lookupID func(uid string) (string, error)
 	// users caches resolved uid→login names. The counter is long-lived, so
 	// a uid is looked up on the host at most once; mu guards the cache in
@@ -118,6 +141,22 @@ func New(cfg Config) *Counter {
 		cfg.Budget = DefaultConfig().Budget
 	}
 
+	if cfg.Journal == nil {
+		cfg.Journal = journal.Reader{}.Read
+	}
+
+	userID := cfg.UserID
+	if userID == nil {
+		userID = func(name string) (string, error) {
+			u, err := user.Lookup(name)
+			if err != nil {
+				return "", err
+			}
+
+			return u.Uid, nil
+		}
+	}
+
 	lookupID := cfg.LookupID
 	if lookupID == nil {
 		lookupID = func(uid string) (string, error) {
@@ -130,7 +169,7 @@ func New(cfg Config) *Counter {
 		}
 	}
 
-	return &Counter{cfg: cfg, lookupID: lookupID, users: map[string]string{}}
+	return &Counter{cfg: cfg, userID: userID, lookupID: lookupID, users: map[string]string{}}
 }
 
 // resolveUID returns the login name of a Unix user id, or "" when it
@@ -180,7 +219,7 @@ func (t tally) add(name, date string, bytes int64) {
 // (from the start for a log the cursor does not know) and returns what
 // it found and where it stopped. Entries of cursor for other files are
 // ignored: only this server's logs are ever read.
-func (c *Counter) Count(cursor Cursor) (Report, error) {
+func (c *Counter) Count(ctx context.Context, cursor Cursor) (Report, error) {
 	budget := c.cfg.Budget
 	next := Cursor{}
 	complete := true
@@ -211,25 +250,9 @@ func (c *Counter) Count(cursor Cursor) (Report, error) {
 		complete = complete && done
 	}
 
-	queued := map[string]queuedMessage{}
-	pickup := map[string]string{}
+	complete = c.countMail(ctx, cursor, next, mail, mailUser) && complete
 
-	done, err := c.follow(c.cfg.MailLog, cursor, next, &budget, func(line []byte) {
-		if name, date, bytes, isUser, ok := c.parseMail(line, queued, pickup); ok {
-			if isUser {
-				mailUser.add(name, date, bytes)
-			} else {
-				mail.add(name, date, bytes)
-			}
-		}
-	})
-	if err != nil {
-		return Report{}, err
-	}
-
-	complete = complete && done
-
-	done, err = c.follow(c.cfg.FTPLog, cursor, next, &budget, func(line []byte) {
+	done, err := c.follow(c.cfg.FTPLog, cursor, next, &budget, func(line []byte) {
 		if user, date, bytes, ok := c.parseFTP(line); ok {
 			ftp.add(user, date, bytes)
 		}
@@ -246,6 +269,52 @@ func (c *Counter) Count(cursor Cursor) (Report, error) {
 		Cursor:   next,
 		Complete: complete && done,
 	}, nil
+}
+
+// countMail counts the mail in the journal since cursor, records where it
+// stopped in next, and reports whether it reached the end. Trouble with
+// the journal does not keep the other logs from being counted: the next
+// count goes on from the same place.
+func (c *Counter) countMail(ctx context.Context, cursor, next Cursor, mail, mailUser tally) bool {
+	previous := cursor[journalLog]
+	next[journalLog] = previous
+
+	matches, err := mailtrace.PostfixLines(c.userID)
+
+	var page journal.Page
+	if err == nil {
+		page, err = c.cfg.Journal(ctx, journal.Query{
+			Matches: matches, After: previous.Journal, Since: time.Now().Add(-firstJournal), Lines: journalLines,
+		})
+	}
+
+	if err != nil {
+		slog.Warn("the bandwidth of mail could not be counted", "error", err)
+
+		return true
+	}
+
+	queued := map[string]queuedMessage{}
+	pickup := map[string]string{}
+
+	for _, entry := range page.Entries {
+		name, bytes, isUser, ok := c.parseMail(entry, queued, pickup)
+		if !ok {
+			continue
+		}
+
+		date := entry.Time.In(c.cfg.Location).Format(time.DateOnly)
+
+		if isUser {
+			mailUser.add(name, date, bytes)
+		} else {
+			mail.add(name, date, bytes)
+		}
+	}
+
+	next[journalLog] = Position{Journal: page.Cursor}
+
+	return page.Complete
 }
 
 // follow reads the log at path from its position in cursor, following it
@@ -396,11 +465,13 @@ type queuedMessage struct {
 }
 
 var (
-	mailLine   = regexp.MustCompile(`^(\S+) \S+ postfix/(qmgr|smtp|lmtp|pickup)\[\d+\]: ([0-9A-Za-z]+): (.*)$`)
-	queueFrom  = regexp.MustCompile(`^from=<([^>]*)>, size=(\d+), nrcpt=`)
+	mailLine   = regexp.MustCompile(`^([0-9A-Za-z]+): (.*)$`)
 	pickupFrom = regexp.MustCompile(`^uid=(\d+)\b`)
-	deliverTo  = regexp.MustCompile(`^to=<([^>]+)>,.* status=sent\b`)
 )
+
+// maxMessage is more than any message can be (message_size_limit is 50 MB).
+// A larger one is not counted, whatever its line says.
+const maxMessage = 1 << 30
 
 // parseMail counts a message once for every recipient it was delivered to.
 // It returns a name that is either a domain (isUser false) or a Unix login
@@ -416,38 +487,33 @@ var (
 // The sizes come from the queue manager's lines and the submitting uid from
 // the pickup lines, both of which come before the delivery lines; queued
 // and pickup remember them.
-func (c *Counter) parseMail(line []byte, queued map[string]queuedMessage, pickup map[string]string) (string, string, int64, bool, bool) {
-	match := mailLine.FindSubmatch(line)
+func (c *Counter) parseMail(entry journal.Entry, queued map[string]queuedMessage, pickup map[string]string) (string, int64, bool, bool) {
+	match := mailLine.FindStringSubmatch(entry.Message)
 	if match == nil {
-		return "", "", 0, false, false
+		return "", 0, false, false
 	}
 
-	id := string(match[3])
-	rest := match[4]
+	id := match[1]
+	rest := match[2]
 
-	switch string(match[2]) {
-	case "qmgr":
-		from := queueFrom.FindSubmatch(rest)
-		if from == nil {
-			return "", "", 0, false, false
-		}
-
-		size, err := strconv.ParseInt(string(from[2]), 10, 64)
-		if err != nil {
-			return "", "", 0, false, false
+	switch entry.Identifier {
+	case "postfix/qmgr":
+		sender, size, ok := mailtrace.QueuedFrom(rest)
+		if !ok || size > maxMessage {
+			return "", 0, false, false
 		}
 
 		if len(queued) >= maxQueued {
 			clear(queued)
 		}
 
-		queued[id] = queuedMessage{sender: string(from[1]), size: size}
+		queued[id] = queuedMessage{sender: sender, size: size}
 
-		return "", "", 0, false, false
-	case "pickup":
-		from := pickupFrom.FindSubmatch(rest)
+		return "", 0, false, false
+	case "postfix/pickup":
+		from := pickupFrom.FindStringSubmatch(rest)
 		if from == nil {
-			return "", "", 0, false, false
+			return "", 0, false, false
 		}
 
 		if len(pickup) >= maxQueued {
@@ -459,46 +525,34 @@ func (c *Counter) parseMail(line []byte, queued map[string]queuedMessage, pickup
 		// sender is never charged; the entry is kept (not deleted on the
 		// first delivery) so every recipient of a multi-recipient message
 		// is attributed to the same login.
-		pickup[id] = c.resolveUID(string(from[1]))
+		pickup[id] = c.resolveUID(from[1])
 
-		return "", "", 0, false, false
+		return "", 0, false, false
+	case "postfix/smtp", "postfix/lmtp":
+	default:
+		return "", 0, false, false
 	}
 
-	to := deliverTo.FindSubmatch(rest)
+	recipient, delivered := mailtrace.DeliveredTo(rest)
 	message, ok := queued[id]
 
-	if to == nil || !ok {
-		return "", "", 0, false, false
+	if !delivered || !ok {
+		return "", 0, false, false
 	}
 
-	date, ok := c.date(time.RFC3339Nano, string(match[1]))
-	if !ok {
-		return "", "", 0, false, false
-	}
-
-	if string(match[2]) == "smtp" {
+	if entry.Identifier == "postfix/smtp" {
 		if login, local := pickup[id]; local {
-			if login == "" {
-				return "", "", 0, false, false
-			}
-
-			return login, date, message.size, true, true
+			return login, message.size, true, login != ""
 		}
 
 		domain := domainOf(message.sender)
-		if domain == "" {
-			return "", "", 0, false, false
-		}
 
-		return domain, date, message.size, false, true
+		return domain, message.size, false, domain != ""
 	}
 
-	domain := domainOf(string(to[1]))
-	if domain == "" {
-		return "", "", 0, false, false
-	}
+	domain := domainOf(recipient)
 
-	return domain, date, message.size, false, true
+	return domain, message.size, false, domain != ""
 }
 
 // ftpLine is a line of Pure-FTPd's transfer log in common log format: the
