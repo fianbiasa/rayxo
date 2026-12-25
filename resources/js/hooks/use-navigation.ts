@@ -26,6 +26,7 @@ import {
     Milestone,
     ListChecks,
     Mail,
+    MailSearch,
     MailWarning,
     Network,
     Newspaper,
@@ -69,6 +70,7 @@ import { check as dnsServerCheck } from '@/routes/admin/dns-server';
 import { index as dnsServerDomainsIndex } from '@/routes/admin/dns-server/domains';
 import { index as dnsServerServersIndex } from '@/routes/admin/dns-server/servers';
 import { index as mailQueueIndex } from '@/routes/admin/mail-queue';
+import { index as adminEmailDeliveryIndex } from '@/routes/admin/email-delivery';
 import { index as packagesIndex } from '@/routes/admin/packages';
 import { index as processesIndex } from '@/routes/admin/processes';
 import { index as resellerPackagesIndex } from '@/routes/admin/reseller-packages';
@@ -87,10 +89,12 @@ import { edit as resellerBrandingEdit } from '@/routes/reseller/branding';
 import { index as resellerDnsTemplateIndex } from '@/routes/reseller/dns-template';
 import { index as resellerIpAddressesIndex } from '@/routes/reseller/ip-addresses';
 import { index as resellerLoginHistoryIndex } from '@/routes/reseller/login-history';
+import { index as resellerEmailDeliveryIndex } from '@/routes/reseller/email-delivery';
 import { index as resellerOwnPackagesIndex } from '@/routes/reseller/packages';
 import { index as resellerStatisticsIndex } from '@/routes/reseller/statistics';
 import { index as domainsIndex } from '@/routes/domains';
 import { index as emailIndex } from '@/routes/email';
+import { index as emailDeliveryIndex } from '@/routes/email-delivery';
 import { index as announcementsIndex } from '@/routes/announcements';
 import { index as filesIndex } from '@/routes/files';
 import { index as ftpIndex } from '@/routes/ftp';
@@ -123,7 +127,7 @@ export type FeatureGroup = {
     /** How many icons fit side by side; the groups of a row add up to 6. */
     columns: 2 | 3 | 4 | 6;
     /** For a group with more icons side by side than its width has columns. */
-    iconsPerRow?: 4;
+    iconsPerRow?: 4 | 5;
     items: NavItem[];
 };
 
@@ -300,6 +304,11 @@ export function useNavigation(): {
             href: mailQueueIndex(),
             icon: MailWarning,
         };
+        const emailDelivery: NavItem = {
+            title: t('Email Delivery'),
+            href: adminEmailDeliveryIndex(),
+            icon: MailSearch,
+        };
         const ipAddresses: NavItem = {
             title: t('IP addresses'),
             href: ipAddressesIndex(),
@@ -362,6 +371,7 @@ export function useNavigation(): {
                     securityAudit,
                     software,
                     mailQueue,
+                    emailDelivery,
                     ipAddresses,
                     dnsCluster,
                     serverBackups,
@@ -399,6 +409,7 @@ export function useNavigation(): {
                     processes,
                     software,
                     mailQueue,
+                    emailDelivery,
                     serverSettings,
                     websiteConfigs,
                     systemFiles,
@@ -446,6 +457,11 @@ export function useNavigation(): {
             title: t('Email'),
             href: emailIndex(),
             icon: Mail,
+        };
+        const emailDelivery: NavItem = {
+            title: t('Email Delivery'),
+            href: emailDeliveryIndex(),
+            icon: MailSearch,
         };
         const databases: NavItem = {
             title: t('MariaDB databases'),
@@ -520,6 +536,7 @@ export function useNavigation(): {
                 domains,
                 dns,
                 email,
+                emailDelivery,
                 files,
                 wordpress,
                 apps,
@@ -549,7 +566,8 @@ export function useNavigation(): {
                 label: t('Files & email'),
                 tone: 'orange',
                 columns: 4,
-                items: [files, ftp, backups, email],
+                iconsPerRow: 5,
+                items: [files, ftp, backups, email, emailDelivery],
             },
             {
                 label: t('Help'),
@@ -611,6 +629,11 @@ export function useNavigation(): {
             href: resellerLoginHistoryIndex(),
             icon: History,
         };
+        const emailDelivery: NavItem = {
+            title: t('Email Delivery'),
+            href: resellerEmailDeliveryIndex(),
+            icon: MailSearch,
+        };
 
         sections.push({
             label: t('Menu'),
@@ -623,6 +646,7 @@ export function useNavigation(): {
                 ipAddresses,
                 branding,
                 dnsTemplate,
+                emailDelivery,
                 loginHistory,
                 ticketsItem,
                 announcementsItem,
@@ -653,7 +677,7 @@ export function useNavigation(): {
                 label: t('Account'),
                 tone: 'neutral',
                 columns: 3,
-                items: [loginHistory, settingsItem],
+                items: [emailDelivery, loginHistory, settingsItem],
             },
         );
     } else {

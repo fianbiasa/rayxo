@@ -33,6 +33,7 @@ if (ServerMode::isDnsServer()) {
 
 Schedule::command('rayxo:collect-usage')->everyFifteenMinutes()->withoutOverlapping(30);
 Schedule::command('rayxo:collect-bandwidth')->everyFifteenMinutes()->withoutOverlapping(30);
+Schedule::command('rayxo:collect-mail-trace')->everyMinute()->withoutOverlapping(10);
 Schedule::command('rayxo:close-phpmyadmin-sessions')->everyFiveMinutes()->withoutOverlapping(10);
 Schedule::command('rayxo:sync-send-limits')->everyFiveMinutes()->withoutOverlapping(10);
 Schedule::command('rayxo:collect-resources')->everyFiveMinutes()->withoutOverlapping(10);

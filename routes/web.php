@@ -62,6 +62,7 @@ use App\Http\Controllers\MailDnsCheckController;
 use App\Http\Controllers\MailForwarderController;
 use App\Http\Controllers\MailModeController;
 use App\Http\Controllers\MailSslController;
+use App\Http\Controllers\MailTraceController;
 use App\Http\Controllers\NodeAppController;
 use App\Http\Controllers\PhpMyAdminController;
 use App\Http\Controllers\PointerController;
@@ -239,6 +240,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('email/dns-check/{mailDomain}', MailDnsCheckController::class)
             ->middleware('throttle:20,1')
             ->name('email.dns-check');
+        Route::get('email-delivery', [MailTraceController::class, 'index'])->middleware('throttle:60,1,email-delivery')->name('email-delivery.index');
         Route::get('email/{mailbox}/rules', [MailboxRulesController::class, 'show'])->name('email.rules');
         Route::put('email/{mailbox}/autoreply', [MailboxRulesController::class, 'updateAutoreply'])->name('email.autoreply.update');
         Route::put('email/{mailbox}/spam', [MailboxRulesController::class, 'updateSpam'])->name('email.spam.update');
@@ -346,6 +348,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('packages/{package}', [PackageController::class, 'destroy'])->name('packages.destroy');
         Route::get('statistics', [StatisticsController::class, 'index'])->name('statistics.index');
         Route::get('login-history', [LoginHistoryController::class, 'index'])->name('login-history.index');
+        Route::get('email-delivery', [MailTraceController::class, 'index'])->middleware('throttle:60,1,email-delivery')->name('email-delivery.index');
         Route::get('backups', [ServerBackupController::class, 'index'])->name('backups.index');
         Route::post('backups', [ServerBackupController::class, 'store'])->middleware('throttle:20,1,backup-now')->name('backups.store');
         Route::get('backups/{serverBackup}/download', [ServerBackupController::class, 'download'])->name('backups.download');
@@ -416,6 +419,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('backups/{serverBackup}', [ServerBackupController::class, 'destroy'])->name('backups.destroy');
         Route::get('audit-logs', [AuditLogController::class, 'index'])->name('audit-logs.index');
         Route::get('login-history', [LoginHistoryController::class, 'index'])->name('login-history.index');
+        Route::get('email-delivery', [MailTraceController::class, 'index'])->middleware('throttle:60,1,email-delivery')->name('email-delivery.index');
         Route::get('system-files', [SystemFileController::class, 'index'])->middleware('throttle:60,1,system-files')->name('system-files.index');
         Route::put('system-files', [SystemFileController::class, 'update'])->middleware('throttle:20,1,system-files-write')->name('system-files.update');
         Route::post('system-files/restore', [SystemFileController::class, 'restore'])->middleware('throttle:20,1,system-files-write')->name('system-files.restore');

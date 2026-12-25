@@ -20,10 +20,14 @@ const cardStyles: Record<FeatureGroup['columns'], string> = {
     6: '@xl:col-span-6',
 };
 
-const listStyles: Record<FeatureGroup['columns'], string> = {
+const listStyles: Record<
+    FeatureGroup['columns'] | NonNullable<FeatureGroup['iconsPerRow']>,
+    string
+> = {
     2: '@xl:grid-cols-2',
     3: '@xl:grid-cols-3',
     4: '@xl:grid-cols-4',
+    5: '@xl:grid-cols-5',
     6: '@xl:grid-cols-6',
 };
 
