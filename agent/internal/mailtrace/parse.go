@@ -183,7 +183,7 @@ func (p *parser) addQueueManager(id string, at int64, rest string) {
 
 	if match := queueLine.FindStringSubmatch(rest); match != nil {
 		message := p.message(id, at)
-		sender := original(match[1])
+		sender := shorten(original(match[1]), maxAddress)
 		message.Sender = &sender
 		message.Size, _ = strconv.ParseInt(match[2], 10, 64)
 
@@ -247,7 +247,7 @@ func (p *parser) addQueuedRefusal(id string, at int64, rest string) {
 	}
 
 	if message.Sender == nil {
-		sender := original(match[5])
+		sender := shorten(original(match[5]), maxAddress)
 		message.Sender = &sender
 	}
 

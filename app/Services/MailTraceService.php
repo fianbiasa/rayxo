@@ -13,6 +13,7 @@ use App\Models\Setting;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -185,7 +186,18 @@ class MailTraceService
 
         DB::transaction(function () use ($messages, $report): void {
             foreach ($messages as $message) {
-                $this->storeMessage($message);
+                try {
+                    DB::transaction(fn () => $this->storeMessage($message));
+                } catch (QueryException $exception) {
+                    // One email the database does not take (a data or
+                    // constraint error) must not keep the cursor, and with
+                    // it every later email, where it is.
+                    if (! in_array(substr((string) $exception->getCode(), 0, 2), ['22', '23'], true)) {
+                        throw $exception;
+                    }
+
+                    report($exception);
+                }
             }
 
             if (is_string($report['cursor'] ?? null) && $report['cursor'] !== '') {

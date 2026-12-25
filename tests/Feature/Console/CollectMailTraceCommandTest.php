@@ -246,6 +246,24 @@ class CollectMailTraceCommandTest extends TestCase
         $this->assertSame(self::CURSOR, Setting::query()->where('key', MailTraceService::CURSOR_SETTING)->value('value'));
     }
 
+    public function test_an_email_the_database_does_not_take_does_not_hold_up_the_others()
+    {
+        $broken = $this->toko->id + 1000;
+        MailDelivery::creating(function (MailDelivery $delivery) use ($broken): void {
+            if ($delivery->recipient === 'rusak@toko.test') {
+                $delivery->recipient_user_id = $broken;
+            }
+        });
+
+        $this->collect([
+            $this->message('A000000001', [$this->delivery('rusak@toko.test')]),
+            $this->message('A000000002', [$this->delivery('info@toko.test')]),
+        ]);
+
+        $this->assertSame(['A000000002'], MailMessage::query()->pluck('queue_id')->all());
+        $this->assertSame(self::CURSOR, Setting::query()->where('key', MailTraceService::CURSOR_SETTING)->value('value'));
+    }
+
     public function test_what_is_too_old_is_forgotten()
     {
         $old = MailDelivery::factory()->for(MailMessage::factory()->state(['sent_at' => now()->subDays(31)]), 'message')->create(['last_at' => now()->subDays(31)]);

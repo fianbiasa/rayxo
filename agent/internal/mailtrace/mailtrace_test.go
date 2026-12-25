@@ -276,6 +276,17 @@ func TestTextStaysWithinBounds(t *testing.T) {
 	if len(got[0].Deliveries) != 1 || got[0].Deliveries[0].Answer != strings.Repeat("é", 500) {
 		t.Errorf("deliveries %+v", got[0].Deliveries)
 	}
+
+	// Postfix takes senders much longer than any real one.
+	sender := "from=<" + strings.Repeat("a", 1500) + "@luar.example>"
+	got = report(t, "postfix/qmgr | AAAA125309: "+sender+", size=1, nrcpt=1 (queue active)\n"+
+		"postfix/cleanup | BBBB125309: milter-reject: END-OF-MESSAGE from unknown[192.0.2.1]: 5.7.1 Spam; "+sender+" to=<info@toko.example> proto=ESMTP helo=<x>")
+
+	for _, message := range got {
+		if len(*message.Sender) != maxAddress {
+			t.Errorf("a sender of %d bytes", len(*message.Sender))
+		}
+	}
 }
 
 // Every user can write to the journal, under any name; only what the
