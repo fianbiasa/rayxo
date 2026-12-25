@@ -56,7 +56,7 @@ class MailTraceService
     /**
      * How many deliveries are kept at most, whatever their age.
      */
-    private const MAX_DELIVERIES = 1_000_000;
+    private const MAX_DELIVERIES = 500_000;
 
     /**
      * Postfix tries what an account's daily send limit holds back about
