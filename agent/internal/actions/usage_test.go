@@ -18,7 +18,7 @@ type fakeCounter struct {
 	err    error
 }
 
-func (f *fakeCounter) Count(cursor bandwidth.Cursor) (bandwidth.Report, error) {
+func (f *fakeCounter) Count(_ context.Context, cursor bandwidth.Cursor) (bandwidth.Report, error) {
 	f.got = cursor
 
 	return f.report, f.err

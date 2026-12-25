@@ -23,6 +23,7 @@ import (
 	"rayxo/agent/internal/jail"
 	"rayxo/agent/internal/mail"
 	"rayxo/agent/internal/mailqueue"
+	"rayxo/agent/internal/mailtrace"
 	"rayxo/agent/internal/nodeapp"
 	"rayxo/agent/internal/panelport"
 	"rayxo/agent/internal/postgres"
@@ -177,6 +178,10 @@ func Register(registry *rpc.Registry, config Config) {
 	}
 
 	for name, method := range mailQueueMethods(mailqueue.New(mailqueue.DefaultConfig())) {
+		registry.Register(name, method)
+	}
+
+	for name, method := range mailTraceMethods(mailtrace.New(mailtrace.Config{})) {
 		registry.Register(name, method)
 	}
 
