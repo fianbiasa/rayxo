@@ -337,9 +337,10 @@ type Site struct {
 	// ErrorPages are the HTTP statuses, from ErrorPageStatuses, the site
 	// answers with its own page, <document root>/.errors/<status>.html.
 	ErrorPages []int
-	// ProtectedDirectories ask for a login before their files are served.
-	// An alias must carry those of the website it shows, or its folders
-	// would be open through the alias.
+	// ProtectedDirectories ask for a login before their files are served,
+	// or before a request for them reaches the app of the site. An alias
+	// must carry those of the website it shows, or its folders would be
+	// open through the alias.
 	ProtectedDirectories []ProtectedDirectory
 	// Hotlink keeps other websites from embedding the site's files; nil
 	// turns it off.

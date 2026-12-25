@@ -158,11 +158,23 @@ func run(logger *slog.Logger, cfg config) error {
 
 	manager := services.New(services.DefaultConfig())
 	changer := reconfigure.New(reconfigure.DefaultConfig())
-	ports := panelport.New(panelport.DefaultConfig())
+
+	// The firewall keeps the panel's port open, and one being tried for it;
+	// it hears of every trial that starts or ends.
+	var fw *firewall.Manager
+
+	portConfig := panelport.DefaultConfig()
+	portConfig.Changed = func(ctx context.Context) {
+		if err := fw.Refresh(ctx); err != nil {
+			logger.Error("could not refresh the firewall for the panel's port", "error", err)
+		}
+	}
+	ports := panelport.New(portConfig)
 
 	firewallConfig := firewall.DefaultConfig()
 	firewallConfig.PanelPort = ports.Current
-	fw := firewall.New(firewallConfig)
+	firewallConfig.TrialPort = ports.TrialPort
+	fw = firewall.New(firewallConfig)
 
 	// Load the confirmed firewall again after a reboot cleared the kernel's
 	// rules; a change left unconfirmed is dropped, never kept.

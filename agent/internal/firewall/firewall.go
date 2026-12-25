@@ -120,10 +120,12 @@ type ManagerConfig struct {
 	StateFile string
 	Window    time.Duration
 	Now       func() time.Time
-	// SSHPorts returns the ports sshd listens on; PanelPort the panel's port.
-	// Both are always kept open so the firewall can never lock the admin out.
+	// SSHPorts returns the ports sshd listens on; PanelPort the panel's port;
+	// TrialPort, when set, the port being tried for the panel (0 for none).
+	// All are always kept open so the firewall can never lock the admin out.
 	SSHPorts  func(ctx context.Context) []int
 	PanelPort func() int
+	TrialPort func() int
 }
 
 // DefaultConfig manages the real firewall on this server.
@@ -267,6 +269,27 @@ func (m *Manager) Restore(ctx context.Context) error {
 	return m.save(st)
 }
 
+// Refresh loads the rules in force again, a change waiting to be confirmed
+// included, for when the ports to keep open changed: another port is tried
+// for the panel, or no longer. It does nothing while the firewall is off.
+func (m *Manager) Refresh(ctx context.Context) error {
+	st, err := m.load()
+	if err != nil {
+		return err
+	}
+
+	config := st.Active
+	if st.Pending != nil {
+		config = st.Pending.Config
+	}
+
+	if !config.Enabled {
+		return nil
+	}
+
+	return m.write(ctx, config)
+}
+
 // Tick reverts a pending change once its trial has expired. Watch calls it.
 func (m *Manager) Tick(ctx context.Context) error {
 	st, err := m.load()
@@ -349,6 +372,13 @@ func (m *Manager) write(ctx context.Context, config Config) error {
 func (m *Manager) alwaysOpenTCP(ctx context.Context) []int {
 	ports := append([]int{}, serviceTCPPorts...)
 	ports = append(ports, m.cfg.PanelPort())
+
+	if m.cfg.TrialPort != nil {
+		if port := m.cfg.TrialPort(); port != 0 {
+			ports = append(ports, port)
+		}
+	}
+
 	ports = append(ports, m.cfg.SSHPorts(ctx)...)
 
 	return dedupePorts(ports)

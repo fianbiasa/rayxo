@@ -71,7 +71,7 @@ clamav {
   scan_mime_parts = true;
   symbol = "CLAM_VIRUS";
   action = "reject";
-  message = "Lampiran ditolak: terdeteksi virus (${VIRUS}).";
+  message = "Message rejected: virus found (${VIRUS}).";
 }
 `
 

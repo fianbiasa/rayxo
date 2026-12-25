@@ -8,8 +8,10 @@ use App\Models\AuditLog;
 use App\Models\BandwidthUsage;
 use App\Models\LoginKey;
 use App\Models\Package;
+use App\Models\Setting;
 use App\Models\Task;
 use App\Models\User;
+use App\Services\ServerSettingsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
@@ -163,6 +165,9 @@ class ApiAccountTest extends TestCase
         $budi = User::factory()->create(['username' => 'budi', 'owner_id' => $this->reseller->id]);
 
         $this->withToken(self::RESELLER_KEY)->putJson('/api/v1/accounts/budi/password', ['password' => 'short'])->assertUnprocessable()->assertJsonValidationErrors('password');
+        // The minimum the administrator set for accounts counts here too.
+        Setting::query()->create(['key' => ServerSettingsService::PASSWORD_MIN_LENGTH, 'value' => ['user' => 20]]);
+        $this->withToken(self::RESELLER_KEY)->putJson('/api/v1/accounts/budi/password', ['password' => 'Kata-Sandi-Baru-26'])->assertUnprocessable()->assertJsonValidationErrors('password');
         $this->withToken(self::RESELLER_KEY)->putJson('/api/v1/accounts/budi/password', ['password' => 'Kata-Sandi-Baru-2026'])->assertOk()->assertJsonPath('data.username', 'budi');
 
         $this->assertTrue(Hash::check('Kata-Sandi-Baru-2026', $budi->refresh()->password));

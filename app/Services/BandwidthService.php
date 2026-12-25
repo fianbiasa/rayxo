@@ -121,8 +121,9 @@ class BandwidthService
 
     /**
      * Lift the suspensions of an earlier month once a new month starts,
-     * and, when it is turned on, suspend the active hosting accounts that
-     * went over their package's bandwidth this month.
+     * and, when it is turned on, those of accounts whose package allows more
+     * now, and suspend the active hosting accounts that went over their
+     * package's bandwidth this month.
      *
      * @return array{suspended: int, unsuspended: int}
      */
@@ -154,6 +155,21 @@ class BandwidthService
             ->groupBy('user_id')
             ->selectRaw('user_id, sum(web_bytes + mail_bytes + ftp_bytes) as total')
             ->pluck('total', 'user_id');
+
+        // A larger package, or a higher limit of it, makes room again.
+        User::query()
+            ->with('package')
+            ->where('role', Role::User)
+            ->where('status', AccountStatus::Suspended)
+            ->whereNotNull('bandwidth_suspended_at')
+            ->each(function (User $account) use ($totals, &$unsuspended): void {
+                $limit = $account->package?->limit('bandwidth_mb');
+
+                if ($limit === null || (int) ($totals[$account->id] ?? 0) <= $limit * self::BYTES_PER_MB) {
+                    $this->accounts->unsuspend($account, null);
+                    $unsuspended++;
+                }
+            });
 
         User::query()
             ->with('package')

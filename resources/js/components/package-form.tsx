@@ -223,7 +223,7 @@ export function PackageForm({
                                         "Each quota is at most your reseller package's allowance. A quota your allowance limits can't be made unlimited.",
                                     )
                                   : t(
-                                        "Check “Unlimited” for a quota with no limit. Domain, SSL, disk and inode limits apply right away (disk and inodes through the server's disk quota, once it is on). Email, database, FTP, cron job, subdomain and bandwidth limits are saved and take effect as soon as their feature is available.",
+                                        "Check “Unlimited” for a quota with no limit. Limits apply right away. The disk and inode limits need the server's disk quota to be on, and an account over its bandwidth is only suspended when that is turned on in Server Settings.",
                                     )
                         }
                     >

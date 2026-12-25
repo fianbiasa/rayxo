@@ -561,6 +561,9 @@ as_root bash "$remote_dir/restore-system.sh" "$remote_dir/setup.sh" "${setup_opt
 step "the panel's times stay when the server's time zone changes"
 as_root bash "$remote_dir/panel-times.sh" || die "the panel's times are not kept in UTC"
 
+step "protected folders ask for their login in front of an app"
+as_root bash "$remote_dir/app-folders.sh" || die "a protected folder is open through the app"
+
 step "Apache's own PHP module stays off the server"
 as_root bash "$remote_dir/mod-php.sh" "$remote_dir/setup.sh" "${setup_options[@]}" ||
     die "Apache's own PHP module is not kept off the server"

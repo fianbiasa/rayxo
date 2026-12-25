@@ -71,6 +71,9 @@ type Config struct {
 	Run func(ctx context.Context, program string, args ...string) ([]byte, error)
 	// Now returns the current time; nil means time.Now.
 	Now func() time.Time
+	// Changed, when set, is called when a port starts or stops being tried,
+	// so the firewall can let it in or shut it out again.
+	Changed func(ctx context.Context)
 	// Free reports whether nothing listens on port; nil binds it briefly.
 	Free func(port int) bool
 	// Logger receives what Watch does; nil means slog.Default().
@@ -170,6 +173,16 @@ func (m *Manager) Pending() (*Trial, error) {
 	return &trial, nil
 }
 
+// TrialPort returns the port being tried for the panel, or 0.
+func (m *Manager) TrialPort() int {
+	trial, err := m.Pending()
+	if err != nil || trial == nil {
+		return 0
+	}
+
+	return trial.Port
+}
+
 // Open starts serving the panel on port as well, for Window.
 func (m *Manager) Open(ctx context.Context, port int) (Trial, error) {
 	m.mu.Lock()
@@ -224,6 +237,8 @@ func (m *Manager) Open(ctx context.Context, port int) (Trial, error) {
 	if err := m.save(trial); err != nil {
 		return Trial{}, err
 	}
+
+	m.changed(ctx)
 
 	return trial, nil
 }
@@ -300,7 +315,7 @@ func (m *Manager) Tick(ctx context.Context, running func(ctx context.Context) bo
 	case trial.Confirmed && trial.ConfirmedAt != nil && now.Sub(*trial.ConfirmedAt) > settle && !running(ctx):
 		if m.Current() == trial.Port {
 			// setup.sh made it the panel's port and removed the trial.
-			return removeIfExists(m.cfg.StateFile)
+			return m.forget(ctx)
 		}
 
 		m.logger().Warn("setup.sh stopped without moving the panel; closing the port tried", "port", trial.Port)
@@ -339,7 +354,24 @@ func (m *Manager) close(ctx context.Context) error {
 		return fmt.Errorf("reload nginx: %w", err)
 	}
 
-	return removeIfExists(m.cfg.StateFile)
+	return m.forget(ctx)
+}
+
+// forget ends the trial's record.
+func (m *Manager) forget(ctx context.Context) error {
+	if err := removeIfExists(m.cfg.StateFile); err != nil {
+		return err
+	}
+
+	m.changed(ctx)
+
+	return nil
+}
+
+func (m *Manager) changed(ctx context.Context) {
+	if m.cfg.Changed != nil {
+		m.cfg.Changed(ctx)
+	}
 }
 
 func (m *Manager) save(trial Trial) error {

@@ -6,7 +6,9 @@ use App\Agent\AgentClient;
 use App\Agent\AgentException;
 use App\Enums\AccountStatus;
 use App\Enums\BackupRunStatus;
+use App\Enums\NodeAppStatus;
 use App\Enums\ServerBackupStatus;
+use App\Enums\TaskStatus;
 use App\Jobs\CreateServerBackup;
 use App\Jobs\DeliverAlert;
 use App\Jobs\FinishBackupRun;
@@ -381,6 +383,28 @@ class ServerBackupTest extends TestCase
             ->assertSessionHasNoErrors();
 
         $this->assertArrayNotHasKey('default_pages', Task::query()->where('action', 'backup.server_restore')->sole()->payload);
+    }
+
+    public function test_a_restore_of_the_files_brings_back_the_apps_and_git_repositories_turned_off_since()
+    {
+        $domain = Domain::factory()->for($this->budi, 'account')->primary()->create(['name' => 'budi.com']);
+        $backup = ServerBackup::factory()->for($this->budi, 'account')->create();
+        $this->answers['backup.server_inspect'] = [
+            'manifest' => (string) json_encode(['format' => 1, 'username' => 'budi', 'files' => true, 'email' => true, 'databases' => []]),
+            'settings' => (string) json_encode(['format' => 1, 'node_apps' => [['domain' => 'budi.com', 'entry' => 'server.js', 'env' => []]]]),
+        ];
+        $restore = fn (bool $files) => $this->actingAs($this->admin)
+            ->post(route('admin.backups.restore', $backup), ['files' => $files, 'email' => ! $files, 'databases' => []])
+            ->assertSessionHasNoErrors();
+
+        // The app needs its files, so without them it stays off.
+        $restore(false);
+        $this->assertNull($domain->nodeApp()->first());
+
+        Task::query()->update(['status' => TaskStatus::Success]);
+        $restore(true);
+        $app = $domain->nodeApp()->sole();
+        $this->assertSame(['server.js', NodeAppStatus::Restoring], [$app->entry, $app->status]);
     }
 
     public function test_only_a_finished_backup_of_an_existing_account_is_restored()

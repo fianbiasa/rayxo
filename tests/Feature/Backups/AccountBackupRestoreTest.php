@@ -24,9 +24,11 @@ use App\Models\PostgresDatabase;
 use App\Models\PostgresUser;
 use App\Models\PythonApp;
 use App\Models\ServerBackup;
+use App\Models\Setting;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\ServerBackupService;
+use App\Services\ServerSettingsService;
 use App\Support\DnssecKey;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -436,6 +438,11 @@ class AccountBackupRestoreTest extends TestCase
         $this->actingAs($this->admin)
             ->post(route('admin.backups.restore-account', $backup))
             ->assertSessionHasErrors(['password' => 'The backup does not hold the account\'s password; enter a new one.']);
+
+        Setting::query()->create(['key' => ServerSettingsService::PASSWORD_MIN_LENGTH, 'value' => ['user' => 18]]);
+        $this->actingAs($this->admin)
+            ->post(route('admin.backups.restore-account', $backup), ['password' => 'A-New-Password-12'])
+            ->assertSessionHasErrors('password');
 
         User::factory()->create(['username' => 'lama']);
 

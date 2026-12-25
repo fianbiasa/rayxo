@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useEffect, useState } from 'react';
+import { ConfirmButton, ConfirmForm } from '@/components/confirm-button';
 import { GeneratedPasswordInput } from '@/components/generated-password-input';
 import InputError from '@/components/input-error';
 import { PageHeader } from '@/components/page-header';
@@ -214,22 +215,29 @@ export default function DomainWebSettings({
     options,
 }: Props) {
     const isBusy = domain.status === 'pending';
-    // Setting up a Python app takes a while: the page follows it.
-    const pythonAppBusy =
-        python_app.status === 'preparing' || python_app.status === 'pending';
+    // Setting up an app takes a while: the page follows it.
+    const appBusy =
+        node_app.status === 'pending' ||
+        python_app.status === 'preparing' ||
+        python_app.status === 'pending';
+    const runningApp = node_app.enabled
+        ? 'Node.js'
+        : python_app.enabled
+          ? 'Python'
+          : null;
     const { start, stop } = usePoll(
         3000,
-        { only: ['domain', 'python_app'] },
+        { only: ['domain', 'node_app', 'python_app'] },
         { autoStart: false },
     );
 
     useEffect(() => {
-        if (isBusy || pythonAppBusy) {
+        if (isBusy || appBusy) {
             start();
         } else {
             stop();
         }
-    }, [isBusy, pythonAppBusy, start, stop]);
+    }, [isBusy, appBusy, start, stop]);
 
     const domainName = (
         <span className="font-semibold text-foreground">
@@ -299,6 +307,19 @@ export default function DomainWebSettings({
                 </div>
             )}
 
+            {runningApp !== null && (
+                <div className="rounded-2xl border bg-muted/40 px-5 py-4 text-sm">
+                    <span className="font-semibold">
+                        {t('This domain runs a :runtime app.', {
+                            runtime: runningApp,
+                        })}
+                    </span>{' '}
+                    {t(
+                        'Visitors reach the app directly, so only protected folders and website limits apply to it. The other settings are kept and work again once the app is off: error pages, hotlink protection, MIME types, PHP extensions, CGI, proc_open, ModSecurity and URL redirects.',
+                    )}
+                </div>
+            )}
+
             <ErrorPagesPanel
                 domain={domain}
                 enabled={error_pages}
@@ -309,6 +330,7 @@ export default function DomainWebSettings({
             <ProtectedDirectoriesPanel
                 domain={domain}
                 directories={protected_directories}
+                app={runningApp !== null}
                 maxDirectories={options.max_protected_directories}
                 maxLogins={options.max_protected_logins}
             />
@@ -346,6 +368,7 @@ export default function DomainWebSettings({
                 <ProcOpenPanel domain={domain} procOpen={proc_open} />
                 <ModSecurityPanel
                     key={modsecurity.mode}
+                    app={runningApp !== null}
                     domain={domain}
                     modsecurity={modsecurity}
                 />
@@ -510,7 +533,6 @@ function ErrorPagesPanel({
                                 'The server shows its default page again. Your page file stays in the .errors folder.',
                             )}
                             confirm={t('Use default')}
-                            errorKey="status"
                             onSuccess={() => setResetting(null)}
                         />
                     )}
@@ -598,11 +620,13 @@ type DirectoryAction =
 function ProtectedDirectoriesPanel({
     domain,
     directories,
+    app,
     maxDirectories,
     maxLogins,
 }: {
     domain: Props['domain'];
     directories: ProtectedDirectory[];
+    app: boolean;
     maxDirectories: number;
     maxLogins: number;
 }) {
@@ -618,6 +642,13 @@ function ProtectedDirectoriesPanel({
             )}
         >
             <div className="grid gap-6">
+                {app && (
+                    <p className="text-sm text-muted-foreground">
+                        {t(
+                            "For an app, a folder is an address of the app: /admin asks for a login at /admin and everything below it. Addresses elsewhere that serve the same data, such as an API, are not covered, so keep the app's own login too.",
+                        )}
+                    </p>
+                )}
                 <Form
                     {...storeDirectory.form(domain.id)}
                     options={{ preserveScroll: true }}
@@ -819,7 +850,6 @@ function ProtectedDirectoriesPanel({
                                 'Everyone can open this folder again, and all its logins are deleted.',
                             )}
                             confirm={t('Make public')}
-                            errorKey="path"
                             onSuccess={close}
                         />
                     )}
@@ -838,7 +868,6 @@ function ProtectedDirectoriesPanel({
                                 { path: action.directory.path },
                             )}
                             confirm={t('Delete login')}
-                            errorKey="username"
                             onSuccess={close}
                         />
                     )}
@@ -939,52 +968,6 @@ function LoginForm({
                             {login
                                 ? t('Change login password')
                                 : t('Add login')}
-                        </Button>
-                    </DialogFooter>
-                </>
-            )}
-        </Form>
-    );
-}
-
-function ConfirmForm({
-    form,
-    title,
-    description,
-    confirm,
-    errorKey,
-    onSuccess,
-}: {
-    form: ReturnType<typeof destroyDirectory.form>;
-    title: string;
-    description: string;
-    confirm: string;
-    errorKey: string;
-    onSuccess: () => void;
-}) {
-    return (
-        <Form
-            {...form}
-            options={{ preserveScroll: true }}
-            onSuccess={onSuccess}
-            className="grid gap-5"
-        >
-            {({ processing, errors }) => (
-                <>
-                    <DialogHeader>
-                        <DialogTitle>{title}</DialogTitle>
-                        <DialogDescription>{description}</DialogDescription>
-                    </DialogHeader>
-                    <InputError
-                        message={(errors as Record<string, string>)[errorKey]}
-                    />
-                    <DialogFooter className="gap-2">
-                        <DialogClose asChild>
-                            <Button variant="secondary">{t('Cancel')}</Button>
-                        </DialogClose>
-                        <Button variant="destructive" disabled={processing}>
-                            {processing && <Spinner />}
-                            {confirm}
                         </Button>
                     </DialogFooter>
                 </>
@@ -1643,9 +1626,11 @@ function ProcOpenPanel({
 }
 
 function ModSecurityPanel({
+    app,
     domain,
     modsecurity,
 }: {
+    app: boolean;
     domain: Props['domain'];
     modsecurity: Props['modsecurity'];
 }) {
@@ -1675,6 +1660,14 @@ function ModSecurityPanel({
             description={t(
                 "Web application firewall (OWASP CRS) for this website: protection against SQLi, XSS and common attacks. Follow the server's setting or choose your own; matched requests show in the 'ModSecurity (WAF)' log on the Logs & statistics page.",
             )}
+            action={
+                app && (
+                    <StatusBadge
+                        status="neutral"
+                        label={t('Not used by the app')}
+                    />
+                )
+            }
         >
             <Form
                 {...updateModSecurity.form(domain.id)}
@@ -1800,21 +1793,19 @@ function NodeAppPanel({
                                     </Button>
                                 )}
                             </Form>
-                            <Form
-                                {...disableNodeApp.form(domain.id)}
-                                options={{ preserveScroll: true }}
-                            >
-                                {({ processing }) => (
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        disabled={processing}
-                                    >
-                                        {processing && <Spinner />}
-                                        {t('Turn off')}
-                                    </Button>
+                            <ConfirmButton
+                                form={disableNodeApp.form(domain.id)}
+                                title={t('Turn off the Node.js app?')}
+                                description={t(
+                                    "The app stops and :domain is served by PHP/Apache again. RAYXO forgets its entry file and environment variables, so copy the ones you still need first. The app's files stay.",
+                                    { domain: domain.display_name },
                                 )}
-                            </Form>
+                                confirm={t('Turn off')}
+                                variant="outline"
+                                size="sm"
+                            >
+                                {t('Turn off')}
+                            </ConfirmButton>
                         </div>
                     )}
                 </div>
@@ -1993,21 +1984,19 @@ function PythonAppPanel({
                                     </Form>
                                 </>
                             )}
-                            <Form
-                                {...disablePythonApp.form(domain.id)}
-                                options={{ preserveScroll: true }}
-                            >
-                                {({ processing }) => (
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        disabled={processing}
-                                    >
-                                        {processing && <Spinner />}
-                                        {t('Turn off')}
-                                    </Button>
+                            <ConfirmButton
+                                form={disablePythonApp.form(domain.id)}
+                                title={t('Turn off the Python app?')}
+                                description={t(
+                                    "The app stops and :domain is served by PHP/Apache again. RAYXO forgets its type, app object and environment variables, so copy the ones you still need first. The app's files and its .venv stay.",
+                                    { domain: domain.display_name },
                                 )}
-                            </Form>
+                                confirm={t('Turn off')}
+                                variant="outline"
+                                size="sm"
+                            >
+                                {t('Turn off')}
+                            </ConfirmButton>
                         </div>
                     )}
                 </div>

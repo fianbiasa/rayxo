@@ -38,6 +38,23 @@ type BackupMeta struct {
 	Settings string `json:"settings"`
 }
 
+// MailScript is the Sieve script of a mailbox, in its folder
+// (imap/<domain>/<mailbox>), and MailScriptBinary what Dovecot compiles it
+// to. The panel writes the script from the mailbox's filters.
+const (
+	MailScript       = "rayxo.sieve"
+	MailScriptBinary = "rayxo.svbin"
+)
+
+// isMailScript reports whether name, a path from the home, is the filter
+// script of a mailbox. A restore passes it over: the panel would not show
+// the filters of an old script, while Dovecot went on running them.
+func isMailScript(name string) bool {
+	parts := strings.Split(name, "/")
+
+	return len(parts) == 4 && parts[0] == "imap" && (parts[3] == MailScript || parts[3] == MailScriptBinary)
+}
+
 // BackupPack packs paths (BackupFolder first, then the files of the home
 // the backup holds) into a new tar.gz at destination, as Compress does,
 // but each under its path from the home, so a restore puts a folder deep
@@ -52,10 +69,11 @@ func (h *Home) BackupPack(paths []string, destination string) (Entry, error) {
 
 // BackupExtract unpacks the entries of backup archive whose first folder
 // is in include (all of them when include is empty) and not in exclude
-// into destination, replacing files that exist. As with Extract, nothing
-// can lead out of the home, and links are only made inside it. Then the
-// websites of pages it brought their own index into lose their default
-// page (see removeDefaultPages).
+// into destination, replacing files that exist, but not the filter scripts
+// of mailboxes (see isMailScript). As with Extract, nothing can lead out of
+// the home, and links are only made inside it. Then the websites of pages it
+// brought their own index into lose their default page (see
+// removeDefaultPages).
 func (h *Home) BackupExtract(archive, destination string, include, exclude []string, pages []DefaultPage) (ExtractResult, error) {
 	if archiveFormat(archive) != FormatTarGz {
 		return ExtractResult{Destination: destination}, errorf(ReasonInvalid, "%s is not a .tar.gz backup", archive)
@@ -64,7 +82,7 @@ func (h *Home) BackupExtract(archive, destination string, include, exclude []str
 	take := func(name string) bool {
 		top, _, _ := strings.Cut(name, "/")
 
-		return (len(include) == 0 || slices.Contains(include, top)) && !slices.Contains(exclude, top)
+		return (len(include) == 0 || slices.Contains(include, top)) && !slices.Contains(exclude, top) && !isMailScript(name)
 	}
 
 	x := extractor{overwrite: true, maxEntries: MaxBackupEntries, maxBytes: MaxBackupBytes, take: take, indexes: watchIndexes(pages)}
@@ -265,10 +283,10 @@ func (h *Home) BackupStream(out io.Writer, paths []string) (BackupStreamed, erro
 
 // BackupUnpack extracts an uncompressed tar stream into destination,
 // replacing files that exist: the part of a backup the agent keeps that it
-// restores (see CopyBackupEntries). As with Extract, nothing can lead out
-// of the home, and links are only made inside it. Then the websites of
-// pages it brought their own index into lose their default page (see
-// removeDefaultPages).
+// restores (see CopyBackupEntries), without the filter scripts of mailboxes
+// (see isMailScript). As with Extract, nothing can lead out of the home, and
+// links are only made inside it. Then the websites of pages it brought their
+// own index into lose their default page (see removeDefaultPages).
 func (h *Home) BackupUnpack(stream io.Reader, destination string, pages []DefaultPage) (ExtractResult, error) {
 	result := ExtractResult{Destination: destination}
 
@@ -280,7 +298,7 @@ func (h *Home) BackupUnpack(stream io.Reader, destination string, pages []Defaul
 		return result, err
 	}
 
-	x := extractor{home: h, destination: destination, result: &result, overwrite: true, maxEntries: MaxBackupEntries, maxBytes: MaxBackupBytes, indexes: watchIndexes(pages)}
+	x := extractor{home: h, destination: destination, result: &result, overwrite: true, maxEntries: MaxBackupEntries, maxBytes: MaxBackupBytes, take: func(name string) bool { return !isMailScript(name) }, indexes: watchIndexes(pages)}
 
 	err := x.tarStream(stream)
 	if synced := h.syncHome(); err == nil {

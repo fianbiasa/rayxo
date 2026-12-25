@@ -377,3 +377,43 @@ func TestStatusMarshalsConfigArraysNotNull(t *testing.T) {
 		}
 	}
 }
+
+// The panel can only be tried on another port when the firewall lets the
+// visitor in there, and only for as long as the trial lasts.
+func TestAPortTriedForThePanelIsOpenDuringTheTrial(t *testing.T) {
+	nft := &fakeNft{}
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	tried := 0
+	m := newManager(t, nft, &now)
+	m.cfg.TrialPort = func() int { return tried }
+
+	// While the firewall is off there is nothing to open.
+	tried = 8443
+	if err := m.Refresh(context.Background()); err != nil || len(nft.inputs) != 0 {
+		t.Fatalf("Refresh() = %v with %d loads while the firewall is off", err, len(nft.inputs))
+	}
+
+	tried = 0
+	if _, err := m.Apply(context.Background(), Config{Enabled: true, TCPPorts: []int{9000}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Contains(nft.last(), "8443") {
+		t.Fatalf("a port nobody tries is open:\n%s", nft.last())
+	}
+
+	// Also while a change of the firewall itself waits to be confirmed.
+	tried = 8443
+	if err := m.Refresh(context.Background()); err != nil || !strings.Contains(nft.last(), "8443") || !strings.Contains(nft.last(), "9000") {
+		t.Fatalf("Refresh() = %v:\n%s", err, nft.last())
+	}
+
+	if _, err := m.Confirm(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	tried = 0
+	if err := m.Refresh(context.Background()); err != nil || strings.Contains(nft.last(), "8443") || !strings.Contains(nft.last(), "9000") {
+		t.Fatalf("Refresh() = %v:\n%s", err, nft.last())
+	}
+}

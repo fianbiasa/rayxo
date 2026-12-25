@@ -3,6 +3,7 @@
 namespace Tests\Feature\Domains;
 
 use App\Enums\DomainStatus;
+use App\Enums\DomainType;
 use App\Jobs\RunAgentTask;
 use App\Models\AuditLog;
 use App\Models\DnsZone;
@@ -80,6 +81,8 @@ class DomainManagementTest extends TestCase
         $domain = Domain::factory()->for($account, 'account')->primary()->create(['name' => 'example.com']);
         $blog = Domain::factory()->for($account, 'account')->subdomainOf($domain)->create();
         DnsZone::factory()->create(['user_id' => $account->id, 'domain_id' => $domain->id, 'name' => 'example.com', 'dnssec_enabled' => true]);
+        $pointer = Domain::factory()->for($account, 'account')->create(['name' => 'example.net', 'type' => DomainType::Pointer, 'parent_id' => $domain->id, 'pointer_mode' => 'alias']);
+        DnsZone::factory()->create(['user_id' => $account->id, 'domain_id' => $pointer->id, 'name' => 'example.net', 'dnssec_enabled' => true]);
         $mailDomain = MailDomain::factory()->for($domain)->create();
         Mailbox::factory()->for($mailDomain)->count(2)->create();
         MailForwarder::factory()->for($mailDomain)->create();
@@ -94,9 +97,9 @@ class DomainManagementTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('domains/index')
                 ->where('domains.0.name', 'example.com')
-                ->where('domains.0.deleted_with', ['dns_zone' => true, 'dnssec' => true, 'mailboxes' => 3, 'forwarders' => 1, 'ftp_accounts' => 1, 'apps' => 1, 'site_entries' => 1])
+                ->where('domains.0.deleted_with', ['dns_zone' => true, 'dnssec' => ['example.com', 'example.net'], 'mailboxes' => 3, 'forwarders' => 1, 'ftp_accounts' => 1, 'apps' => 1, 'site_entries' => 1])
                 ->where('domains.1.name', 'blog.example.com')
-                ->where('domains.1.deleted_with', ['dns_zone' => false, 'dnssec' => false, 'mailboxes' => 1, 'forwarders' => 0, 'ftp_accounts' => 0, 'apps' => 1, 'site_entries' => 0]));
+                ->where('domains.1.deleted_with', ['dns_zone' => false, 'dnssec' => [], 'mailboxes' => 1, 'forwarders' => 0, 'ftp_accounts' => 0, 'apps' => 1, 'site_entries' => 0]));
     }
 
     public function test_accounts_can_add_a_domain_that_the_agent_then_sets_up()

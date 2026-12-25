@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Concerns\PasswordValidationRules;
 use App\Enums\Role;
 use App\Models\Package;
 use App\Models\User;
@@ -10,7 +11,6 @@ use App\Services\PhpVersionService;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
 
 /**
  * The import of a backup of cPanel or DirectAdmin in the backups folder:
@@ -20,6 +20,8 @@ use Illuminate\Validation\Rules\Password;
  */
 class StoreAccountImportRequest extends FormRequest
 {
+    use PasswordValidationRules;
+
     /**
      * Get the validation rules that apply to the request.
      *
@@ -36,7 +38,7 @@ class StoreAccountImportRequest extends FormRequest
             // The account is a hosting account: it may share its address with
             // other hosting accounts, not with an administrator or reseller.
             'email' => ['nullable', 'string', 'lowercase', 'email', 'max:255', Rule::unique(User::class)->whereIn('role', [Role::Admin->value, Role::Reseller->value])],
-            'password' => ['required', 'string', Password::default()],
+            'password' => ['required', ...$this->passwordStrengthRules(Role::User)],
             'package_id' => ['nullable', 'integer', Rule::in(Package::query()->handedOutBy($actor)->pluck('id')->all())],
             // The version behind each PHP option of a DirectAdmin server
             // (php1_release ... php4_release of its options.conf).

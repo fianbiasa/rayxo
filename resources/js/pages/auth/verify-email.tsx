@@ -30,7 +30,7 @@ export default function VerifyEmail({ status }: { status?: string }) {
                             className="h-11 w-full rounded-xl rayxo-brand-gradient text-[15px] font-semibold shadow-brand"
                         >
                             {processing && <Spinner />}
-                            {t('Resend verification email')}
+                            {t('Send verification email')}
                         </Button>
 
                         <TextLink
@@ -49,6 +49,6 @@ export default function VerifyEmail({ status }: { status?: string }) {
 VerifyEmail.layout = {
     title: tk('Verify email'),
     description: tk(
-        'Verify your email address with the link we just sent you.',
+        'Open the link in our email to verify your address. No email yet? Have one sent with the button below.',
     ),
 };

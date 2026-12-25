@@ -3,13 +3,11 @@
 namespace App\Http\Requests;
 
 use App\Models\Mailbox;
-use App\Models\MailSpamSetting;
-use Closure;
+use App\Support\MailRuleValidation;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\Rule;
 
 class UpdateSpamSettingsRequest extends FormRequest
 {
@@ -61,25 +59,6 @@ class UpdateSpamSettingsRequest extends FormRequest
      */
     public function rules(): array
     {
-        $sender = function (string $attribute, mixed $value, Closure $fail): void {
-            $value = (string) $value;
-            $domain = str_starts_with($value, '@') ? substr($value, 1) : null;
-            $valid = $domain !== null
-                ? preg_match('/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/D', $domain) === 1
-                : filter_var($value, FILTER_VALIDATE_EMAIL) !== false && strlen($value) <= 254;
-
-            if (! $valid) {
-                $fail(__(':sender is not an email address or a domain.', ['sender' => $value]));
-            }
-        };
-
-        return [
-            'threshold' => ['required', 'integer', 'min:'.MailSpamSetting::MIN_THRESHOLD, 'max:'.MailSpamSetting::MAX_THRESHOLD],
-            'action' => ['required', Rule::in(MailSpamSetting::ACTIONS)],
-            'whitelist' => ['array', 'max:'.MailSpamSetting::MAX_SENDERS],
-            'whitelist.*' => ['string', $sender],
-            'blacklist' => ['array', 'max:'.MailSpamSetting::MAX_SENDERS],
-            'blacklist.*' => ['string', $sender],
-        ];
+        return MailRuleValidation::spamSetting();
     }
 }

@@ -109,3 +109,60 @@ func TestApplyNodeAppAliasProxiesToTheAppOfItsParent(t *testing.T) {
 	)
 	assertNotContains(t, "nginx vhost", nginx, "example.net.sock")
 }
+
+// The folders the panel shows as protected ask for their login in front of an
+// app too: Nginx checks it, on both ports, before the app sees the request.
+func TestProtectedDirectoriesAskForALoginInFrontOfAnApp(t *testing.T) {
+	for name, app := range map[string]func(*Site){
+		"nodeapp": func(site *Site) { site.NodeApp = true },
+		"pyapp":   func(site *Site) { site.PythonApp = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newEnv(t)
+			env.writeCertificate("example.com", "example.com")
+
+			site := budiSite
+			site.SSL = true
+			site.ProtectedDirectories = []ProtectedDirectory{{Path: "/admin.v2", Realm: "Admin area", Users: []ProtectedUser{{Name: "budi", Hash: testHash}}}}
+			app(&site)
+
+			if _, err := env.apply(site); err != nil {
+				t.Fatalf("apply failed: %v", err)
+			}
+
+			file := env.manager.htpasswdFile("budi", "example.com", "/admin.v2")
+			if got := env.read(file); got != "budi:"+testHash+"\n" {
+				t.Fatalf("user file = %q", got)
+			}
+
+			nginx := env.read(env.nginxVhost("budi", "example.com"))
+
+			// In any case, as apps answer /Admin like /admin, and not through
+			// a backslash, which many read as a slash.
+			assertInOrder(t, nginx,
+				"location ~ /\\.(?!well-known(?:/|$)) {",
+				"location ~ \\\\\\\\ {\n        return 400;\n    }",
+				"    location ~* ^/admin\\.v2(?:/|$) {\n"+
+					"        auth_basic \"Admin area\";\n"+
+					"        auth_basic_user_file "+file+";\n",
+				"        proxy_pass http://unix:/run/rayxo-"+name+"/budi/example.com.sock:;",
+				"\n    location / {\n",
+				"listen 443 ssl http2;",
+				"    location ~* ^/admin\\.v2(?:/|$) {\n        auth_basic \"Admin area\";\n",
+				"\n    location / {\n",
+			)
+
+			if strings.Count(nginx, "{") != strings.Count(nginx, "}") {
+				t.Fatalf("unbalanced braces:\n%s", nginx)
+			}
+
+			site.ProtectedDirectories = nil
+			if _, err := env.apply(site); err != nil {
+				t.Fatalf("apply failed: %v", err)
+			}
+
+			assertNotContains(t, "nginx vhost", env.read(env.nginxVhost("budi", "example.com")), "auth_basic", "return 400")
+			env.assertMissing(file)
+		})
+	}
+}

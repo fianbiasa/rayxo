@@ -94,7 +94,7 @@ type DomainRow = {
     /** What deleting it takes along, counted over it and its subdomains and pointers. */
     deleted_with: {
         dns_zone: boolean;
-        dnssec: boolean;
+        dnssec: string[];
         mailboxes: number;
         forwarders: number;
         ftp_accounts: number;
@@ -273,7 +273,7 @@ export default function DomainsIndex({
             <PageHeader
                 title={t('Domain names')}
                 description={t(
-                    'The websites in your account: domains, subdomains and pointers. All of them open with and without www.',
+                    'The websites in your account: domains, subdomains and pointers. Each one opens with www, without it, or both, as you choose.',
                 )}
             />
 
@@ -1525,11 +1525,13 @@ function deletedWith(
         });
     }
 
-    if (deleted.dnssec) {
+    if (deleted.dnssec.length > 0) {
         lines.push({
             key: 'dnssec',
-            text: t(
-                'The DNSSEC key of the domain. Remove its DS record at the registrar as well, or the domain will not work with another provider',
+            text: tc(
+                'The DNSSEC key of :domains. Remove its DS record at the registrar as well, or the domain will not work with another provider|The DNSSEC keys of :domains. Remove their DS records at the registrar as well, or the domains will not work with another provider',
+                deleted.dnssec.length,
+                { domains: deleted.dnssec.join(', ') },
             ),
             danger: true,
         });

@@ -41,7 +41,7 @@ bash setup.sh --admin-email kamu@domainmu.com
 
 Di akhir instalasi muncul alamat panel (`https://<hostname>:2222`), username, dan password admin. Password hanya ditampilkan sekali dan tidak masuk log.
 
-Sebelum menjalankan, pastikan hostname server berupa FQDN dengan A record dan PTR yang mengarah ke IP server, dan port yang dibutuhkan sudah terbuka. `setup.sh` mengecek semuanya dan berhenti kalau ada yang belum siap. Detailnya ada di bawah atau di [panduan instalasi](https://rayxopanel.com/docs/installation/).
+Sebelum menjalankan, pastikan hostname server berupa FQDN dengan A record dan PTR yang mengarah ke IP server, dan port yang dibutuhkan sudah terbuka. `setup.sh` mengecek hostname, A record, dan PTR, lalu berhenti kalau ada yang belum siap; port tidak dicek. Detailnya ada di bawah atau di [panduan instalasi](https://rayxopanel.com/docs/installation/).
 
 <details>
 <summary><strong>Syarat lengkap dan port</strong></summary>
@@ -68,7 +68,7 @@ Dengan syarat itu terpenuhi, `setup.sh` otomatis memasang **SSL Let's Encrypt** 
 <details>
 <summary><strong>Pilihan instalasi, email panel, dan lupa password</strong></summary>
 
-`setup.sh` dari sebuah rilis otomatis mengunduh paket rilis yang sama dari GitHub dan memverifikasi checksum-nya. Versi tertentu: `--version 1.12.5`. Versi PHP untuk website (default 7.4 sampai 8.5): `--php-versions "8.2 8.3 8.4"`; versi yang sudah terpasang tidak dihapus, dan sesudahnya versi PHP bisa ditambah atau dihapus dari halaman Software di panel. `setup.sh` aman dijalankan ulang kalau berhenti di tengah. Pilihan lengkap: `bash setup.sh --help`.
+`setup.sh` dari sebuah rilis otomatis mengunduh paket rilis yang sama dari GitHub dan memverifikasi tanda tangan serta checksum-nya. Versi tertentu: `--version 1.12.5`. Versi PHP untuk website (default 7.4 sampai 8.5): `--php-versions "8.2 8.3 8.4"`; versi yang sudah terpasang tidak dihapus, dan sesudahnya versi PHP bisa ditambah atau dihapus dari halaman Software di panel. `setup.sh` aman dijalankan ulang kalau berhenti di tengah. Pilihan lengkap: `bash setup.sh --help`.
 
 **Server DNS terpisah (opsional).** Domain dari satu atau banyak server RAYXO bisa dijawab oleh server DNS sendiri (DNS cluster). Di server Ubuntu 24.04 lain yang masih bersih, pasang dengan `bash setup.sh --admin-email kamu@domainmu.com --mode dns-server`. Yang terpasang hanya PowerDNS dan panel sederhana; port yang dibutuhkan 53 (TCP dan UDP), 80, 443, 2222, dan 22, dan PTR tidak wajib. Hostname-nya menampilkan halaman info sederhana (nama bisnis hosting, alamat nameserver, dan apakah DNS-nya berjalan), sedangkan panelnya tetap di port 2222. Langkah menghubungkannya ada di [panduan DNS cluster](https://rayxopanel.com/docs/admin/dns-cluster/).
 
@@ -148,7 +148,7 @@ flowchart LR
     agent --> access["Pure-FTPd · SSH · cgroups"]
 ```
 
-Repo ini berisi kode sumber lengkap. Server tidak membangun apa pun: `setup.sh` mengunduh paket rilis yang sudah jadi (panel, agent, phpMyAdmin, Roundcube) dan memverifikasi checksum-nya. Composer, Node.js, dan Go untuk membangun panel hanya dipakai di mesin build.
+Repo ini berisi kode sumber lengkap. Server tidak membangun apa pun: `setup.sh` mengunduh paket rilis yang sudah jadi (panel, agent, phpMyAdmin, Roundcube) dan memverifikasi tanda tangan serta checksum-nya. Composer, Node.js, dan Go untuk membangun panel hanya dipakai di mesin build.
 
 | Bagian     | Pilihan                                                     | Alasan                                                                  |
 | ---------- | ----------------------------------------------------------- | ----------------------------------------------------------------------- |

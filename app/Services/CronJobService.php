@@ -36,6 +36,12 @@ class CronJobService
      */
     public const MAIL_TO_PATTERN = '/^[A-Za-z0-9_+][A-Za-z0-9._+-]*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/D';
 
+    /**
+     * The most jobs an account can have, whatever its package allows: what
+     * the agent takes in one crontab (cron.MaxJobs).
+     */
+    public const MAX_JOBS = 100;
+
     public function __construct(
         private TaskDispatcher $tasks,
         private AuditLogger $audit,
@@ -214,7 +220,8 @@ class CronJobService
     }
 
     /**
-     * Refuse a job the account's package has no room for. The account's row
+     * Refuse a job the account's package has no room for, or that would not
+     * fit in the crontab the agent writes. The account's row
      * stays locked until the job is saved, so two requests cannot both take
      * the last free place.
      *
@@ -224,6 +231,12 @@ class CronJobService
     {
         $locked = User::query()->with('package')->lockForUpdate()->findOrFail($account->id);
         $limits = AccountLimits::for($locked);
+
+        if ($locked->cronJobs()->count() >= self::MAX_JOBS) {
+            throw ValidationException::withMessages([
+                'schedule' => __('An account can have at most :max cron jobs. Remove one first.', ['max' => self::MAX_JOBS]),
+            ]);
+        }
 
         if (! $limits->isReached('cron_jobs')) {
             return;

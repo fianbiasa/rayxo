@@ -9,7 +9,10 @@ use App\Models\Mailbox;
 use App\Models\MailFilter;
 use App\Models\MailSpamSetting;
 use App\Models\User;
+use App\Support\MailRuleValidation;
 use App\Support\SieveScript;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -24,6 +27,13 @@ class MailRulesService
      * The most filters one mailbox may have.
      */
     public const MAX_FILTERS = 50;
+
+    /**
+     * The most bytes the rules of an account's mailboxes take in a backup:
+     * with its DNS records ({@see DnsBackupService::MAX_BYTES}) they stay
+     * well below the 8 MiB the agent accepts in one request.
+     */
+    public const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
 
     public function __construct(
         private MailService $mail,
@@ -140,6 +150,106 @@ class MailRulesService
         ], $actor);
 
         $filter->delete();
+
+        $this->apply($mailbox, $actor);
+    }
+
+    /**
+     * The automatic reply, filters and spam filter of each mailbox, by its
+     * id, for a backup. Those past MAX_BACKUP_BYTES are left out: the whole
+     * backup would fail when its settings did not fit in one request.
+     *
+     * @param  Collection<int, Mailbox>  $mailboxes
+     * @return array<int, array<string, mixed>>
+     */
+    public function backupSettings(Collection $mailboxes): array
+    {
+        $size = 0;
+        $settings = [];
+
+        foreach ($mailboxes as $mailbox) {
+            $rules = $this->rules($mailbox);
+            $size += strlen((string) json_encode($rules));
+
+            if ($size > self::MAX_BACKUP_BYTES) {
+                break;
+            }
+
+            $settings[$mailbox->id] = $rules;
+        }
+
+        return $settings;
+    }
+
+    /**
+     * @return array{autoreply: array<string, mixed>|null, filters: list<array<string, mixed>>, spam: array<string, mixed>|null}
+     */
+    private function rules(Mailbox $mailbox): array
+    {
+        $autoreply = $mailbox->autoreply;
+        $spam = $mailbox->spamSetting;
+
+        return [
+            'autoreply' => $autoreply === null ? null : [
+                'enabled' => $autoreply->enabled,
+                'subject' => $autoreply->subject,
+                'body' => $autoreply->body,
+                'starts_on' => $autoreply->starts_on?->toDateString(),
+                'ends_on' => $autoreply->ends_on?->toDateString(),
+                'interval_days' => $autoreply->interval_days,
+            ],
+            'filters' => array_values($mailbox->filters->sortBy('id')->map(fn (MailFilter $filter): array => $filter->only(['field', 'operator', 'value', 'action', 'target']))->all()),
+            'spam' => $spam?->only(['threshold', 'action', 'whitelist', 'blacklist']),
+        ];
+    }
+
+    /**
+     * Give a mailbox made again from a backup the automatic reply, filters
+     * and spam filter it had. A restore never brings the old script itself
+     * back, so what the panel shows is what runs. Anything that is not valid
+     * is left out.
+     *
+     * @param  array<mixed>  $saved  What backupSettings() held for it then.
+     */
+    public function bringBack(Mailbox $mailbox, array $saved, User $actor): void
+    {
+        $valid = fn (mixed $data, array $rules): ?array => is_array($data) && ($validator = Validator::make($data, $rules))->passes()
+            ? $validator->validated()
+            : null;
+
+        $autoreply = $valid($saved['autoreply'] ?? null, MailRuleValidation::autoreply());
+        $spam = $valid($saved['spam'] ?? null, MailRuleValidation::spamSetting());
+        $filters = [];
+
+        foreach (array_slice((array) ($saved['filters'] ?? []), 0, self::MAX_FILTERS) as $filter) {
+            $filters[] = $valid($filter, MailRuleValidation::filter(is_array($filter) ? $filter['action'] ?? null : null));
+        }
+
+        $filters = array_filter($filters);
+
+        if ($autoreply === null && $spam === null && $filters === []) {
+            return;
+        }
+
+        if ($autoreply !== null) {
+            $mailbox->autoreply()->firstOrNew()->forceFill([
+                ...$autoreply,
+                'subject' => (string) ($autoreply['subject'] ?? ''),
+                'body' => (string) ($autoreply['body'] ?? ''),
+            ])->save();
+        }
+
+        if ($spam !== null) {
+            $mailbox->spamSetting()->firstOrNew()->forceFill(['whitelist' => [], 'blacklist' => [], ...$spam])->save();
+        }
+
+        foreach ($filters as $filter) {
+            (new MailFilter)->forceFill([
+                'mailbox_id' => $mailbox->id,
+                ...$filter,
+                'target' => $filter['action'] === 'discard' ? null : $filter['target'],
+            ])->save();
+        }
 
         $this->apply($mailbox, $actor);
     }

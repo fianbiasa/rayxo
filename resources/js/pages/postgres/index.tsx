@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { ConfirmButton } from '@/components/confirm-button';
 import InputError from '@/components/input-error';
 import { PageHeader } from '@/components/page-header';
 import { Panel } from '@/components/panel';
@@ -274,22 +275,18 @@ function DatabaseRow({ database }: { database: PgDatabase }) {
                         <Download className="size-4" /> {t('Export')}
                     </a>
                 </Button>
-                <Form
-                    {...destroy.form(database.id)}
-                    options={{ preserveScroll: true }}
-                >
-                    {({ processing }) => (
-                        <Button
-                            type="submit"
-                            variant="destructive"
-                            size="sm"
-                            disabled={processing}
-                        >
-                            {processing && <Spinner />}
-                            {t('Delete')}
-                        </Button>
+                <ConfirmButton
+                    form={destroy.form(database.id)}
+                    title={t('Delete database :name?', { name: database.name })}
+                    description={t(
+                        'Every table and all data in it are gone. Only a backup or an export brings them back.',
                     )}
-                </Form>
+                    confirm={t('Delete database')}
+                    variant="destructive"
+                    size="sm"
+                >
+                    {t('Delete')}
+                </ConfirmButton>
             </div>
             {importing && (
                 <Form
@@ -503,38 +500,33 @@ function RoleRow({
                     >
                         {t('Connection')}
                     </Button>
-                    <Form
-                        {...rotate.form(role.id)}
-                        options={{ preserveScroll: true }}
-                    >
-                        {({ processing }) => (
-                            <Button
-                                type="submit"
-                                variant="outline"
-                                size="sm"
-                                disabled={processing}
-                            >
-                                {processing && <Spinner />}
-                                {t('Change the role password')}
-                            </Button>
+                    <ConfirmButton
+                        form={rotate.form(role.id)}
+                        title={t('Change the password of :name?', {
+                            name: role.name,
+                        })}
+                        description={t(
+                            'RAYXO makes a new password. Apps that use this role cannot connect until you give them the new one.',
                         )}
-                    </Form>
-                    <Form
-                        {...destroyRole.form(role.id)}
-                        options={{ preserveScroll: true }}
+                        confirm={t('Change the role password')}
+                        destructive={false}
+                        variant="outline"
+                        size="sm"
                     >
-                        {({ processing }) => (
-                            <Button
-                                type="submit"
-                                variant="destructive"
-                                size="sm"
-                                disabled={processing}
-                            >
-                                {processing && <Spinner />}
-                                {t('Delete')}
-                            </Button>
+                        {t('Change the role password')}
+                    </ConfirmButton>
+                    <ConfirmButton
+                        form={destroyRole.form(role.id)}
+                        title={t('Delete role :name?', { name: role.name })}
+                        description={t(
+                            'Apps that use this role can no longer connect. Its databases stay, but their tables then belong to the server and a new role cannot use them: export the databases first if you still need them.',
                         )}
-                    </Form>
+                        confirm={t('Delete role')}
+                        variant="destructive"
+                        size="sm"
+                    >
+                        {t('Delete')}
+                    </ConfirmButton>
                 </div>
             </div>
             {owned.length > 0 && (
