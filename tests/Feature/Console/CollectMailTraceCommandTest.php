@@ -108,6 +108,67 @@ class CollectMailTraceCommandTest extends TestCase
         $this->assertSame(2, MailMessage::query()->count());
     }
 
+    public function test_who_sent_an_email_is_known_when_the_report_before_had_it()
+    {
+        $begun = ['finished' => false, 'sender' => null, 'message_id' => '', 'size' => 0];
+
+        $this->collect([
+            $this->message('4dQYbz1Jmxz5Hg', [], [...$begun, 'login' => 'info@toko.test']),
+            $this->message('4dQYc12mTFz5Hh', [], [...$begun, 'client' => '', 'user' => 'toko']),
+            $this->message('4dQYc34bQwz5Hj', [], [...$begun, 'client' => '', 'user' => 'toko']),
+        ]);
+
+        $rest = ['started' => false, 'client' => ''];
+
+        $this->collect([
+            $this->message('4dQYbz1Jmxz5Hg', [$this->delivery('x@example.org')], $rest),
+            $this->message('4dQYc12mTFz5Hh', [$this->delivery('y@example.org')], $rest),
+            // The agent does not know that a script sent it.
+            $this->message('4dQYc34bQwz5Hj', [$this->delivery('z@example.org', ['status' => 'postponed', 'answer' => 'Daily sending limit reached'])], $rest),
+        ]);
+
+        $this->assertSame(
+            [[$this->toko->id, 'sent'], [$this->toko->id, 'sent'], [$this->toko->id, 'held']],
+            MailDelivery::query()->orderBy('id')->get()->map(fn (MailDelivery $delivery): array => [$delivery->sender_user_id, $delivery->status->value])->all(),
+        );
+        $this->assertSame(3, MailMessage::query()->count());
+    }
+
+    public function test_an_email_does_not_go_on_with_a_connection_that_broke_off()
+    {
+        $begun = ['finished' => false, 'sender' => null, 'message_id' => '', 'size' => 0, 'login' => 'info@toko.test'];
+        $long = '4dQYbz1Jmxz5Hg';
+
+        // Postfix uses short IDs again, long ones never.
+        $this->collect([$this->message('A000000001', [], $begun), $this->message($long, [], $begun)]);
+        $this->travel(2)->hours();
+        $this->collect([
+            $this->message('A000000001', [$this->delivery('bob@lain.test')], ['started' => false, 'client' => '', 'sender' => '']),
+            $this->message($long, [$this->delivery('x@example.org')], ['started' => false, 'client' => '']),
+        ]);
+
+        $this->assertSame(
+            ['bob@lain.test' => null, 'x@example.org' => $this->toko->id],
+            MailDelivery::query()->pluck('sender_user_id', 'recipient')->all(),
+        );
+    }
+
+    public function test_an_email_whose_refusal_is_not_new_still_goes_on_to_the_others()
+    {
+        $refused = $this->delivery('salah@example.org', ['status' => 'rejected', 'answer' => 'User unknown']);
+        $sent = ['login' => 'info@toko.test', 'sender' => 'info@toko.test', 'finished' => false];
+
+        $this->collect([$this->message('4dQYbz1Jmxz5Hg', [$refused], [...$sent, 'finished' => true])]);
+        $this->collect([$this->message('4dQYc12mTFz5Hh', [$refused], $sent)]);
+        $this->collect([$this->message('4dQYc12mTFz5Hh', [$this->delivery('x@example.org')], ['started' => false])]);
+
+        $this->assertSame(
+            ['salah@example.org' => $this->toko->id, 'x@example.org' => $this->toko->id],
+            MailDelivery::query()->pluck('sender_user_id', 'recipient')->all(),
+        );
+        $this->assertSame(2, MailDelivery::query()->where('recipient', 'salah@example.org')->sole()->attempts);
+    }
+
     public function test_an_email_that_was_given_up_on_or_deleted_ends()
     {
         $deferred = ['status' => 'deferred', 'code' => '4.4.1'];
@@ -205,12 +266,65 @@ class CollectMailTraceCommandTest extends TestCase
         }
 
         $messages[] = $this->message('', [$this->delivery('nama@lain.test', ['status' => 'rejected', 'answer' => 'User unknown'])]);
+        // What toko itself sent does not suffer from it.
+        $messages[] = $this->message('', [$this->delivery('x@example.org', ['status' => 'rejected', 'answer' => 'User unknown'])], ['login' => 'info@toko.test']);
         $messages[] = $this->message('A000000001', [$this->delivery('info@toko.test')]);
 
         $this->collect($messages);
 
         $this->assertSame(2001, MailDelivery::query()->where('recipient_user_id', $this->toko->id)->count());
         $this->assertSame(1, MailDelivery::query()->where('recipient_user_id', $this->lain->id)->count());
+        $this->assertSame(1, MailDelivery::query()->where('sender_user_id', $this->toko->id)->count());
+    }
+
+    public function test_an_account_with_very_many_emails_leaves_those_of_the_others()
+    {
+        $first = MailDelivery::factory()->create(['recipient_user_id' => $this->lain->id]);
+        $message = MailMessage::factory()->create();
+
+        foreach (array_chunk(range(1, 50_003), 2000) as $numbers) {
+            MailDelivery::query()->insert(array_map(fn (int $number): array => [
+                'mail_message_id' => $message->id, 'recipient_user_id' => $this->toko->id,
+                'recipient' => "nama{$number}@toko.test", 'status' => 'sent', 'last_at' => now(),
+            ], $numbers));
+        }
+
+        $this->collect([]);
+
+        $this->assertModelExists($first);
+        $this->assertSame(50_000, MailDelivery::query()->where('recipient_user_id', $this->toko->id)->count());
+        $this->assertFalse(MailDelivery::query()->where('recipient', 'nama3@toko.test')->exists());
+        $this->assertTrue(MailDelivery::query()->where('recipient', 'nama4@toko.test')->exists());
+    }
+
+    public function test_connections_that_break_off_do_not_fill_the_panel()
+    {
+        $first = MailMessage::factory()->create(['sender' => null]);
+        $known = MailMessage::factory()->create();
+
+        foreach (array_chunk(range(1, 20_000), 2000) as $numbers) {
+            MailMessage::query()->insert(array_map(fn (int $number): array => ['queue_id' => "4dQYz{$number}", 'sent_at' => now()], $numbers));
+        }
+
+        $this->collect([]);
+
+        $this->assertModelMissing($first);
+        $this->assertModelExists($known);
+        $this->assertSame(20_001, MailMessage::query()->count());
+    }
+
+    public function test_a_report_another_process_kept_already_is_not_kept_twice()
+    {
+        $this->mock(AgentClient::class, fn (MockInterface $mock) => $mock->shouldReceive('call')->once()->andReturnUsing(function (): array {
+            Setting::query()->where('key', MailTraceService::CURSOR_SETTING)->update(['value' => json_encode('further')]);
+
+            return ['messages' => [$this->message('A000000001', [$this->delivery('info@toko.test')])], 'cursor' => self::CURSOR, 'complete' => true];
+        }));
+
+        $this->artisan('rayxo:collect-mail-trace')->assertSuccessful();
+
+        $this->assertSame(0, MailMessage::query()->count());
+        $this->assertSame('further', Setting::query()->where('key', MailTraceService::CURSOR_SETTING)->value('value'));
     }
 
     public function test_each_read_starts_where_the_last_one_stopped()

@@ -48,6 +48,12 @@ class MailTraceService
     private const MAX_READS = 10;
 
     /**
+     * How long one collection goes on at most, in seconds; the next one
+     * reads the rest. Well within the time its lock holds.
+     */
+    private const MAX_SECONDS = 60;
+
+    /**
      * How many refused emails are kept of one account per day. Whoever
      * tries thousands of addresses of a domain is not worth more.
      */
@@ -59,29 +65,43 @@ class MailTraceService
     private const MAX_DELIVERIES = 500_000;
 
     /**
+     * How many of them one account may have, so one that sends or gets a
+     * lot does not push out what the others look up.
+     */
+    private const MAX_DELIVERIES_OF_ONE = 50_000;
+
+    /**
+     * How many emails are kept whose sender is not known yet: connections
+     * that are busy handing one over, and those that broke off.
+     */
+    private const MAX_UNFINISHED = 20_000;
+
+    /**
      * Postfix tries what an account's daily send limit holds back about
      * every minute. One it no longer tries was deleted.
      */
     private const HELD_MINUTES = 60;
 
     /**
-     * Who has the domains of the report at hand, by name.
+     * Who has the domains of the report at hand, by name; null is nobody.
      *
-     * @var array<string, array{int, CarbonImmutable|null}>
+     * @var array<string, array{int, CarbonImmutable|null}|null>
      */
     private array $domains = [];
 
     /**
-     * The hosting accounts of the report at hand, by Linux user.
+     * The hosting accounts of the report at hand, by Linux user; null is
+     * none.
      *
-     * @var array<string, array{int, CarbonImmutable|null}>
+     * @var array<string, array{int, CarbonImmutable|null}|null>
      */
     private array $accounts = [];
 
     /**
-     * How many refused emails of a day each account has.
+     * How many refused emails of a day each account has, as the sender and
+     * as the recipient.
      *
-     * @var array<int, int>
+     * @var array<string, int>
      */
     private array $refusals = [];
 
@@ -105,16 +125,18 @@ class MailTraceService
 
         try {
             $messages = 0;
+            $until = now()->addSeconds(self::MAX_SECONDS);
 
-            for ($read = 0; $read < $reads; $read++) {
-                $cursor = Setting::query()->where('key', self::CURSOR_SETTING)->value('value');
+            for ($read = 0; $read < $reads && now()->lessThan($until); $read++) {
+                $cursor = Setting::query()->firstOrCreate(['key' => self::CURSOR_SETTING], ['value' => ''])->value;
+                $cursor = is_string($cursor) ? $cursor : '';
 
                 $report = $this->agent->call('mail.trace', [
-                    'cursor' => is_string($cursor) ? $cursor : '',
+                    'cursor' => $cursor,
                     'days' => self::KEEP_DAYS,
                 ], (int) config('agent.timeout'));
 
-                $messages += $this->store($report);
+                $messages += $this->store($report, $cursor);
 
                 if (($report['complete'] ?? true) !== false) {
                     $this->endHeld();
@@ -147,12 +169,24 @@ class MailTraceService
     }
 
     /**
-     * Forget what is too old or too much, once an hour.
+     * Forget what is too old or too much, every ten minutes.
      */
     public function prune(): void
     {
-        if (! Cache::add('mail-trace.pruned', true, 3600)) {
+        if (! Cache::add('mail-trace.pruned', true, 600)) {
             return;
+        }
+
+        foreach (['sender_user_id', 'recipient_user_id', 'forwarder_user_id'] as $column) {
+            $crowded = MailDelivery::query()
+                ->whereNotNull($column)
+                ->groupBy($column)
+                ->havingRaw('count(*) > ?', [self::MAX_DELIVERIES_OF_ONE])
+                ->pluck($column);
+
+            foreach ($crowded as $account) {
+                $this->keepNewest(MailDelivery::query()->where($column, $account), self::MAX_DELIVERIES_OF_ONE);
+            }
         }
 
         $newest = (int) MailDelivery::query()->max('id');
@@ -170,21 +204,45 @@ class MailTraceService
             ->where('sent_at', '<', now()->subDay())
             ->whereDoesntHave('deliveries')
             ->delete();
+
+        $this->keepNewest(MailMessage::query()->whereNull('sender')->whereDoesntHave('deliveries'), self::MAX_UNFINISHED);
     }
 
     /**
-     * Keep one report of the agent and its cursor.
+     * Delete all but the newest of some emails or deliveries.
+     *
+     * @template TModel of MailMessage|MailDelivery
+     *
+     * @param  Builder<TModel>  $query
+     */
+    private function keepNewest(Builder $query, int $count): void
+    {
+        $last = $query->clone()->orderByDesc('id')->skip($count)->value('id');
+
+        if ($last !== null) {
+            $query->where('id', '<=', $last)->delete();
+        }
+    }
+
+    /**
+     * Keep one report of the agent, which starts at $from, and its cursor.
      *
      * @param  array<string, mixed>  $report
      */
-    private function store(array $report): int
+    private function store(array $report, string $from): int
     {
         /** @var list<array<string, mixed>> $messages */
         $messages = array_values(array_filter((array) ($report['messages'] ?? []), 'is_array'));
 
         $this->findOwners($messages);
 
-        DB::transaction(function () use ($messages, $report): void {
+        return DB::transaction(function () use ($messages, $report, $from): int {
+            // Another process that took over because this one was slow has
+            // kept it already.
+            if (Setting::query()->where('key', self::CURSOR_SETTING)->lockForUpdate()->value('value') !== $from) {
+                return 0;
+            }
+
             foreach ($messages as $message) {
                 try {
                     DB::transaction(fn () => $this->storeMessage($message));
@@ -203,9 +261,9 @@ class MailTraceService
             if (is_string($report['cursor'] ?? null) && $report['cursor'] !== '') {
                 Setting::query()->updateOrCreate(['key' => self::CURSOR_SETTING], ['value' => $report['cursor']]);
             }
-        });
 
-        return count($messages);
+            return count($messages);
+        });
     }
 
     /**
@@ -227,9 +285,7 @@ class MailTraceService
             'size' => (int) ($data['size'] ?? 0) ?: null,
         ], fn (mixed $value): bool => $value !== null);
 
-        $message = ($data['started'] ?? false) === true || $queueId === null
-            ? null
-            : MailMessage::query()->where('queue_id', $queueId)->where('finished', false)->latest('id')->first();
+        $message = ($data['started'] ?? false) === true || $queueId === null ? null : $this->unfinished($queueId, $at);
 
         /** @var list<array<string, mixed>> $deliveries */
         $deliveries = array_values(array_filter((array) ($data['deliveries'] ?? []), 'is_array'));
@@ -244,8 +300,9 @@ class MailTraceService
         $message->fill($known);
         $message->finished = $message->finished || ($data['finished'] ?? false) === true;
 
-        // A refused email is only kept when one of its refusals is.
-        if ($message->exists || $deliveries === []) {
+        // A refused email is only kept when one of its refusals is, but one
+        // that is not finished may still go on to its other recipients.
+        if ($message->exists || $deliveries === [] || ($queueId !== null && ! $message->finished)) {
             $message->save();
         }
 
@@ -262,6 +319,25 @@ class MailTraceService
         if ($end !== null && $message->exists) {
             $message->deliveries()->where('status', MailDeliveryStatus::Deferred)->update(['status' => $end]);
         }
+    }
+
+    /**
+     * The email kept before that a report goes on with.
+     */
+    private function unfinished(string $queueId, CarbonImmutable $at): ?MailMessage
+    {
+        return MailMessage::query()
+            ->where('queue_id', $queueId)
+            ->where('finished', false)
+            // Postfix gives short IDs, the ones without a z, to others
+            // later, and nothing says that a connection broke off before
+            // its email was there. A report of the mail server, which has
+            // no beginning in the log, must not go on with one of those.
+            ->when(! str_contains($queueId, 'z'), fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                ->whereNotNull('sender')
+                ->orWhere('sent_at', '>=', $at->subHour())))
+            ->latest('id')
+            ->first();
     }
 
     /**
@@ -282,6 +358,12 @@ class MailTraceService
         $original = $this->text($data, 'original');
         $attempts = max(1, (int) ($data['attempts'] ?? 1));
         $fromHere = $message->login !== null || $message->username !== null;
+
+        // The report before this one had the line that says a script sent
+        // it: Postfix keeps it and tries again.
+        if ($status === MailDeliveryStatus::Postponed && $message->username !== null) {
+            $status = MailDeliveryStatus::Held;
+        }
 
         $owners = [
             'sender_user_id' => match (true) {
@@ -313,7 +395,9 @@ class MailTraceService
                 return;
             }
 
-            if ($this->repeats($message, $recipient, $outcome, $attempts) || ! $this->hasRoom($owners)) {
+            $outcome['refusal_key'] = sha1(serialize([$status->value, $message->sender, $message->login, $message->username, $recipient, $outcome['answer']]));
+
+            if ($this->repeats($outcome, $attempts) || ! $this->hasRoom($owners)) {
                 return;
             }
         }
@@ -344,26 +428,16 @@ class MailTraceService
      *
      * @param  array<string, mixed>  $outcome
      */
-    private function repeats(MailMessage $message, string $recipient, array $outcome, int $attempts): bool
+    private function repeats(array $outcome, int $attempts): bool
     {
-        // One that was taken for deleted while Postfix stood still.
-        $statuses = $outcome['status'] === MailDeliveryStatus::Held
-            ? [MailDeliveryStatus::Held, MailDeliveryStatus::Deleted]
-            : [$outcome['status']];
-
         $earlier = MailDelivery::query()
-            ->where('recipient', $recipient)
+            ->where('refusal_key', $outcome['refusal_key'])
             ->where('last_at', '>=', $outcome['last_at']->subDay())
-            ->whereIn('status', $statuses)
-            ->where('answer', $outcome['answer'])
-            ->whereHas('message', fn (Builder $query) => $query
-                ->where('sender', $message->sender)
-                ->where('login', $message->login)
-                ->where('username', $message->username))
             ->latest('last_at')
             ->first();
 
         $earlier?->fill([
+            // It may have been taken for deleted while Postfix stood still.
             'status' => $outcome['status'],
             'attempts' => $earlier->attempts + $attempts,
             'last_at' => $outcome['last_at']->max($earlier->last_at),
@@ -373,26 +447,27 @@ class MailTraceService
     }
 
     /**
-     * Whether another refused email of its account may be kept today.
+     * Whether another refused email of its account may be kept today; those
+     * of no account count together.
      *
      * @param  array<string, int|null>  $owners
      */
     private function hasRoom(array $owners): bool
     {
         $column = $owners['sender_user_id'] !== null ? 'sender_user_id' : 'recipient_user_id';
-        $owner = $owners[$column];
+        $key = "{$column}:{$owners[$column]}";
 
-        if ($owner === null) {
-            return true;
-        }
-
-        $this->refusals[$owner] ??= MailDelivery::query()
-            ->where($column, $owner)
+        $this->refusals[$key] ??= MailDelivery::query()
+            ->when(
+                $owners[$column] !== null,
+                fn (Builder $query) => $query->where($column, $owners[$column]),
+                fn (Builder $query) => $query->whereNull(['sender_user_id', 'recipient_user_id']),
+            )
             ->where('last_at', '>=', now()->subDay())
             ->whereIn('status', [MailDeliveryStatus::Rejected, MailDeliveryStatus::Postponed, MailDeliveryStatus::Held])
             ->count();
 
-        return $this->refusals[$owner]++ < self::MAX_REFUSALS;
+        return $this->refusals[$key]++ < self::MAX_REFUSALS;
     }
 
     /**
@@ -430,7 +505,9 @@ class MailTraceService
     }
 
     /**
-     * Look up whose the addresses and Linux users of a report are.
+     * Look up whose the addresses and Linux users of a report are, all at
+     * once. Those of an email it goes on with are looked up when they are
+     * needed.
      *
      * @param  list<array<string, mixed>>  $messages
      */
@@ -465,16 +542,36 @@ class MailTraceService
         $this->domains = [];
         $this->accounts = [];
 
-        foreach (array_chunk(array_unique(array_filter($domains)), 500) as $names) {
-            foreach (Domain::query()->whereIn('name', $names)->get(['name', 'user_id', 'created_at']) as $domain) {
-                $this->domains[$domain->name] = [$domain->user_id, $domain->created_at?->toImmutable()];
-            }
+        foreach (array_chunk(array_values(array_unique(array_filter($domains))), 500) as $names) {
+            $this->findDomains($names);
         }
 
-        foreach (array_chunk(array_unique(array_filter($users)), 500) as $names) {
-            foreach (User::query()->where('role', Role::User)->whereIn('username', $names)->get(['id', 'username', 'created_at']) as $account) {
-                $this->accounts[$account->username] = [$account->id, $account->created_at?->toImmutable()];
-            }
+        foreach (array_chunk(array_values(array_unique(array_filter($users))), 500) as $names) {
+            $this->findAccounts($names);
+        }
+    }
+
+    /**
+     * @param  list<string>  $names
+     */
+    private function findDomains(array $names): void
+    {
+        $this->domains += array_fill_keys($names, null);
+
+        foreach (Domain::query()->whereIn('name', $names)->get(['name', 'user_id', 'created_at']) as $domain) {
+            $this->domains[$domain->name] = [$domain->user_id, $domain->created_at?->toImmutable()];
+        }
+    }
+
+    /**
+     * @param  list<string>  $names
+     */
+    private function findAccounts(array $names): void
+    {
+        $this->accounts += array_fill_keys($names, null);
+
+        foreach (User::query()->where('role', Role::User)->whereIn('username', $names)->get(['id', 'username', 'created_at']) as $account) {
+            $this->accounts[$account->username] = [$account->id, $account->created_at?->toImmutable()];
         }
     }
 
@@ -486,14 +583,24 @@ class MailTraceService
     {
         [$local, $domain] = $this->split($address);
 
-        return $domain === $this->hostname()
-            ? $this->account($local, $at)
-            : $this->since($this->domains[$domain] ?? null, $at);
+        if ($domain === $this->hostname()) {
+            return $this->account($local, $at);
+        }
+
+        if (! array_key_exists($domain, $this->domains)) {
+            $this->findDomains([$domain]);
+        }
+
+        return $this->since($this->domains[$domain], $at);
     }
 
     private function account(string $username, CarbonImmutable $at): ?int
     {
-        return $this->since($this->accounts[$username] ?? null, $at);
+        if (! array_key_exists($username, $this->accounts)) {
+            $this->findAccounts([$username]);
+        }
+
+        return $this->since($this->accounts[$username], $at);
     }
 
     /**

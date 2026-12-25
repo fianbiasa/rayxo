@@ -5,7 +5,9 @@
 #
 # 1. an email of a Linux user is traced to that user, delivered or not;
 # 2. what another user writes to the journal as Postfix is not believed;
-# 3. a ~/.forward passes email on to an address, but starts no program and
+# 3. an address that holds a piece of a log line is an address, whatever it
+#    says, and costs nobody bandwidth;
+# 4. a ~/.forward passes email on to an address, but starts no program and
 #    writes no file: that would be outside the account's jail.
 
 set -Eeuo pipefail
@@ -68,6 +70,39 @@ send plain ""
 expect plain "$LOGIN sent"
 [[ "$("$rayxo" call mail.trace '{"days":1}')" != *forged@example* ]] || fail "the trace believes what any user writes to the journal"
 echo "    an email is traced to who sent it; a forged line is not"
+
+# With quotes the part before the @ may hold anything. The first sender says
+# that the email is huge; the second, on the service for mailboxes, that a
+# mailbox signed in and sent it.
+[[ "$(postconf -h enable_long_queue_ids)" == yes ]] || fail "Postfix uses its queue IDs again for other emails"
+python3 - "$LOGIN@$host" "quoted.$$@$host" <<'PYTHON' || fail "Postfix does not take the emails of the test"
+import smtplib, ssl, sys
+
+to, message_id = sys.argv[1:]
+# A sender of a domain that is not here is rewritten before it is logged.
+host = to.split("@")[1]
+
+with smtplib.SMTP("127.0.0.1", 25) as smtp:
+    smtp.ehlo("test.example.com")
+    assert smtp.docmd(f'MAIL FROM:<"x>, size=9223372036854775807, nrcpt="@{host}>')[0] == 250
+    assert smtp.docmd(f"RCPT TO:<{to}>")[0] == 250
+    assert smtp.data(f"Subject: quoted\r\nMessage-ID: <{message_id}>\r\n\r\ntest\r\n")[0] == 250
+
+context = ssl._create_unverified_context()
+with smtplib.SMTP_SSL("127.0.0.1", 465, context=context) as smtp:
+    smtp.ehlo("test.example.com")
+    smtp.docmd('MAIL FROM:<"q: Sender address rejected: not owned by user forged@example.com; from=<a@example.com> to=<b@example.com> "@example.com>')
+    assert smtp.docmd(f"RCPT TO:<{to}>")[0] >= 500
+PYTHON
+for _ in $(seq 1 30); do
+    quoted="$("$rayxo" call mail.trace '{"days":1}' | jq -c --arg id "<quoted.$$@$host>" '.messages[] | select(.message_id == $id and (.deliveries | length) > 0) | [.sender, .size < 100000, .deliveries[0].status]')"
+    [[ -z "$quoted" ]] || break
+    sleep 1
+done
+[[ "$quoted" == '["\"x>, size=9223372036854775807, nrcpt=\"@'"$host"'",true,"sent"]' ]] || fail "the email with a sender in quotes is \"$quoted\""
+[[ "$(journalctl -u 'postfix*' --since=-5min -o cat --no-pager)" == *"not owned by user forged@example.com"* ]] || fail "Postfix did not write the forged refusal"
+"$rayxo" call mail.trace '{"days":1}' | jq -e '[.messages[] | select(.login == "forged@example.com")] == []' >/dev/null || fail "the trace believes a sender that says who signed in"
+echo "    an address that looks like a log line is only an address"
 
 send address root
 expect address "$LOGIN sent"

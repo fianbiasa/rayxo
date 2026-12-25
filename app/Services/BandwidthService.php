@@ -41,6 +41,12 @@ class BandwidthService
      */
     private const MAX_COUNTS = 10;
 
+    /**
+     * More bytes than one entry of a count can have (a petabyte). One that
+     * says more is wrong, and would not fit in the totals for long.
+     */
+    private const MAX_BYTES = 2 ** 50;
+
     public const BYTES_PER_MB = 1048576;
 
     public function __construct(
@@ -327,7 +333,7 @@ class BandwidthService
             $date = $entry['date'] ?? null;
             $bytes = $entry['bytes'] ?? null;
 
-            if (! is_string($name) || ! is_string($date) || ! is_int($bytes) || $bytes <= 0
+            if (! is_string($name) || ! is_string($date) || ! is_int($bytes) || $bytes <= 0 || $bytes > self::MAX_BYTES
                 || preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) !== 1) {
                 continue;
             }

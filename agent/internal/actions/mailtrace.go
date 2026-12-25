@@ -8,10 +8,27 @@ import (
 	"rayxo/agent/internal/journal"
 	"rayxo/agent/internal/mailtrace"
 	"rayxo/agent/internal/rpc"
+	"rayxo/agent/internal/srs"
 )
 
 // maxTraceDays bounds how far back a first mail.trace reads.
 const maxTraceDays = 90
+
+// srsSecretFile is the key setup.sh makes for the addresses of forwarded
+// mail, in the server's hostname.
+const srsSecretFile = "/etc/rayxo/srs.secret"
+
+// srsRewriter returns what reads the addresses of forwarded mail.
+func srsRewriter(server interface{ ServerHostname() (string, error) }) func() (*srs.Rewriter, error) {
+	return func() (*srs.Rewriter, error) {
+		hostname, err := server.ServerHostname()
+		if err != nil {
+			return nil, err
+		}
+
+		return srs.Load(srsSecretFile, hostname)
+	}
+}
 
 // mailTracer is what mail.trace needs; *mailtrace.Tracer implements it.
 type mailTracer interface {

@@ -32,11 +32,12 @@ use Illuminate\Support\Carbon;
  * @property string|null $folder Where the mailbox put it.
  * @property bool $discarded Whether a filter of the mailbox deleted it.
  * @property int $attempts
+ * @property string|null $refusal_key The same for refusals that say the same of the same email.
  * @property Carbon $last_at
  * @property-read MailMessage $message
  */
 #[Table('mail_deliveries', timestamps: false)]
-#[Fillable(['sender_user_id', 'recipient_user_id', 'forwarder_user_id', 'recipient', 'original', 'status', 'code', 'relay', 'answer', 'folder', 'discarded', 'attempts', 'last_at'])]
+#[Fillable(['sender_user_id', 'recipient_user_id', 'forwarder_user_id', 'recipient', 'original', 'status', 'code', 'relay', 'answer', 'folder', 'discarded', 'attempts', 'refusal_key', 'last_at'])]
 class MailDelivery extends Model
 {
     /** @use HasFactory<MailDeliveryFactory> */

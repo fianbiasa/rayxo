@@ -3442,6 +3442,10 @@ MAPS
     # to another address by its ~/.forward, but not to a program or a file:
     # Postfix would start that outside the account's jail and limits, among
     # its own processes. /etc/aliases, which is root's, still may.
+    #
+    # Long queue IDs hold the time and are never used again; the short ones
+    # go to another message as soon as they are free. The panel puts the
+    # lines of a message together by them (Email Delivery).
     quietly postconf -e \
         "inet_interfaces = all" \
         "sender_canonical_maps = proxy:mysql:$POSTFIX_MAPS_DIR/srs-local.cf, socketmap:unix:$SRS_SOCKET:forward" \
@@ -3456,6 +3460,7 @@ MAPS
         "virtual_transport = lmtp:unix:private/dovecot-lmtp" \
         "allow_mail_to_commands = alias" \
         "allow_mail_to_files = alias" \
+        "enable_long_queue_ids = yes" \
         "smtpd_sender_login_maps = inline:{ { rayxo@$server_hostname = rayxo@$server_hostname } }, proxy:mysql:$POSTFIX_MAPS_DIR/mail-senders.cf" \
         "local_login_sender_maps = inline:{ { root = * }, { postfix = * } }, mysql:/etc/postfix/rayxo-postdrop/local-senders.cf, regexp:/etc/postfix/rayxo-postdrop/login-senders.regexp" \
         "smtpd_sasl_type = dovecot" \

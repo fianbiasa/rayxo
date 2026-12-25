@@ -8,7 +8,6 @@ import (
 	"unicode/utf8"
 
 	"rayxo/agent/internal/journal"
-	"rayxo/agent/internal/validate"
 )
 
 const (
@@ -20,10 +19,16 @@ const (
 	maxDeliveries = 1000
 )
 
-// address is an address as Postfix writes it. One with spaces, quotes or
-// angle brackets, which no mailbox here can have, could imitate the rest of
-// the line and is not read.
-const address = `<([^<>\s"]*)>`
+const (
+	// plain is an address as Postfix writes it, without the quotes that let
+	// it hold spaces, semicolons and angle brackets. No mailbox here can
+	// have those, and with them it could imitate the rest of a line.
+	plain = `<([^<>\s"\\]*)>`
+	// address may be quoted too. Only a pattern that starts at the start of
+	// the line and has nothing but fixed text before the address may use
+	// it: it knows where the quotes begin, so what is in them stays there.
+	address = `<("(?:[^"\\]|\\.)*"(?:@[^<>\s"\\]*)?|[^<>\s"\\]*)>`
+)
 
 var (
 	// queued splits a line about a message in the queue into its ID and
@@ -39,21 +44,20 @@ var (
 	tryLine    = regexp.MustCompile(`^to=` + address + `, (?:orig_to=` + address + `, )?relay=(.*?), (?:conn_use=\d+, )?delay=[\d.]+, delays=[\d./]+, dsn=(\d\.\d{1,3}\.\d{1,3}), status=(sent|deferred|bounced) \((.*)\)$`)
 
 	// refusal is a message, or one recipient of it, that Postfix or one of
-	// its filters did not take in. What the sending server calls itself
-	// (helo) comes last and is not read.
-	refusal    = regexp.MustCompile(`^(?:milter-)?reject: \S+ from ([^\s\[\]]+\[[^\s\[\]]*\])(?::\d+)?: (?:(\d)\d\d )?(?:(\d\.\d{1,3}\.\d{1,3}) )?(.*?); from=` + address + `(?: to=` + address + `)?(?: |$)`)
+	// its filters did not take in. The answer repeats an address and comes
+	// before the addresses, so all that follows it is read up to the end of
+	// the line: text in an address that looks like the rest is not the rest.
+	refusal    = regexp.MustCompile(`^(?:milter-)?reject: \S+ from ([^\s\[\]]+\[[^\s\[\]]*\])(?::\d+)?: (?:(\d)\d\d )?(?:(\d\.\d{1,3}\.\d{1,3}) )?(.*); from=` + plain + `(?: to=` + plain + `)?(?: proto=[A-Z]+)?(?: helo=<[^<>\s"]*>)?(?: sasl_[a-z]+=<?[^<>\s"]*>?)*$`)
 	notOwnedBy = regexp.MustCompile(`: Sender address rejected: not owned by user ([^\s<>"]+)$`)
 
 	// savedAs is the session in Dovecot's answer to a delivery, by which
 	// its own lines name the mailbox's folder.
 	savedAs   = regexp.MustCompile(`^250 2\.0\.0 <[^<>]*> (\S+) Saved$`)
 	sieveLine = regexp.MustCompile(`^lmtp\([^()\s]+\)<\d+><([^<>\s]+)>: sieve: (.*)$`)
-	storedIn  = regexp.MustCompile(`: stored mail into mailbox '(.+)'$`)
-	discarded = regexp.MustCompile(`: discard action: Marked message to be discarded`)
-
-	// ownSRS is an envelope sender this server rewrote to pass a message
-	// on (see the package srs), with the original one in it.
-	ownSRS = regexp.MustCompile(`(?i)^SRS0=[^=@]+=[^=@]+=([^=@]+)=([^@]+)@`)
+	// The line starts with the Message-ID, which the sender chose: what the
+	// mailbox did is at its end.
+	storedIn  = regexp.MustCompile(`^.*: stored mail into mailbox '(.+)'$`)
+	discarded = regexp.MustCompile(`: discard action: Marked message to be discarded if not explicitly delivered \(discard action\)$`)
 )
 
 // notQueueIDs are words that start lines about no message.
@@ -62,6 +66,9 @@ var notQueueIDs = []string{"NOQUEUE", "warning", "statistics", "postscreen"}
 // parser puts the lines of a report together.
 type parser struct {
 	username func(uid string) string
+	// original turns an address this server made to pass a message on back
+	// into the one it was made from; others stay as they are.
+	original func(address string) string
 	messages []*Message
 	// open are the messages of this report whose queue ID still is theirs.
 	open map[string]*Message
@@ -79,9 +86,10 @@ type storage struct {
 	discarded bool
 }
 
-func newParser(username func(uid string) string) *parser {
+func newParser(username, original func(string) string) *parser {
 	return &parser{
 		username: username,
+		original: original,
 		messages: []*Message{},
 		open:     map[string]*Message{},
 		refused:  map[string]*Message{},
@@ -169,7 +177,13 @@ func (p *parser) addQueued(at int64, service, id, rest string) {
 	default:
 		// The programs that deliver: smtp, lmtp, local, error, retry, …
 		if match := tryLine.FindStringSubmatch(rest); match != nil {
-			p.addTry(p.message(id, at), at, match)
+			delivery := p.addTry(p.message(id, at), at, match)
+
+			// Only Dovecot's own answer names a session of Dovecot; another
+			// server can answer what it likes.
+			if session := savedAs.FindStringSubmatch(match[6]); session != nil && delivery != nil && service == "lmtp" {
+				p.sessions[session[1]] = delivery
+			}
 		}
 	}
 }
@@ -183,7 +197,7 @@ func (p *parser) addQueueManager(id string, at int64, rest string) {
 
 	if match := queueLine.FindStringSubmatch(rest); match != nil {
 		message := p.message(id, at)
-		sender := shorten(original(match[1]), maxAddress)
+		sender := shorten(p.original(match[1]), maxAddress)
 		message.Sender = &sender
 		message.Size, _ = strconv.ParseInt(match[2], 10, 64)
 
@@ -198,10 +212,10 @@ func (p *parser) addQueueManager(id string, at int64, rest string) {
 }
 
 // addTry reads one try to deliver a message to a recipient.
-func (p *parser) addTry(message *Message, at int64, match []string) {
-	recipient, orig := original(match[1]), original(match[2])
+func (p *parser) addTry(message *Message, at int64, match []string) *Delivery {
+	recipient, orig := p.original(match[1]), p.original(match[2])
 	if recipient == "" || len(recipient) > maxAddress || len(orig) > maxAddress {
-		return
+		return nil
 	}
 
 	if strings.EqualFold(recipient, orig) {
@@ -210,7 +224,7 @@ func (p *parser) addTry(message *Message, at int64, match []string) {
 
 	delivery := message.delivery(recipient, orig)
 	if delivery == nil {
-		return
+		return nil
 	}
 
 	relay := match[3]
@@ -225,9 +239,7 @@ func (p *parser) addTry(message *Message, at int64, match []string) {
 	delivery.At = at
 	delivery.Attempts++
 
-	if session := savedAs.FindStringSubmatch(match[6]); session != nil {
-		p.sessions[session[1]] = delivery
-	}
+	return delivery
 }
 
 // addQueuedRefusal reads the refusal of a message that has a queue ID: by a
@@ -247,11 +259,11 @@ func (p *parser) addQueuedRefusal(id string, at int64, rest string) {
 	}
 
 	if message.Sender == nil {
-		sender := shorten(original(match[5]), maxAddress)
+		sender := shorten(p.original(match[5]), maxAddress)
 		message.Sender = &sender
 	}
 
-	if recipient := original(match[6]); recipient != "" && len(recipient) <= maxAddress {
+	if recipient := p.original(match[6]); recipient != "" && len(recipient) <= maxAddress {
 		if delivery := message.delivery(recipient, ""); delivery != nil {
 			delivery.Status, delivery.Code, delivery.Answer, delivery.At = status, code, answer, at
 			delivery.Attempts++
@@ -271,7 +283,7 @@ func (p *parser) addRefusal(at int64, rest string, signedIn bool) {
 		return
 	}
 
-	sender, recipient := original(match[5]), original(match[6])
+	sender, recipient := p.original(match[5]), p.original(match[6])
 	status, code, answer := refused(match)
 
 	if recipient == "" || len(recipient) > maxAddress || len(sender) > maxAddress {
@@ -410,15 +422,28 @@ func settle(message *Message, status Status) {
 	}
 }
 
-// original turns an address this server rewrote for passing a message on
-// back into the sender's own.
-func original(address string) string {
-	match := ownSRS.FindStringSubmatch(address)
-	if match == nil || validate.Domain(strings.ToLower(match[1])) != nil {
-		return address
+// QueuedFrom reads the line with which the queue manager takes up a message,
+// without its queue ID: the envelope sender and the size in bytes.
+func QueuedFrom(line string) (sender string, size int64, ok bool) {
+	match := queueLine.FindStringSubmatch(line)
+	if match == nil {
+		return "", 0, false
 	}
 
-	return match[2] + "@" + match[1]
+	size, err := strconv.ParseInt(match[2], 10, 64)
+
+	return match[1], size, err == nil
+}
+
+// DeliveredTo reads the line of a message that was delivered, without its
+// queue ID: the recipient.
+func DeliveredTo(line string) (recipient string, ok bool) {
+	match := tryLine.FindStringSubmatch(line)
+	if match == nil || Status(match[5]) != Sent {
+		return "", false
+	}
+
+	return match[1], true
 }
 
 // shorten cuts text to length bytes, at the end of a character.

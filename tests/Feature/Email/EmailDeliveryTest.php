@@ -155,6 +155,7 @@ class EmailDeliveryTest extends TestCase
             ->where('recipient', 'sales@lain.test')
             ->where('original', null)
             ->where('relay', null)
+            ->where('code', null)
             ->where('answer', null)
             ->where('reason', "The recipient's mailbox is full.")
             ->etc());
@@ -169,6 +170,32 @@ class EmailDeliveryTest extends TestCase
             ->where('relay', 'mx.example.org[192.0.2.1]:25')
             ->etc());
         $this->assertSame(['pribadi@example.org'], $this->recipients($this->lain, ['search' => 'pribadi']));
+    }
+
+    public function test_a_forwarder_to_more_addresses_is_one_email_to_the_sender()
+    {
+        $message = MailMessage::factory()->create(['login' => 'info@toko.test']);
+
+        foreach (['a@example.org' => MailDeliveryStatus::Bounced, 'b@example.org' => MailDeliveryStatus::Sent, 'c@example.org' => MailDeliveryStatus::Sent, 'd@example.org' => MailDeliveryStatus::Deferred] as $recipient => $status) {
+            MailDelivery::factory()->for($message, 'message')->create([
+                'sender_user_id' => $this->toko->id, 'forwarder_user_id' => $this->lain->id,
+                'recipient' => $recipient, 'original' => 'sales@lain.test', 'status' => $status,
+            ]);
+        }
+
+        // To an address of its own the account sees where each went.
+        MailDelivery::factory()->for($message, 'message')->create(['sender_user_id' => $this->toko->id, 'forwarder_user_id' => $this->toko->id, 'recipient' => 'e@example.org', 'original' => 'semua@toko.test']);
+        MailDelivery::factory()->for($message, 'message')->create(['sender_user_id' => $this->toko->id, 'forwarder_user_id' => $this->toko->id, 'recipient' => 'f@example.org', 'original' => 'semua@toko.test']);
+
+        $this->assertSame(['f@example.org', 'e@example.org', 'sales@lain.test'], $this->recipients($this->toko));
+        $this->assertSame([], $this->recipients($this->toko, ['status' => 'failed']));
+        $this->assertCount(4, $this->recipients($this->lain));
+
+        $this->actingAs($this->toko)->get(route('email-delivery.index', ['search' => 'sales@lain']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('deliveries.data', 1)
+                ->where('deliveries.data.0.status', 'sent')
+                ->where('deliveries.data.0.reason', 'The email was delivered.'));
     }
 
     public function test_emails_are_found_by_address_direction_result_and_period()

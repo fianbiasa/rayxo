@@ -466,10 +466,12 @@ type queuedMessage struct {
 
 var (
 	mailLine   = regexp.MustCompile(`^([0-9A-Za-z]+): (.*)$`)
-	queueFrom  = regexp.MustCompile(`^from=<([^>]*)>, size=(\d+), nrcpt=`)
 	pickupFrom = regexp.MustCompile(`^uid=(\d+)\b`)
-	deliverTo  = regexp.MustCompile(`^to=<([^>]+)>,.* status=sent\b`)
 )
+
+// maxMessage is more than any message can be (message_size_limit is 50 MB).
+// A larger one is not counted, whatever its line says.
+const maxMessage = 1 << 30
 
 // parseMail counts a message once for every recipient it was delivered to.
 // It returns a name that is either a domain (isUser false) or a Unix login
@@ -496,13 +498,8 @@ func (c *Counter) parseMail(entry journal.Entry, queued map[string]queuedMessage
 
 	switch entry.Identifier {
 	case "postfix/qmgr":
-		from := queueFrom.FindStringSubmatch(rest)
-		if from == nil {
-			return "", 0, false, false
-		}
-
-		size, err := strconv.ParseInt(from[2], 10, 64)
-		if err != nil {
+		sender, size, ok := mailtrace.QueuedFrom(rest)
+		if !ok || size > maxMessage {
 			return "", 0, false, false
 		}
 
@@ -510,7 +507,7 @@ func (c *Counter) parseMail(entry journal.Entry, queued map[string]queuedMessage
 			clear(queued)
 		}
 
-		queued[id] = queuedMessage{sender: from[1], size: size}
+		queued[id] = queuedMessage{sender: sender, size: size}
 
 		return "", 0, false, false
 	case "postfix/pickup":
@@ -536,10 +533,10 @@ func (c *Counter) parseMail(entry journal.Entry, queued map[string]queuedMessage
 		return "", 0, false, false
 	}
 
-	to := deliverTo.FindStringSubmatch(rest)
+	recipient, delivered := mailtrace.DeliveredTo(rest)
 	message, ok := queued[id]
 
-	if to == nil || !ok {
+	if !delivered || !ok {
 		return "", 0, false, false
 	}
 
@@ -553,7 +550,7 @@ func (c *Counter) parseMail(entry journal.Entry, queued map[string]queuedMessage
 		return domain, message.size, false, domain != ""
 	}
 
-	domain := domainOf(to[1])
+	domain := domainOf(recipient)
 
 	return domain, message.size, false, domain != ""
 }

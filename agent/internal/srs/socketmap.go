@@ -2,7 +2,6 @@ package srs
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -64,12 +63,7 @@ func run(socketPath, domain, secretFile string, logger *slog.Logger) error {
 		return errors.New("--socket and --secret-file are required")
 	}
 
-	secret, err := os.ReadFile(secretFile)
-	if err != nil {
-		return fmt.Errorf("read the secret: %w", err)
-	}
-
-	rewriter, err := New(bytes.TrimSpace(secret), domain)
+	rewriter, err := Load(secretFile, domain)
 	if err != nil {
 		return err
 	}

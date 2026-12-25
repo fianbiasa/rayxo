@@ -181,7 +181,7 @@ func Register(registry *rpc.Registry, config Config) {
 		registry.Register(name, method)
 	}
 
-	for name, method := range mailTraceMethods(mailtrace.New(mailtrace.Config{})) {
+	for name, method := range mailTraceMethods(mailtrace.New(mailtrace.Config{Rewriter: srsRewriter(web)})) {
 		registry.Register(name, method)
 	}
 

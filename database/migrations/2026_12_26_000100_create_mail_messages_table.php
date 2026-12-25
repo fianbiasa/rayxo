@@ -42,11 +42,13 @@ return new class extends Migration
             $table->string('folder')->nullable();
             $table->boolean('discarded')->default(false);
             $table->unsignedInteger('attempts')->default(1);
+            // The same for refusals that say the same of the same email.
+            $table->char('refusal_key', 40)->nullable();
             $table->timestamp('last_at')->index();
             $table->index(['sender_user_id', 'last_at']);
             $table->index(['recipient_user_id', 'last_at']);
             $table->index(['forwarder_user_id', 'last_at']);
-            $table->index(['recipient', 'last_at']);
+            $table->index(['refusal_key', 'last_at']);
             $table->index(['status', 'last_at']);
         });
     }

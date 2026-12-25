@@ -6,15 +6,17 @@ use App\Enums\MailDeliveryStatus;
 use App\Models\MailDelivery;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 
 /**
  * The emails someone may look up, and what they may see of each: everything
  * for administrators; for others the part of the accounts that are theirs.
  *
  * The sender does not learn where a forwarder of another account leads, or
- * what the recipient's mailbox did with the email; the recipient does not
- * learn from which device it was sent or who signed in. A search only looks
- * at what is shown, or its results would tell the rest.
+ * to how many addresses, or what the recipient's mailbox did with the
+ * email; the recipient does not learn from which device it was sent or who
+ * signed in. A search only looks at what is shown, or its results would
+ * tell the rest.
  */
 final class MailTraceView
 {
@@ -60,6 +62,7 @@ final class MailTraceView
                         $this->whereTheirs($query, 'forwarder_user_id');
                     }
                 }))
+            ->when($this->accounts !== null, $this->oneOfAForwarder(...))
             ->when($filters['status'] !== '', fn (Builder $query) => $query->whereIn('status', match ($filters['status']) {
                 'waiting' => MailDeliveryStatus::waiting(),
                 'failed' => MailDeliveryStatus::failures(),
@@ -110,8 +113,10 @@ final class MailTraceView
             'recipient' => $target ? $delivery->recipient : $delivery->original,
             'original' => $target ? $delivery->original : null,
             'status' => $delivery->status->value,
-            'reason' => MailDeliveryReason::explain($delivery, mailbox: $received) ?: null,
-            'code' => $delivery->code,
+            'reason' => ($target || $delivery->status !== MailDeliveryStatus::Sent
+                ? MailDeliveryReason::explain($delivery, mailbox: $received)
+                : __('The email was delivered.')) ?: null,
+            'code' => $target ? $delivery->code : null,
             'relay' => $target ? $delivery->relay : null,
             'answer' => $target ? $delivery->answer : null,
             'folder' => $received ? $delivery->folder : null,
@@ -127,6 +132,27 @@ final class MailTraceView
             'recipient_account' => ($received ? $delivery->recipientAccount?->username : null)
                 ?? ($forwarded ? $delivery->forwarderAccount?->username : null),
         ];
+    }
+
+    /**
+     * Of the addresses a forwarder of another account leads to, show only
+     * one: where the email arrived, if it did.
+     *
+     * @param  Builder<MailDelivery>  $query
+     */
+    private function oneOfAForwarder(Builder $query): void
+    {
+        $order = "CASE %s.status WHEN 'sent' THEN 0 WHEN 'deferred' THEN 1 ELSE 2 END";
+
+        $query->where(fn (Builder $query) => $query
+            ->whereNull('original')
+            ->orWhereIn('recipient_user_id', $this->accounts ?? [])
+            ->orWhereIn('forwarder_user_id', $this->accounts ?? [])
+            ->orWhereNotExists(fn (QueryBuilder $better) => $better
+                ->from('mail_deliveries', 'better')
+                ->whereColumn('better.mail_message_id', 'mail_deliveries.mail_message_id')
+                ->whereColumn('better.original', 'mail_deliveries.original')
+                ->whereRaw('('.sprintf($order, 'better').', better.id) < ('.sprintf($order, 'mail_deliveries').', mail_deliveries.id)')));
     }
 
     /**

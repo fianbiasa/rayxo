@@ -12,11 +12,14 @@
 package srs
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"os"
 	"strings"
 	"time"
 )
@@ -56,6 +59,17 @@ func New(secret []byte, domain string) (*Rewriter, error) {
 	}
 
 	return &Rewriter{secret: secret, domain: domain, now: time.Now}, nil
+}
+
+// Load returns a Rewriter for addresses in domain, signed with the secret in
+// a file.
+func Load(secretFile, domain string) (*Rewriter, error) {
+	secret, err := os.ReadFile(secretFile)
+	if err != nil {
+		return nil, fmt.Errorf("read the secret: %w", err)
+	}
+
+	return New(bytes.TrimSpace(secret), domain)
 }
 
 // Forward returns the address to send mail from address as, and false

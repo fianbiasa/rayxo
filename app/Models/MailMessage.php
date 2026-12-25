@@ -17,7 +17,7 @@ use Illuminate\Support\Carbon;
  * deliveries. Kept for {@see MailTraceService::KEEP_DAYS} days.
  *
  * @property int $id
- * @property string|null $queue_id Postfix's name for it, which it uses again for others; null for one refused before it got one.
+ * @property string|null $queue_id Postfix's name for it; short ones it uses again for others. Null for one refused before it got one.
  * @property Carbon $sent_at
  * @property string|null $client The server or device it came from, name[address].
  * @property string|null $login The mailbox that signed in to send it.

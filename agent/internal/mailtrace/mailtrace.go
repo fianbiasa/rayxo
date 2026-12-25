@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"rayxo/agent/internal/journal"
+	"rayxo/agent/internal/srs"
 )
 
 // Lines is how many lines of the journal one report reads at most.
@@ -44,8 +45,9 @@ const (
 
 // Message is what a report has of one message.
 type Message struct {
-	// QueueID is Postfix's name for the message, which it uses again for
-	// others later. Empty for one refused before it got one.
+	// QueueID is Postfix's name for the message. Short ones, from before
+	// setup.sh turned long ones on, are used again for others later. Empty
+	// for one refused before it got one.
 	QueueID string `json:"queue_id"`
 	// At is when the first line of it in this report was written.
 	At int64 `json:"at"`
@@ -115,6 +117,10 @@ type Config struct {
 	UserID func(name string) (string, error)
 	// Username returns the name of a Linux user id; nil asks the server.
 	Username func(uid string) (string, error)
+	// Rewriter knows the addresses this server makes to pass messages on
+	// (SRS). Anyone can write an address that looks like one, so only its
+	// signature tells them apart. nil, or an error, reads none of them.
+	Rewriter func() (*srs.Rewriter, error)
 }
 
 // Tracer makes reports.
@@ -181,13 +187,34 @@ func (t *Tracer) Read(ctx context.Context, cursor string, since time.Time) (Repo
 		users[uid] = name
 
 		return name
-	})
+	}, t.original())
 
 	for _, entry := range page.Entries {
 		parser.add(entry)
 	}
 
 	return Report{Messages: parser.finish(), Cursor: page.Cursor, Complete: page.Complete}, nil
+}
+
+// original returns what turns an address this server made to pass a message
+// on back into the one it was made from.
+func (t *Tracer) original() func(address string) string {
+	var rewriter *srs.Rewriter
+
+	if t.cfg.Rewriter != nil {
+		// Without it the addresses are shown as they are.
+		rewriter, _ = t.cfg.Rewriter()
+	}
+
+	return func(address string) string {
+		if rewriter != nil {
+			if original, ok := rewriter.Reverse(address); ok {
+				return original
+			}
+		}
+
+		return address
+	}
 }
 
 // Matches are the lines of the journal the mail server wrote itself.

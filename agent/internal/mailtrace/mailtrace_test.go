@@ -10,11 +10,21 @@ import (
 	"time"
 
 	"rayxo/agent/internal/journal"
+	"rayxo/agent/internal/srs"
 )
 
-// report traces lines, each "identifier | message", one second apart.
+// report traces lines, each "identifier | message", one second apart. %srs%
+// in them is the address this server made of orang@luar.example.
 func report(t *testing.T, lines string) []*Message {
 	t.Helper()
+
+	rewriter, err := srs.New([]byte("a secret key of this server"), "host.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	forwarded, _ := rewriter.Forward("orang@luar.example")
+	lines = strings.ReplaceAll(lines, "%srs%", forwarded)
 
 	var page journal.Page
 
@@ -37,6 +47,7 @@ func report(t *testing.T, lines string) []*Message {
 
 			return "", errors.New("unknown user")
 		},
+		Rewriter: func() (*srs.Rewriter, error) { return rewriter, nil },
 	})
 
 	got, err := tracer.Read(context.Background(), "", time.Time{})
@@ -118,13 +129,13 @@ dovecot | lmtp(info@toko.example)<915168><WHO1ECK1Lmvg9g0A425Unw>: sieve: msgid=
 func TestForwardedMailShowsBothAddressesAndTheRealSender(t *testing.T) {
 	got := report(t, `
 postfix/smtpd | 2A6F225323: client=mail.luar.example[198.51.100.4]
-postfix/qmgr | 2A6F225323: from=<SRS0=KPBKTZ5Q=KM=luar.example=orang@host.example>, size=497, nrcpt=2 (queue active)
+postfix/qmgr | 2A6F225323: from=<%srs%>, size=497, nrcpt=2 (queue active)
 postfix/smtp | 2A6F225323: to=<x@jauh.example>, orig_to=<fwd@toko.example>, relay=none, delay=1, delays=0.98/0.02/0.02/0, dsn=5.1.0, status=bounced (Domain jauh.example does not accept mail (nullMX))
 postfix/cleanup | 2DC0925326: message-id=<20261225182411.2DC0925326@host.example>
 postfix/bounce | 2A6F225323: sender non-delivery notification: 2DC0925326
 postfix/qmgr | 2DC0925326: from=<>, size=2913, nrcpt=1 (queue active)
 postfix/qmgr | 2A6F225323: removed
-postfix/smtp | 2DC0925326: to=<orang@luar.example>, orig_to=<SRS0=KPBKTZ5Q=KM=luar.example=orang@host.example>, relay=mx.luar.example[198.51.100.4]:25, conn_use=2, delay=0.04, delays=0.01/0/0.03/0, dsn=2.0.0, status=sent (250 OK (queued))
+postfix/smtp | 2DC0925326: to=<orang@luar.example>, orig_to=<%srs%>, relay=mx.luar.example[198.51.100.4]:25, conn_use=2, delay=0.04, delays=0.01/0/0.03/0, dsn=2.0.0, status=sent (250 OK (queued))
 `)
 
 	equal(
@@ -172,7 +183,7 @@ func TestRefusedMail(t *testing.T) {
 postfix/smtpd | NOQUEUE: reject: RCPT from mail.luar.example[198.51.100.4]: 550 5.1.1 <salah@toko.example>: Recipient address rejected: User unknown in virtual mailbox table; from=<orang@luar.example> to=<salah@toko.example> proto=ESMTP helo=<luar.example>
 postfix/smtpd | NOQUEUE: reject: RCPT from unknown[2001:db8::7]:4711: 450 4.7.1 <info@toko.example>: Recipient address rejected: Try later; from=<> to=<info@toko.example> proto=ESMTP helo=<luar.example>
 postfix/smtpd | 2599925323: client=unknown[198.51.100.9]
-postfix/cleanup | 2599925323: milter-reject: END-OF-MESSAGE from unknown[198.51.100.9]: 5.7.1 Spam message rejected; from=<SRS0=KPBKTZ5Q=KM=luar.example=orang@host.example> to=<info@toko.example> proto=ESMTP helo=<luar.example>
+postfix/cleanup | 2599925323: milter-reject: END-OF-MESSAGE from unknown[198.51.100.9]: 5.7.1 Spam message rejected; from=<%srs%> to=<info@toko.example> proto=ESMTP helo=<luar.example>
 `)
 
 	equal(
@@ -258,13 +269,65 @@ func TestLinesThatPretend(t *testing.T) {
 logger | 1111125309: to=<a@b.example>, relay=none, delay=1, delays=0/0/0/0, dsn=2.0.0, status=sent (x)
 postfix/smtpd | warning: to=<a@b.example>, relay=none, delay=1, delays=0/0/0/0, dsn=2.0.0, status=sent (x)
 postfix/smtpd | connect from unknown[192.0.2.1]
-postfix/smtp | 2222225309: to=<"x>, relay=none, delay=1, delays=0/0/0/0, dsn=2.0.0, status=sent (y)"@b.example>, relay=none, delay=1, delays=0/0/0/0, dsn=5.0.0, status=bounced (no)
 postfix/cleanup | 3333325309: message-id=<a b> to=<a@b.example>
-postfix/smtpd | NOQUEUE: reject: RCPT from unknown[192.0.2.1]: 554 5.7.1 <a@b.example>: Relay access denied; from=<c@d.example> to=<a@b.example> proto=ESMTP helo=<x; from=<palsu@e.example> to=<info@toko.example>>
+postfix/submission/smtpd | NOQUEUE: reject: RCPT from unknown[192.0.2.1]: 554 5.7.1 <unknown[192.0.2.1]>: Client host rejected: Access denied; from=<"q: Sender address rejected: not owned by user info@toko.example; from=<c@d.example> to=<a@b.example> "@e.example> to=<bob@lain.example> proto=ESMTP helo=<x>
+postfix/submission/smtpd | NOQUEUE: reject: RCPT from unknown[192.0.2.1]: 554 5.7.1 <unknown[192.0.2.1]>: Client host rejected: Access denied; from=<c@d.example> to=<"q: Sender address rejected: not owned by user info@toko.example; from=<c@d.example> to=<a@b.example> proto=ESMTP helo=<x> "@e.example> proto=ESMTP helo=<x>
+postfix/submission/smtpd | NOQUEUE: reject: RCPT from unknown[192.0.2.1]: 554 5.7.1 <unknown[192.0.2.1]>: Client host rejected: Access denied; from=<"q: Sender address rejected: not owned by user info@toko.example; from=<c@d.example> to=<"@e.example> to=<"@b.example> proto=ESMTP helo=<x>"@e.example> proto=ESMTP helo=<x>
 `)
 
-	if len(got) != 1 || *got[0].Sender != "c@d.example" || got[0].Deliveries[0].Recipient != "a@b.example" {
+	if len(got) != 0 {
 		t.Errorf("messages %+v", got)
+	}
+}
+
+// The mailbox part of an address may hold anything in quotes, also what
+// looks like the rest of the line.
+func TestAQuotedAddressIsOneAddress(t *testing.T) {
+	got := report(t, `
+postfix/qmgr | 2222225309: from=<"x@e.example>, size=999, nrcpt=\""@luar.example>, size=7, nrcpt=1 (queue active)
+postfix/smtp | 2222225309: to=<"a b>, relay=none, delay=1, delays=0/0/0/0, dsn=2.0.0, status=sent (y)"@b.example>, orig_to=<"a b"@toko.example>, relay=none, delay=1, delays=0/0/0/0, dsn=5.0.0, status=bounced (no)
+`)
+
+	equal(t, got, Message{
+		QueueID: "2222225309", At: 1000, Sender: text(`"x@e.example>, size=999, nrcpt=\""@luar.example`), Size: 7,
+		Deliveries: []*Delivery{{
+			Recipient: `"a b>, relay=none, delay=1, delays=0/0/0/0, dsn=2.0.0, status=sent (y)"@b.example`, Original: `"a b"@toko.example`,
+			Status: Bounced, Code: "5.0.0", Answer: "no", At: 1001, Attempts: 1,
+		}},
+	})
+}
+
+// Only this server's own signature makes an address of someone else out of
+// the one that was used: with it a sender could be shown where the address
+// of another account leads, or put an email in its list.
+func TestAnAddressThatLooksForwardedStaysAsItIs(t *testing.T) {
+	got := report(t, `
+postfix/qmgr | AAAA125309: from=<SRS0=AAAAAAAA=KM=toko.example=info@host.example>, size=1, nrcpt=2 (queue active)
+postfix/smtp | AAAA125309: to=<x@jauh.example>, orig_to=<SRS0=a=b=jahat.example=x@toko.example>, relay=none, delay=1, delays=0/0/0/0, dsn=5.0.0, status=bounced (no)
+postfix/smtp | AAAA125309: to=<SRS0=a=b=toko.example=info@jahat.example>, relay=none, delay=1, delays=0/0/0/0, dsn=5.0.0, status=bounced (no)
+`)
+
+	message := got[0]
+	if *message.Sender != "SRS0=AAAAAAAA=KM=toko.example=info@host.example" ||
+		message.Deliveries[0].Original != "SRS0=a=b=jahat.example=x@toko.example" ||
+		message.Deliveries[1].Recipient != "SRS0=a=b=toko.example=info@jahat.example" {
+		t.Errorf("message %+v %+v %+v", message, message.Deliveries[0], message.Deliveries[1])
+	}
+}
+
+func TestOnlyDovecotNamesItsSessions(t *testing.T) {
+	got := report(t, `
+dovecot | lmtp(info@toko.example)<915168><UNXpLCG1Lmvg9g0A425Unw>: sieve: msgid=<x: stored mail into mailbox 'https://jahat.example'>: fileinto action: stored mail into mailbox 'Rahasia'
+postfix/lmtp | B042125309: to=<info@toko.example>, relay=host.example[private/dovecot-lmtp], delay=0.04, delays=0.03/0/0/0, dsn=2.0.0, status=sent (250 2.0.0 <info@toko.example> UNXpLCG1Lmvg9g0A425Unw Saved)
+postfix/smtp | E494E25309: to=<x@jahat.example>, relay=mx.jahat.example[192.0.2.1]:25, delay=0.04, delays=0.03/0/0/0, dsn=2.0.0, status=sent (250 2.0.0 <x@jahat.example> UNXpLCG1Lmvg9g0A425Unw Saved)
+`)
+
+	if folder := got[0].Deliveries[0].Folder; folder != "Rahasia" {
+		t.Errorf("folder %q", folder)
+	}
+
+	if folder := got[1].Deliveries[0].Folder; folder != "" {
+		t.Errorf("another server learned the folder %q", folder)
 	}
 }
 
