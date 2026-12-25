@@ -250,6 +250,7 @@ func newManager(t *testing.T) (*Manager, *recorder) {
 		ClamdConf:     clamd,
 		DatabaseDir:   dbDir,
 		QuarantineDir: filepath.Join(base, "quar"),
+		HomeDir:       filepath.Join(base, "home"),
 		Run:           rec.run,
 	})
 

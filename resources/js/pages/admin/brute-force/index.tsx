@@ -1,6 +1,10 @@
 import { Head, router, usePoll } from '@inertiajs/react';
 import { Ban, Plus, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import type { CrowdSec } from '@/components/crowdsec';
+import { crowdSecJobText, CrowdSecPanel } from '@/components/crowdsec';
+import type { AgentJob } from '@/components/job-panel';
+import { JobPanel, useFollowJob } from '@/components/job-panel';
 import { PageHeader } from '@/components/page-header';
 import { Panel, tableStyles } from '@/components/panel';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -40,6 +44,9 @@ type Report = {
 type Props = {
     report: Report | null;
     error: string | null;
+    /** Null when it cannot be read. */
+    crowdsec: CrowdSec | null;
+    job: AgentJob | null;
 };
 
 const jailLabels: Record<string, TranslationKey> = {
@@ -81,12 +88,19 @@ function isIpOrCidr(value: string): boolean {
     return Number(bits) <= (isV6 ? 128 : 32);
 }
 
-export default function BruteForceIndex({ report, error }: Props) {
+export default function BruteForceIndex({
+    report,
+    error,
+    crowdsec,
+    job,
+}: Props) {
     const [pendingUnban, setPendingUnban] = useState<string | null>(null);
     const [unbanning, setUnbanning] = useState(false);
     const [unbanError, setUnbanError] = useState<string | null>(null);
 
-    usePoll(10_000, { only: ['report', 'error'] });
+    const installing = useFollowJob(job, ['crowdsec']);
+
+    usePoll(10_000, { only: ['report', 'error', 'crowdsec'] });
 
     const blocked = (report?.jails ?? []).flatMap((jail) =>
         jail.banned_ips.map((ip) => ({ ip, jail: jail.name })),
@@ -119,7 +133,7 @@ export default function BruteForceIndex({ report, error }: Props) {
             <PageHeader
                 title={t('Brute-force monitor')}
                 description={t(
-                    'fail2ban blocks IP addresses after repeated failed sign-ins to SSH, email, FTP and the panel. Here you see which ones are blocked, unblock them, and set the addresses that must never be blocked.',
+                    'fail2ban blocks IP addresses after repeated failed sign-ins to SSH, email, FTP and the panel; CrowdSec blocks known attackers beforehand. Here you see which ones are blocked, unblock them, and set the addresses that must never be blocked.',
                 )}
             />
 
@@ -262,6 +276,16 @@ export default function BruteForceIndex({ report, error }: Props) {
                         </div>
                     </Panel>
 
+                    {job !== null && (job.running || job.exit_code !== 0) && (
+                        <JobPanel job={job} text={crowdSecJobText(job)} />
+                    )}
+
+                    <CrowdSecPanel
+                        crowdsec={crowdsec}
+                        installing={installing}
+                        onUnblock={setPendingUnban}
+                    />
+
                     <WhitelistEditor current={report.whitelist} />
                 </>
             )}
@@ -282,7 +306,7 @@ export default function BruteForceIndex({ report, error }: Props) {
                         </DialogTitle>
                         <DialogDescription>
                             {t(
-                                'This address can sign in to every service again. If it keeps trying to guess passwords, fail2ban will block it again.',
+                                'This address can reach every service again. If it goes on attacking, it is blocked again.',
                             )}
                         </DialogDescription>
                     </DialogHeader>
@@ -372,7 +396,7 @@ function WhitelistEditor({ current }: { current: string[] }) {
         <Panel
             title={t('Whitelist')}
             description={t(
-                "Addresses fail2ban must never block — add your office or home IP so you don't lock yourself out. The server's loopback addresses are always safe without being listed.",
+                "Addresses fail2ban and CrowdSec must never block — add your office or home IP so you don't lock yourself out. The server's own addresses are always safe without being listed.",
             )}
         >
             <div className="flex flex-col gap-2 sm:flex-row">

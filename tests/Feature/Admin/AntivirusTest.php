@@ -40,6 +40,7 @@ class AntivirusTest extends TestCase
                 'scan' => ['state' => 'failed', 'started_at' => 1764448468, 'finished_at' => 1764450752, 'infected' => 0, 'error' => 'Communication error'],
             ]);
             $mock->shouldReceive('call')->with('clamav.quarantine.list', [], 60)->andReturn([]);
+            $mock->shouldReceive('call')->with('malware.status', [], 30)->andReturn([]);
         });
 
         $this->actingAs($admin)
@@ -60,6 +61,7 @@ class AntivirusTest extends TestCase
                 'enabled' => true, 'running' => true, 'database' => true, 'email' => false, 'on_access' => false, 'scheduled' => true,
             ]);
             $mock->shouldReceive('call')->with('clamav.quarantine.list', [], 60)->andReturn([]);
+            $mock->shouldReceive('call')->with('malware.status', [], 30)->andReturn([]);
         });
 
         $this->actingAs($admin)

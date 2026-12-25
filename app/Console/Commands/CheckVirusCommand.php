@@ -45,7 +45,9 @@ class CheckVirusCommand extends Command
         $row = Setting::query()->firstWhere('key', self::KNOWN);
         $known = is_array($row?->value) ? $row->value : [];
 
-        $newIds = array_values(array_diff($currentIds, $known));
+        // What an administrator moved there from the malware check is no news.
+        $moved = array_column(array_filter($entries, fn (array $entry): bool => $entry['source'] === 'malware-check'), 'id');
+        $newIds = array_values(array_diff($currentIds, $known, $moved));
 
         if ($newIds !== []) {
             $count = count($newIds);

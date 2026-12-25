@@ -149,6 +149,15 @@ func run(logger *slog.Logger, cfg config) error {
 		logger.Error("could not refresh the ClamAV units", "error", err)
 	}
 
+	// Likewise CrowdSec, Lynis and the malware check. CrowdSec also has to
+	// know the server's addresses of now, which it never blocks. It may have
+	// to restart for that, which takes longer than the panel should wait.
+	go func() {
+		if err := actions.RefreshSecurityTools(context.Background()); err != nil {
+			logger.Error("could not refresh the security tools", "error", err)
+		}
+	}()
+
 	// Likewise the per-account Redis unit, which is otherwise only written when
 	// an account's Redis is provisioned; older releases also left a suspended
 	// account's Redis running.

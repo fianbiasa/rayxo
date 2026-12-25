@@ -3003,12 +3003,26 @@ journalmatch = _SYSTEMD_UNIT=postfix@-.service
 
 [pure-ftpd]
 enabled = true
-# RAYXO runs pure-ftpd-mysql, whose journal entries carry _COMM=pure-ftpd-mysql
-# and _SYSTEMD_UNIT=pure-ftpd-mysql.service, neither of which the stock jail
-# matches; its syslog identifier is "pure-ftpd" either way, so match that.
-journalmatch = SYSLOG_IDENTIFIER=pure-ftpd
 F2B_HOSTING
     fi
+
+    # Every user can write to the journal, under any name (logger -t sshd) and
+    # from a program of any name (_COMM), and so have fail2ban block whoever
+    # they like. Only the unit and the user are filled in by the journal
+    # itself, so the lines are told by those. A journalmatch in jail.local
+    # only adds to the one of the filter; a .local file replaces it.
+    cat >/etc/fail2ban/filter.d/sshd.local <<'F2B_SSHD'
+# Managed by rayxo setup.sh; changes are overwritten.
+[Definition]
+journalmatch = _SYSTEMD_UNIT=ssh.service _UID=0
+F2B_SSHD
+
+    # RAYXO runs pure-ftpd-mysql, a unit the stock filter does not know.
+    cat >/etc/fail2ban/filter.d/pure-ftpd.local <<'F2B_FTP'
+# Managed by rayxo setup.sh; changes are overwritten.
+[Init]
+journalmatch = _SYSTEMD_UNIT=pure-ftpd-mysql.service
+F2B_FTP
 
     # The panel's own failed-login jail reads a log file, not the journal, so
     # it needs $DATA_DIR; append it with the variable expanded.

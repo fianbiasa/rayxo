@@ -1,13 +1,12 @@
-import { Deferred, Form, Head, router, usePoll } from '@inertiajs/react';
+import { Deferred, Form, Head } from '@inertiajs/react';
 import {
-    CheckCircle2,
     Download,
     Puzzle,
     ShieldAlert,
     Trash2,
     TriangleAlert,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import {
     installPhp,
@@ -16,6 +15,8 @@ import {
     updateIonCube,
 } from '@/actions/App/Http/Controllers/Admin/SoftwareController';
 import InputError from '@/components/input-error';
+import type { AgentJob } from '@/components/job-panel';
+import { jobError, JobPanel, useFollowJob } from '@/components/job-panel';
 import { PageHeader } from '@/components/page-header';
 import { Panel, tableStyles } from '@/components/panel';
 import { StatusBadge } from '@/components/status-badge';
@@ -34,7 +35,6 @@ import {
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
-import { formatRelative } from '@/lib/format';
 import type { TranslationKey } from '@/lib/i18n';
 import { t, tc, tk } from '@/lib/i18n';
 
@@ -68,15 +68,10 @@ type Overview = {
     software: { name: string; version: string }[];
 };
 
-type Job = {
+type Job = AgentJob & {
     operation: 'php_install' | 'php_remove' | 'php_extensions';
     php_version: string;
     extensions: string[];
-    started_at: string;
-    running: boolean;
-    exit_code: number | null;
-    error: string;
-    log: string[];
 };
 
 type Props = {
@@ -118,29 +113,8 @@ const extensionLabels: Record<string, TranslationKey> = {
 };
 
 export default function Software({ job, overview }: Props) {
-    const running = job?.running === true;
-    const wasRunning = useRef(running);
+    const running = useFollowJob(job, ['overview']);
     const [pending, setPending] = useState<Pending | null>(null);
-    const { start, stop } = usePoll(
-        3_000,
-        { only: ['job'] },
-        { autoStart: false },
-    );
-
-    // Follow a change until it is done, then show what the server has now.
-    useEffect(() => {
-        if (running) {
-            start();
-        } else {
-            stop();
-
-            if (wasRunning.current) {
-                router.reload({ only: ['overview'] });
-            }
-        }
-
-        wasRunning.current = running;
-    }, [running, start, stop]);
 
     return (
         <>
@@ -153,7 +127,7 @@ export default function Software({ job, overview }: Props) {
                 )}
             />
 
-            {job !== null && <JobPanel job={job} />}
+            {job !== null && <JobPanel job={job} text={jobText(job)} />}
 
             <Deferred data="overview" fallback={<OverviewSkeleton />}>
                 {overview ? (
@@ -266,9 +240,7 @@ function jobText(job: Job): string {
         }
     }
 
-    const error =
-        job.error ||
-        t('the process stopped before it finished; see the log below.');
+    const error = jobError(job);
 
     switch (job.operation) {
         case 'php_install':
@@ -287,43 +259,6 @@ function jobText(job: Job): string {
                 { version, error },
             );
     }
-}
-
-/** The change under way, or how the last one went. */
-function JobPanel({ job }: { job: Job }) {
-    const failed = !job.running && job.exit_code !== 0;
-    let icon = <CheckCircle2 />;
-
-    if (job.running) {
-        icon = <Spinner />;
-    } else if (failed) {
-        icon = <ShieldAlert />;
-    }
-
-    return (
-        <Panel
-            title={job.running ? t('Change in progress') : t('Last change')}
-            description={formatRelative(job.started_at)}
-        >
-            <Alert variant={failed ? 'destructive' : 'default'}>
-                {icon}
-                <AlertDescription className="break-words">
-                    {jobText(job)}
-                </AlertDescription>
-            </Alert>
-
-            {job.log.length > 0 && (
-                <details className="mt-4 text-sm" open={job.running || failed}>
-                    <summary className="cursor-pointer text-muted-foreground">
-                        {t('Process log')}
-                    </summary>
-                    <pre className="mt-2 max-h-72 overflow-auto rounded-xl bg-muted p-3 text-xs leading-relaxed whitespace-pre-wrap">
-                        {job.log.join('\n')}
-                    </pre>
-                </details>
-            )}
-        </Panel>
-    );
 }
 
 function InstalledPanel({

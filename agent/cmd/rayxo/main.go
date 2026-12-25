@@ -18,7 +18,9 @@ import (
 	"rayxo/agent/internal/clamav"
 	"rayxo/agent/internal/client"
 	"rayxo/agent/internal/dns"
+	"rayxo/agent/internal/malware"
 	"rayxo/agent/internal/rpc"
+	"rayxo/agent/internal/security"
 	"rayxo/agent/internal/software"
 	"rayxo/agent/internal/validate"
 	"rayxo/agent/internal/version"
@@ -32,7 +34,9 @@ const usage = `Usage:
   rayxo version
   rayxo acme-dns-hook auth|cleanup   (certbot's hook for wildcard certificates)
   rayxo clamav-scan <clamdscan arguments>   (the scheduled ClamAV scan, run by its systemd unit)
+  rayxo malware-scan   (the nightly malware check, run by its systemd unit)
   rayxo restore-certificates <hostname> <folder>   (the certificates of a backup of the panel, run by setup.sh --restore-system)
+  rayxo security-job crowdsec|lynis   (turns a security tool on, run by its systemd unit)
   rayxo software-job <operation> <php-version> [extension...]   (a change of the Software page, run by its systemd unit)
 
 Flags:
@@ -119,6 +123,10 @@ func run() int {
 		// Runs clamdscan with the remaining arguments, so that sockets in a
 		// home folder do not fail the scan (see clamav.ScanMain).
 		return clamav.ScanMain(args[1:])
+	case malware.ScanCommand:
+		return malware.ScanMain(args[1:])
+	case security.JobCommand:
+		return security.JobMain(args[1:])
 	case certrestore.Command:
 		return certrestore.Main(args[1:])
 	case software.JobCommand:

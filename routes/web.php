@@ -20,6 +20,7 @@ use App\Http\Controllers\Admin\ProcessController;
 use App\Http\Controllers\Admin\RemoteBackupController;
 use App\Http\Controllers\Admin\ResellerDnsTemplateController;
 use App\Http\Controllers\Admin\ResellerPackageController;
+use App\Http\Controllers\Admin\SecurityAuditController;
 use App\Http\Controllers\Admin\ServerBackupController;
 use App\Http\Controllers\Admin\ServerSettingController;
 use App\Http\Controllers\Admin\ServiceController;
@@ -419,6 +420,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('brute-force', [BruteForceController::class, 'index'])->middleware('throttle:60,1,admin-brute-force')->name('brute-force.index');
         Route::post('brute-force/unban', [BruteForceController::class, 'unban'])->middleware('throttle:30,1,admin-brute-force-unban')->name('brute-force.unban');
         Route::put('brute-force/whitelist', [BruteForceController::class, 'updateWhitelist'])->middleware('throttle:20,1,admin-brute-force-whitelist')->name('brute-force.whitelist');
+        Route::put('brute-force/crowdsec', [BruteForceController::class, 'updateCrowdSec'])->middleware('throttle:10,1,admin-crowdsec')->name('brute-force.crowdsec');
+        Route::get('security-audit', [SecurityAuditController::class, 'index'])->middleware('throttle:60,1,admin-security-audit')->name('security-audit.index');
+        Route::put('security-audit', [SecurityAuditController::class, 'update'])->middleware('throttle:10,1,admin-security-audit-update')->name('security-audit.update');
+        Route::post('security-audit/run', [SecurityAuditController::class, 'run'])->middleware('throttle:10,1,admin-security-audit-update')->name('security-audit.run');
         Route::get('firewall', [FirewallController::class, 'index'])->middleware('throttle:60,1,admin-firewall')->name('firewall.index');
         Route::put('firewall', [FirewallController::class, 'apply'])->middleware('throttle:30,1,admin-firewall-apply')->name('firewall.apply');
         Route::post('firewall/confirm', [FirewallController::class, 'confirm'])->middleware('throttle:30,1,admin-firewall-confirm')->name('firewall.confirm');
@@ -520,6 +525,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('antivirus/quarantine/delete', [AntivirusController::class, 'delete'])
             ->middleware('throttle:30,1,antivirus-delete')
             ->name('antivirus.quarantine.delete');
+        Route::put('antivirus/malware', [AntivirusController::class, 'updateMalwareCheck'])
+            ->middleware('throttle:10,1,antivirus-malware')
+            ->name('antivirus.malware');
+        Route::post('antivirus/malware/run', [AntivirusController::class, 'runMalwareCheck'])
+            ->middleware('throttle:10,1,antivirus-malware')
+            ->name('antivirus.malware.run');
+        Route::post('antivirus/malware/quarantine', [AntivirusController::class, 'quarantineFinding'])
+            ->middleware('throttle:60,1,antivirus-malware-finding')
+            ->name('antivirus.malware.quarantine');
+        Route::post('antivirus/malware/ignore', [AntivirusController::class, 'ignoreFinding'])
+            ->middleware('throttle:60,1,antivirus-malware-finding')
+            ->name('antivirus.malware.ignore');
         Route::put('server-settings/waf', [ServerSettingController::class, 'updateWaf'])
             ->middleware('throttle:10,1,server-waf')
             ->name('server-settings.waf');

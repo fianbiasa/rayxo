@@ -393,6 +393,21 @@ func (m *Manager) install(ctx context.Context, out io.Writer, names []string) er
 	return nil
 }
 
+// AddPackages installs those of packages that are missing, with only what they
+// need, for other changes of the server. Nothing they bring is started.
+func (m *Manager) AddPackages(ctx context.Context, out io.Writer, packages ...string) error {
+	installed := m.installedPackages(ctx, packages...)
+
+	missing := slices.DeleteFunc(slices.Clone(packages), func(name string) bool { return installed[name] != "" })
+	if len(missing) == 0 {
+		return nil
+	}
+
+	m.updateLists(ctx, out)
+
+	return m.install(ctx, out, append([]string{"--no-install-recommends"}, missing...))
+}
+
 // removedPattern finds the packages a simulated apt-get would remove.
 var removedPattern = regexp.MustCompile(`(?m)^Remv (\S+)`)
 

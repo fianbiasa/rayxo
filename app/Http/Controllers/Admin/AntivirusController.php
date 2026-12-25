@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Concerns\ReadsFromAgent;
 use App\Http\Controllers\Controller;
+use App\Services\SecurityToolsService;
 use App\Services\ServerSettingsService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -11,18 +13,82 @@ use Inertia\Response;
 
 /**
  * The admin Antivirus page: ClamAV's status and scan modes, an on-demand scan,
- * and the quarantine of infected files found by any scan (view, restore, delete).
+ * the malware check of the websites with the signatures of Maldet, and the
+ * quarantine of infected files (view, restore, delete).
  */
 class AntivirusController extends Controller
 {
-    public function __construct(private ServerSettingsService $settings) {}
+    use ReadsFromAgent;
+
+    public function __construct(
+        private ServerSettingsService $settings,
+        private SecurityToolsService $tools,
+    ) {}
 
     public function index(): Response
     {
         return Inertia::render('admin/antivirus/index', [
-            'status' => $this->settings->clamavStatus(),
-            'quarantine' => $this->settings->quarantineList(),
+            'status' => fn (): array => $this->settings->clamavStatus(),
+            'quarantine' => fn (): array => $this->settings->quarantineList(),
+            'malware' => fn (): ?array => $this->fromAgent($this->tools->malware(...)),
         ]);
+    }
+
+    /**
+     * Turn the nightly malware check on or off.
+     */
+    public function updateMalwareCheck(Request $request): RedirectResponse
+    {
+        $request->validate(['enabled' => ['required', 'boolean']]);
+
+        $enabled = $request->boolean('enabled');
+        $this->tools->setMalwareCheck($enabled, $request->user());
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $enabled
+            ? __('The malware check is on, and is looking at every website now.')
+            : __('The malware check is off.')]);
+
+        return back();
+    }
+
+    /**
+     * Check every website for malware now.
+     */
+    public function runMalwareCheck(Request $request): RedirectResponse
+    {
+        $this->tools->runMalwareCheck($request->user());
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('The malware check has started.')]);
+
+        return back();
+    }
+
+    /**
+     * Move a file the malware check found to the quarantine.
+     */
+    public function quarantineFinding(Request $request): RedirectResponse
+    {
+        $validated = $request->validate(['id' => ['required', 'string', 'regex:/^[0-9a-f]{32}$/D']]);
+
+        $this->tools->quarantineFinding($validated['id'], $request->user());
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('File moved to quarantine.')]);
+
+        return back();
+    }
+
+    /**
+     * Mark a file the malware check found as safe.
+     */
+    public function ignoreFinding(Request $request): RedirectResponse
+    {
+        $validated = $request->validate(['id' => ['required', 'string', 'regex:/^[0-9a-f]{32}$/D']]);
+
+        $this->tools->ignoreFinding($validated['id'], $request->user());
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Marked as safe; the check no longer reports this file.')]);
+
+        return back();
     }
 
     /**

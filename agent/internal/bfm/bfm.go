@@ -160,6 +160,10 @@ func (m *Manager) SetWhitelist(ctx context.Context, addresses []string) error {
 	return nil
 }
 
+// Whitelist returns the addresses and ranges fail2ban must never ban, beyond
+// the loopback addresses.
+func (m *Manager) Whitelist() ([]string, error) { return m.readWhitelist() }
+
 // readWhitelist returns the whitelisted addresses the agent manages, without
 // the always-ignored loopback addresses. A missing file means an empty
 // whitelist, not an error.

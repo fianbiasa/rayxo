@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Admin;
 
 use App\Agent\AgentClient;
 use App\Agent\AgentException;
+use App\Concerns\ReadsFromAgent;
 use App\Http\Controllers\Controller;
 use App\Services\AuditLogger;
+use App\Services\SecurityToolsService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -14,14 +16,18 @@ use Inertia\Response;
 
 /**
  * The brute-force monitor: fail2ban's jails and the addresses each has
- * banned, unbanning an address, and the whitelist of addresses fail2ban must
- * never ban. What is banned and jailed is decided by the agent.
+ * banned, CrowdSec with the addresses it blocks, unbanning an address, and
+ * the whitelist of addresses neither may ever ban. What is banned and jailed
+ * is decided by the agent.
  */
 class BruteForceController extends Controller
 {
+    use ReadsFromAgent;
+
     public function __construct(
         private AgentClient $agent,
         private AuditLogger $audit,
+        private SecurityToolsService $tools,
     ) {}
 
     /**
@@ -43,11 +49,30 @@ class BruteForceController extends Controller
         return Inertia::render('admin/brute-force/index', [
             'report' => $report,
             'error' => $error,
+            'crowdsec' => $error === null ? fn (): ?array => $this->fromAgent($this->tools->crowdSec(...)) : null,
+            'job' => $error === null ? fn (): ?array => $this->fromAgent(fn (): ?array => $this->tools->job(SecurityToolsService::CROWDSEC)) : null,
         ]);
     }
 
     /**
-     * Remove a ban on one address across every jail.
+     * Turn CrowdSec on or off.
+     */
+    public function updateCrowdSec(Request $request): RedirectResponse
+    {
+        $request->validate(['enabled' => ['required', 'boolean']]);
+
+        $enabled = $request->boolean('enabled');
+        $this->tools->setCrowdSec($enabled, $request->user());
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $enabled
+            ? __('CrowdSec is being installed; follow it on this page.')
+            : __('CrowdSec is off and blocks nothing any more.')]);
+
+        return back();
+    }
+
+    /**
+     * Remove a ban on one address across every jail, and in CrowdSec.
      *
      * @throws ValidationException
      */
@@ -75,7 +100,7 @@ class BruteForceController extends Controller
     }
 
     /**
-     * Replace the whitelist of addresses fail2ban must never ban. Each entry
+     * Replace the whitelist of addresses that are never banned. Each entry
      * is a plain IP address or a CIDR range; the loopback addresses are kept
      * by the agent whether or not they are listed.
      *
