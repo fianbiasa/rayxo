@@ -336,18 +336,23 @@ func TestTextStaysWithinBounds(t *testing.T) {
 	got := report(t, "postfix/smtp | 6514B25322: to=<x@jauh.example>, relay=none, delay=30, delays=0.04/0/30/0, dsn=4.4.1, status=deferred ("+long+")\n"+
 		"postfix/smtp | 6514B25322: to=<"+strings.Repeat("a", 400)+"@jauh.example>, relay=none, delay=30, delays=0.04/0/30/0, dsn=4.4.1, status=deferred (x)")
 
-	if len(got[0].Deliveries) != 1 || got[0].Deliveries[0].Answer != strings.Repeat("é", 500) {
-		t.Errorf("deliveries %+v", got[0].Deliveries)
+	if len(got[0].Deliveries) != 2 || got[0].Deliveries[0].Answer != strings.Repeat("é", 500) {
+		t.Fatalf("deliveries %+v", got[0].Deliveries)
 	}
 
-	// Postfix takes senders much longer than any real one.
+	// Postfix takes addresses much longer than any real one. They keep the
+	// domain, which says whose they are.
+	if recipient := got[0].Deliveries[1].Recipient; recipient != strings.Repeat("a", maxAddress-13)+"@jauh.example" {
+		t.Errorf("recipient %q", recipient)
+	}
+
 	sender := "from=<" + strings.Repeat("a", 1500) + "@luar.example>"
 	got = report(t, "postfix/qmgr | AAAA125309: "+sender+", size=1, nrcpt=1 (queue active)\n"+
 		"postfix/cleanup | BBBB125309: milter-reject: END-OF-MESSAGE from unknown[192.0.2.1]: 5.7.1 Spam; "+sender+" to=<info@toko.example> proto=ESMTP helo=<x>")
 
 	for _, message := range got {
-		if len(*message.Sender) != maxAddress {
-			t.Errorf("a sender of %d bytes", len(*message.Sender))
+		if len(*message.Sender) != maxAddress || !strings.HasSuffix(*message.Sender, "a@luar.example") {
+			t.Errorf("sender %q", *message.Sender)
 		}
 	}
 }

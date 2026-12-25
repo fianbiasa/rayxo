@@ -146,7 +146,7 @@ func (p *parser) addQueued(at int64, service, id, rest string) {
 			message.Client = shorten(match[1], maxName)
 
 			if login := loginField.FindStringSubmatch(rest); login != nil {
-				message.Login = shorten(strings.ToLower(login[1]), maxAddress)
+				message.Login = fit(strings.ToLower(login[1]))
 			}
 
 			return
@@ -197,7 +197,7 @@ func (p *parser) addQueueManager(id string, at int64, rest string) {
 
 	if match := queueLine.FindStringSubmatch(rest); match != nil {
 		message := p.message(id, at)
-		sender := shorten(p.original(match[1]), maxAddress)
+		sender := fit(p.original(match[1]))
 		message.Sender = &sender
 		message.Size, _ = strconv.ParseInt(match[2], 10, 64)
 
@@ -213,8 +213,8 @@ func (p *parser) addQueueManager(id string, at int64, rest string) {
 
 // addTry reads one try to deliver a message to a recipient.
 func (p *parser) addTry(message *Message, at int64, match []string) *Delivery {
-	recipient, orig := p.original(match[1]), p.original(match[2])
-	if recipient == "" || len(recipient) > maxAddress || len(orig) > maxAddress {
+	recipient, orig := fit(p.original(match[1])), fit(p.original(match[2]))
+	if recipient == "" {
 		return nil
 	}
 
@@ -259,11 +259,11 @@ func (p *parser) addQueuedRefusal(id string, at int64, rest string) {
 	}
 
 	if message.Sender == nil {
-		sender := shorten(p.original(match[5]), maxAddress)
+		sender := fit(p.original(match[5]))
 		message.Sender = &sender
 	}
 
-	if recipient := p.original(match[6]); recipient != "" && len(recipient) <= maxAddress {
+	if recipient := fit(p.original(match[6])); recipient != "" {
 		if delivery := message.delivery(recipient, ""); delivery != nil {
 			delivery.Status, delivery.Code, delivery.Answer, delivery.At = status, code, answer, at
 			delivery.Attempts++
@@ -283,10 +283,10 @@ func (p *parser) addRefusal(at int64, rest string, signedIn bool) {
 		return
 	}
 
-	sender, recipient := p.original(match[5]), p.original(match[6])
+	sender, recipient := fit(p.original(match[5])), fit(p.original(match[6]))
 	status, code, answer := refused(match)
 
-	if recipient == "" || len(recipient) > maxAddress || len(sender) > maxAddress {
+	if recipient == "" {
 		return
 	}
 
@@ -444,6 +444,17 @@ func DeliveredTo(line string) (recipient string, ok bool) {
 	}
 
 	return match[1], true
+}
+
+// fit cuts an address that is longer than any real one before its domain,
+// which says whose it is.
+func fit(address string) string {
+	at := strings.LastIndexByte(address, '@')
+	if at < 0 || len(address) <= maxAddress || len(address)-at >= maxAddress {
+		return shorten(address, maxAddress)
+	}
+
+	return shorten(address[:at], maxAddress-(len(address)-at)) + address[at:]
 }
 
 // shorten cuts text to length bytes, at the end of a character.

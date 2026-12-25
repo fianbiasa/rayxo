@@ -198,6 +198,21 @@ class EmailDeliveryTest extends TestCase
                 ->where('deliveries.data.0.reason', 'The email was delivered.'));
     }
 
+    public function test_a_mailbox_that_also_passes_its_email_on_is_one_email_to_the_sender()
+    {
+        $message = MailMessage::factory()->create(['login' => 'info@toko.test']);
+        $sent = ['sender_user_id' => $this->toko->id, 'relay' => 'host[private/dovecot-lmtp]'];
+
+        MailDelivery::factory()->for($message, 'message')->create([...$sent, 'forwarder_user_id' => $this->lain->id, 'recipient' => 'pribadi@example.org', 'original' => 'bos@lain.test']);
+        MailDelivery::factory()->for($message, 'message')->create([...$sent, 'recipient_user_id' => $this->lain->id, 'recipient' => 'bos@lain.test']);
+
+        $this->row($this->toko, fn (Assert $page) => $page
+            ->where('recipient', 'bos@lain.test')
+            ->where('reason', 'The email is in the mailbox of the recipient.')
+            ->etc());
+        $this->assertCount(2, $this->recipients($this->lain));
+    }
+
     public function test_emails_are_found_by_address_direction_result_and_period()
     {
         $this->delivery(['sender_user_id' => $this->toko->id, 'recipient' => 'a@example.org'], ['sender' => 'info@toko.test']);

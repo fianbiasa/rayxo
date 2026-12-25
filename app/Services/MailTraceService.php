@@ -71,8 +71,8 @@ class MailTraceService
     private const MAX_DELIVERIES_OF_ONE = 50_000;
 
     /**
-     * How many emails are kept whose sender is not known yet: connections
-     * that are busy handing one over, and those that broke off.
+     * How many emails are kept that went to nobody yet: connections that
+     * are busy handing one over, and those that broke off.
      */
     private const MAX_UNFINISHED = 20_000;
 
@@ -189,14 +189,9 @@ class MailTraceService
             }
         }
 
-        $newest = (int) MailDelivery::query()->max('id');
-
         // An email that is still being tried has a new line now and then.
-        MailDelivery::query()
-            ->where(fn (Builder $query) => $query
-                ->where('last_at', '<', now()->subDays(self::KEEP_DAYS))
-                ->orWhere('id', '<=', $newest - self::MAX_DELIVERIES))
-            ->delete();
+        MailDelivery::query()->where('last_at', '<', now()->subDays(self::KEEP_DAYS))->delete();
+        $this->keepNewest(MailDelivery::query(), self::MAX_DELIVERIES);
 
         // Without a delivery: a connection that broke off, or all of its
         // deliveries went above.
@@ -205,7 +200,7 @@ class MailTraceService
             ->whereDoesntHave('deliveries')
             ->delete();
 
-        $this->keepNewest(MailMessage::query()->whereNull('sender')->whereDoesntHave('deliveries'), self::MAX_UNFINISHED);
+        $this->keepNewest(MailMessage::query()->whereDoesntHave('deliveries'), self::MAX_UNFINISHED);
     }
 
     /**
@@ -337,7 +332,9 @@ class MailTraceService
                 ->whereNotNull('sender')
                 ->orWhere('sent_at', '>=', $at->subHour())))
             ->latest('id')
-            ->first();
+            ->get()
+            // The database takes capitals for small letters, Postfix does not.
+            ->first(fn (MailMessage $message): bool => $message->queue_id === $queueId);
     }
 
     /**
@@ -382,6 +379,7 @@ class MailTraceService
             'answer' => $this->text($data, 'answer'),
             'folder' => $this->text($data, 'folder'),
             'discarded' => ($data['discarded'] ?? false) === true,
+            'refusal_key' => null,
             'last_at' => $at,
         ];
 

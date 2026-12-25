@@ -45,6 +45,8 @@ return new class extends Migration
             // The same for refusals that say the same of the same email.
             $table->char('refusal_key', 40)->nullable();
             $table->timestamp('last_at')->index();
+            $table->index(['mail_message_id', 'recipient']);
+            $table->index(['mail_message_id', 'original']);
             $table->index(['sender_user_id', 'last_at']);
             $table->index(['recipient_user_id', 'last_at']);
             $table->index(['forwarder_user_id', 'last_at']);

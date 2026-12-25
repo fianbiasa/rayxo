@@ -136,7 +136,8 @@ final class MailTraceView
 
     /**
      * Of the addresses a forwarder of another account leads to, show only
-     * one: where the email arrived, if it did.
+     * one: where the email arrived, if it did. A mailbox that also passes
+     * its email on is shown as that mailbox.
      *
      * @param  Builder<MailDelivery>  $query
      */
@@ -148,11 +149,17 @@ final class MailTraceView
             ->whereNull('original')
             ->orWhereIn('recipient_user_id', $this->accounts ?? [])
             ->orWhereIn('forwarder_user_id', $this->accounts ?? [])
-            ->orWhereNotExists(fn (QueryBuilder $better) => $better
-                ->from('mail_deliveries', 'better')
-                ->whereColumn('better.mail_message_id', 'mail_deliveries.mail_message_id')
-                ->whereColumn('better.original', 'mail_deliveries.original')
-                ->whereRaw('('.sprintf($order, 'better').', better.id) < ('.sprintf($order, 'mail_deliveries').', mail_deliveries.id)')));
+            ->orWhere(fn (Builder $query) => $query
+                ->whereNotExists(fn (QueryBuilder $better) => $better
+                    ->from('mail_deliveries', 'better')
+                    ->whereColumn('better.mail_message_id', 'mail_deliveries.mail_message_id')
+                    ->whereColumn('better.original', 'mail_deliveries.original')
+                    ->whereRaw('('.sprintf($order, 'better').', better.id) < ('.sprintf($order, 'mail_deliveries').', mail_deliveries.id)'))
+                ->whereNotExists(fn (QueryBuilder $mailbox) => $mailbox
+                    ->from('mail_deliveries', 'mailbox')
+                    ->whereColumn('mailbox.mail_message_id', 'mail_deliveries.mail_message_id')
+                    ->whereColumn('mailbox.recipient', 'mail_deliveries.original')
+                    ->whereNull('mailbox.original'))));
     }
 
     /**

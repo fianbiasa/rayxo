@@ -229,6 +229,17 @@ class CollectMailTraceCommandTest extends TestCase
         $this->assertTrue(MailDelivery::query()->orderBy('id')->firstOrFail()->last_at->greaterThan(now()->subMinutes(6)));
     }
 
+    public function test_an_email_that_arrived_after_a_refusal_stays_delivered()
+    {
+        $later = $this->delivery('info@toko.test', ['status' => 'postponed', 'code' => '4.7.1', 'answer' => 'Try later']);
+
+        $this->collect([$this->message('4dQYbz1Jmxz5Hg', [$later], ['finished' => false])]);
+        $this->collect([$this->message('4dQYbz1Jmxz5Hg', [$this->delivery('info@toko.test')], ['started' => false])]);
+        $this->collect([$this->message('', [$later])]);
+
+        $this->assertSame(['sent', 'postponed'], MailDelivery::query()->orderBy('id')->get()->map(fn (MailDelivery $delivery): string => $delivery->status->value)->all());
+    }
+
     public function test_email_held_back_by_the_send_limit_shows_until_it_goes_out()
     {
         $held = ['status' => 'held', 'code' => '4.7.1', 'answer' => 'Daily sending limit reached; the message will be sent later'];
@@ -297,10 +308,22 @@ class CollectMailTraceCommandTest extends TestCase
         $this->assertTrue(MailDelivery::query()->where('recipient', 'nama4@toko.test')->exists());
     }
 
+    public function test_emails_that_are_gone_do_not_count_against_the_others()
+    {
+        $first = MailDelivery::factory()->create(['recipient_user_id' => $this->lain->id]);
+        $last = MailDelivery::factory()->create(['id' => $first->id + 1_000_000, 'recipient_user_id' => $this->toko->id]);
+
+        $this->collect([]);
+
+        $this->assertModelExists($first);
+        $this->assertModelExists($last);
+    }
+
     public function test_connections_that_break_off_do_not_fill_the_panel()
     {
         $first = MailMessage::factory()->create(['sender' => null]);
-        $known = MailMessage::factory()->create();
+        $second = MailMessage::factory()->create();
+        $known = MailDelivery::factory()->create()->message;
 
         foreach (array_chunk(range(1, 20_000), 2000) as $numbers) {
             MailMessage::query()->insert(array_map(fn (int $number): array => ['queue_id' => "4dQYz{$number}", 'sent_at' => now()], $numbers));
@@ -309,6 +332,7 @@ class CollectMailTraceCommandTest extends TestCase
         $this->collect([]);
 
         $this->assertModelMissing($first);
+        $this->assertModelMissing($second);
         $this->assertModelExists($known);
         $this->assertSame(20_001, MailMessage::query()->count());
     }
