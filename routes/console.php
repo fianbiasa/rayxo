@@ -51,3 +51,4 @@ Schedule::command('rayxo:update-wordpress')->dailyAt('03:15')->withoutOverlappin
 Schedule::command('rayxo:check-wordpress')->dailyAt('04:45')->withoutOverlapping();
 Schedule::command('rayxo:check-drift')->dailyAt('05:30')->withoutOverlapping();
 Schedule::command('rayxo:check-virus')->everyFifteenMinutes()->withoutOverlapping(10);
+Schedule::command('rayxo:check-malware')->everyFifteenMinutes()->withoutOverlapping(10);

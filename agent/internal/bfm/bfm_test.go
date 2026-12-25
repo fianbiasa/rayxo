@@ -174,6 +174,11 @@ func TestSetWhitelistWritesKeepsLoopbackAndReloads(t *testing.T) {
 	if !client.ran("reload") {
 		t.Fatalf("a changed whitelist must reload fail2ban: %v", client.calls)
 	}
+
+	// CrowdSec takes it from here.
+	if list, err := manager.Whitelist(); err != nil || strings.Join(list, " ") != "198.51.100.4 203.0.113.0/24" {
+		t.Fatalf("Whitelist: %q, %v", list, err)
+	}
 }
 
 func TestSetWhitelistSkipsReloadWhenUnchanged(t *testing.T) {

@@ -564,6 +564,9 @@ as_root bash "$remote_dir/panel-times.sh" || die "the panel's times are not kept
 step "protected folders ask for their login in front of an app"
 as_root bash "$remote_dir/app-folders.sh" || die "a protected folder is open through the app"
 
+step "CrowdSec, the malware check and Lynis do what the panel says"
+as_root bash "$remote_dir/security-tools.sh" || die "a security tool does not work as expected"
+
 step "Apache's own PHP module stays off the server"
 as_root bash "$remote_dir/mod-php.sh" "$remote_dir/setup.sh" "${setup_options[@]}" ||
     die "Apache's own PHP module is not kept off the server"

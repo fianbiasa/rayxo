@@ -3,6 +3,8 @@ import { RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import InputError from '@/components/input-error';
+import type { Malware } from '@/components/malware-check';
+import { MalwarePanel } from '@/components/malware-check';
 import { PageHeader } from '@/components/page-header';
 import { Panel } from '@/components/panel';
 import { StatusBadge } from '@/components/status-badge';
@@ -72,14 +74,18 @@ const sourceLabels: Record<string, TranslationKey> = {
     'on-demand': tk('Manual'),
     scheduled: tk('Scheduled'),
     'on-access': tk('On-access'),
+    'malware-check': tk('Malware check'),
 };
 
 export default function Antivirus({
     status,
     quarantine,
+    malware,
 }: {
     status: Status;
     quarantine: QuarantineEntry[];
+    /** Null when the agent does not answer. */
+    malware: Malware | null;
 }) {
     return (
         <>
@@ -88,12 +94,13 @@ export default function Antivirus({
             <PageHeader
                 title={t('Antivirus')}
                 description={t(
-                    'ClamAV: status and scan modes, on-demand scans, and the quarantine of infected files found by any scan.',
+                    'ClamAV for viruses in files and email, the malware check for hacked websites, and the quarantine both share.',
                 )}
             />
 
             <StatusPanel status={status} />
             {status.enabled && <ScanPanel />}
+            <MalwarePanel malware={malware} />
             <QuarantinePanel entries={quarantine} />
         </>
     );
@@ -364,7 +371,7 @@ function QuarantinePanel({ entries }: { entries: QuarantineEntry[] }) {
         <Panel
             title={t('Quarantine')}
             description={t(
-                'Infected files moved to quarantine by any scan. Restore them to where they were, or delete them for good.',
+                'Infected files that ClamAV or you moved here. Restore them to where they were, or delete them for good.',
             )}
         >
             {entries.length === 0 ? (

@@ -36,6 +36,7 @@ import {
     Server,
     Settings,
     ShieldBan,
+    ShieldCheck,
     SlidersHorizontal,
     SquareTerminal,
     Terminal,
@@ -72,6 +73,7 @@ import { index as processesIndex } from '@/routes/admin/processes';
 import { index as resellerPackagesIndex } from '@/routes/admin/reseller-packages';
 import { index as serverSettingsIndex } from '@/routes/admin/server-settings';
 import { index as antivirusIndex } from '@/routes/admin/antivirus';
+import { index as securityAuditIndex } from '@/routes/admin/security-audit';
 import { index as softwareIndex } from '@/routes/admin/software';
 import { index as servicesIndex } from '@/routes/admin/services';
 import { index as statisticsIndex } from '@/routes/admin/statistics';
@@ -118,6 +120,8 @@ export type FeatureGroup = {
     tone: FeatureTone;
     /** How many icons fit side by side; the groups of a row add up to 6. */
     columns: 2 | 3 | 4 | 6;
+    /** For a group with more icons side by side than its width has columns. */
+    iconsPerRow?: 4;
     items: NavItem[];
 };
 
@@ -279,6 +283,11 @@ export function useNavigation(): {
             href: antivirusIndex(),
             icon: Bug,
         };
+        const securityAudit: NavItem = {
+            title: t('Security audit'),
+            href: securityAuditIndex(),
+            icon: ShieldCheck,
+        };
         const software: NavItem = {
             title: t('Software'),
             href: softwareIndex(),
@@ -343,6 +352,7 @@ export function useNavigation(): {
                     bruteForce,
                     firewall,
                     antivirus,
+                    securityAudit,
                     software,
                     mailQueue,
                     ipAddresses,
@@ -389,7 +399,8 @@ export function useNavigation(): {
                 label: t('Security'),
                 tone: 'orange',
                 columns: 3,
-                items: [firewall, bruteForce, antivirus],
+                iconsPerRow: 4,
+                items: [firewall, bruteForce, antivirus, securityAudit],
             },
             {
                 label: t('Network'),

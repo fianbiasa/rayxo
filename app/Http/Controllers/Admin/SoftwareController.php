@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
-use App\Agent\AgentException;
+use App\Concerns\ReadsFromAgent;
 use App\Http\Controllers\Controller;
 use App\Services\PhpVersionService;
 use App\Services\SoftwareService;
@@ -18,6 +18,8 @@ use Inertia\Response;
  */
 class SoftwareController extends Controller
 {
+    use ReadsFromAgent;
+
     public function __construct(
         private SoftwareService $software,
         private PhpVersionService $phpVersions,
@@ -97,21 +99,6 @@ class SoftwareController extends Controller
         Inertia::flash('toast', ['type' => $state['enabled'] || ! $validated['enabled'] ? 'success' : 'warning', 'message' => $message]);
 
         return back();
-    }
-
-    /**
-     * @param  callable(): (array<string, mixed>|null)  $ask
-     * @return array<string, mixed>|null
-     */
-    private function fromAgent(callable $ask): ?array
-    {
-        try {
-            return $ask();
-        } catch (AgentException $exception) {
-            report($exception);
-
-            return null;
-        }
     }
 
     private function abortUnlessInstalled(string $version): void

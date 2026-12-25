@@ -12,7 +12,7 @@ const toneStyles: Record<FeatureTone, string> = {
     neutral: 'bg-muted-foreground/12 text-muted-foreground',
 };
 
-/** How wide a group is in a grid of 6 columns, one per icon. */
+/** How wide a group is in a grid of 6 columns, usually one per icon. */
 const cardStyles: Record<FeatureGroup['columns'], string> = {
     2: '@xl:col-span-2',
     3: '@xl:col-span-3',
@@ -50,7 +50,7 @@ export function FeatureGrid({ groups }: { groups: FeatureGroup[] }) {
                         <ul
                             className={cn(
                                 'grid grid-cols-3 gap-1 @xs:grid-cols-4',
-                                listStyles[group.columns],
+                                listStyles[group.iconsPerRow ?? group.columns],
                             )}
                         >
                             {group.items.map((item) => (

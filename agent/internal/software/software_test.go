@@ -240,6 +240,10 @@ func (s *server) apt(_ context.Context, out io.Writer, args ...string) error {
 		}
 
 		for _, name := range args[2:] {
+			if strings.HasPrefix(name, "--") {
+				continue
+			}
+
 			if s.repository[name] == "" {
 				return errors.New("unable to locate package " + name)
 			}
@@ -356,6 +360,27 @@ func TestInstallingAPHPVersion(t *testing.T) {
 
 	if got := s.read(s.cfg.VersionsFile); got != "7.4\n8.3\n8.4\n8.6\n" {
 		t.Fatalf("versions = %q", got)
+	}
+}
+
+func TestAddingPackagesInstallsOnlyThoseThatAreMissing(t *testing.T) {
+	s := newServer(t)
+	s.repository["lynis"], s.repository["crowdsec"] = "3.0.9-1", "1.4.6-6"
+	s.installed["lynis"] = "3.0.9-1"
+	manager := New(s.cfg)
+
+	if err := manager.AddPackages(t.Context(), &s.log, "lynis"); err != nil {
+		t.Fatal(err)
+	}
+	s.assertCalls()
+
+	if err := manager.AddPackages(t.Context(), &s.log, "lynis", "crowdsec"); err != nil {
+		t.Fatal(err)
+	}
+	s.assertCalls("apt-get update", "apt-get install --no-remove --no-install-recommends crowdsec")
+
+	if got := s.read(s.cfg.PolicyFile); got != "(missing)" {
+		t.Errorf("services stay kept from starting: %q", got)
 	}
 }
 

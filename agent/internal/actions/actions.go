@@ -33,6 +33,7 @@ import (
 	"rayxo/agent/internal/redis"
 	"rayxo/agent/internal/rpc"
 	"rayxo/agent/internal/runner"
+	"rayxo/agent/internal/security"
 	"rayxo/agent/internal/services"
 	"rayxo/agent/internal/sitelogs"
 	"rayxo/agent/internal/software"
@@ -114,10 +115,12 @@ func Register(registry *rpc.Registry, config Config) {
 
 	updates := updater.New(updater.DefaultConfig())
 	packages := software.New(software.DefaultConfig())
+	tools := security.NewJobs()
 	changes := &serverChanges{background: []backgroundWork{
 		{"an update of the panel", updates.Running},
 		{"setup.sh", changer.Running},
 		{"a change of the server's software", packages.Running},
+		{"the installation of a security tool", tools.Running},
 	}}
 
 	for name, method := range changes.guard(
@@ -128,6 +131,10 @@ func Register(registry *rpc.Registry, config Config) {
 	}
 
 	for name, method := range changes.guard(softwareMethods(packages), "software.start") {
+		registry.Register(name, method)
+	}
+
+	for name, method := range changes.guard(securityJobMethods(tools), "security.start") {
 		registry.Register(name, method)
 	}
 
@@ -292,8 +299,17 @@ func Register(registry *rpc.Registry, config Config) {
 		registry.Register(name, method)
 	}
 
-	for name, method := range bfmMethods(bfm.New(bfm.DefaultConfig())) {
-		registry.Register(name, method)
+	blocklist := security.NewCrowdSec()
+
+	for _, methods := range []map[string]rpc.Method{
+		bruteForceMethods(bfm.New(bfm.DefaultConfig()), blocklist),
+		crowdsecMethods(blocklist),
+		lynisMethods(security.NewLynis()),
+		malwareMethods(newMalwareCheck()),
+	} {
+		for name, method := range methods {
+			registry.Register(name, method)
+		}
 	}
 
 	fw := config.Firewall

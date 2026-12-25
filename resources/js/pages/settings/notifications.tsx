@@ -107,7 +107,7 @@ const eventLabels: Record<
     virus_found: {
         title: tk('Antivirus'),
         description: tk(
-            'ClamAV moves an infected file to quarantine, or the nightly scan of /home stops with an error.',
+            'ClamAV moves an infected file to quarantine, the malware check finds a suspicious file in a website, or one of these nightly checks stops with an error.',
         ),
     },
 };
