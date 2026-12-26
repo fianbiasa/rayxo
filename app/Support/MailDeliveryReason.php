@@ -56,7 +56,9 @@ final class MailDeliveryReason
         return match (true) {
             str_contains($answer, 'daily sending limit') => __('The daily send limit was reached, so the email was not accepted. Send it again later.'),
             str_contains($answer, 'not owned by user') => __("The mail app signed in as one address but sent as another. Use the mailbox's own address as the sender."),
-            self::has($answer, '/blocked using|client host rejected|blocklist|blacklist/') => __('This server does not accept email from the sending server because it is on a block list.'),
+            str_contains($answer, 'relay access denied') => __("The recipient's domain does not receive email on this server. To receive it here, create an email account or forwarder on that domain first. If another service receives its email, check that its MX records point there."),
+            str_contains($answer, 'client host rejected: access denied') => __('The mail app or website did not sign in. Ports 465 and 587 only take email after signing in with an email account.'),
+            self::has($answer, '/blocked using|blocklist|blacklist/') => __('This server does not accept email from the sending server because it is on a block list.'),
             self::has($answer, '/virus|malware|infected/') => __('This server found a virus in the email.'),
             self::has($answer, '/spam|gtube/') => __('This server refused the email because it looks like spam.'),
             default => '',
@@ -69,6 +71,7 @@ final class MailDeliveryReason
     private static function refusedElsewhere(?string $code, string $answer): string
     {
         return match (true) {
+            self::has($answer, '/\brelay(ing)? (access )?(denied|not (permitted|allowed))|\b(unable|not (permitted|allowed)) to relay\b/') => __("The other mail server does not take email for the recipient's domain. That domain's MX record may be wrong."),
             self::has($answer, '/\b(spf|dkim|dmarc)\b|unauthenticated|not authenticated/') || self::has((string) $code, '/^[45]\.7\.2[0-9]$/') => __("The other mail server could not confirm that the email really comes from the sender's domain. Check the domain's SPF, DKIM and DMARC records."),
             self::has($answer, '/blocked using|block ?list|black ?list|spamhaus|barracuda|spamcop|sorbs|poor reputation|bad reputation|low reputation|\blisted\b/') => __("The other mail server does not trust this server's IP address, for example because it is on a block list. The administrator can ask for it to be removed."),
             self::has($answer, '/spam|junk|unsolicited|content (was )?(rejected|blocked)|virus/') => __('The other mail server refused the email because it looks like spam.'),
