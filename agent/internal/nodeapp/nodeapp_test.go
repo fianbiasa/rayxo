@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"rayxo/agent/internal/appstate"
 	"rayxo/agent/internal/runner"
 )
 
@@ -280,32 +281,16 @@ func TestDeprovisionStopsAndRemoves(t *testing.T) {
 	}
 }
 
-func TestRunningReflectsIsActive(t *testing.T) {
+func TestStateReadsTheUnitOfTheDomain(t *testing.T) {
 	m, rec := newManager(t)
-	ctx := context.Background()
 
-	running, err := m.Running(ctx, "example.com")
-	if err != nil {
-		t.Fatalf("Running (active): %v", err)
-	}
-	if !running {
-		t.Error("expected running when is-active succeeds")
+	state, err := m.State(context.Background(), "example.com")
+	if err != nil || state.State != appstate.Stopped {
+		t.Fatalf("State = %+v, %v; want stopped", state, err)
 	}
 
-	rec.fail = func(args []string) error {
-		if len(args) > 0 && args[0] == "is-active" {
-			return &runner.Error{Program: "/usr/bin/systemctl", ExitCode: 3}
-		}
-
-		return nil
-	}
-
-	running, err = m.Running(ctx, "example.com")
-	if err != nil {
-		t.Fatalf("Running (inactive): %v", err)
-	}
-	if running {
-		t.Error("expected not running when is-active exits non-zero")
+	if len(rec.calls) == 0 || rec.calls[0][len(rec.calls[0])-1] != "rayxo-nodeapp-example.com.service" {
+		t.Errorf("ran %v", rec.calls)
 	}
 }
 

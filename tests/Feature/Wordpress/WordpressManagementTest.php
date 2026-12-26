@@ -178,7 +178,7 @@ class WordpressManagementTest extends TestCase
         $this->actingAs($this->account)
             ->post(route('wordpress.store'), $this->installInput())
             ->assertSessionHasErrors([
-                'database' => 'Your package allows 0 databases. Remove a database or ask your provider for a bigger package.',
+                'database' => 'Your package allows 0 databases, MariaDB and PostgreSQL together. Remove a database or ask your provider for a bigger package.',
             ]);
 
         $this->assertDatabaseCount('wordpress_sites', 0);

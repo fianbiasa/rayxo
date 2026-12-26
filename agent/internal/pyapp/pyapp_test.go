@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"rayxo/agent/internal/runner"
+	"rayxo/agent/internal/appstate"
 )
 
 // recorder captures the programs a Manager runs as root. It answers systemctl
@@ -646,21 +646,23 @@ func TestStopAndStartAccountTouchOnlyItsApps(t *testing.T) {
 	}
 }
 
-func TestRunningReadsTheServiceState(t *testing.T) {
+func TestStateReadsTheUnitOfTheDomain(t *testing.T) {
 	m, rec, _ := newManager(t)
+	rec.journal = failedStart
+	rec.state = func(int) string { return "ActiveState=activating\nSubState=auto-restart\n" }
 
-	if running, err := m.Running(context.Background(), "example.com"); err != nil || !running {
-		t.Errorf("Running = %v, %v; want true", running, err)
+	want := appstate.State{State: appstate.Restarting, Message: "ModuleNotFoundError: No module named 'flask'"}
+	if state, err := m.State(context.Background(), "example.com"); err != nil || state != want {
+		t.Errorf("State = %+v, %v; want %+v", state, err, want)
 	}
 
-	rec.fail = func([]string) error { return &runner.Error{Program: systemctlProgram, ExitCode: 3} }
-	if running, err := m.Running(context.Background(), "example.com"); err != nil || running {
-		t.Errorf("Running of a stopped app = %v, %v; want false", running, err)
+	if !rec.ranPrefix("/usr/bin/journalctl --unit=rayxo-pyapp-example.com.service ") {
+		t.Errorf("ran %v", rec.calls)
 	}
 
 	rec.fail = func([]string) error { return errors.New("no systemctl") }
-	if _, err := m.Running(context.Background(), "example.com"); err == nil {
-		t.Error("Running should report a systemctl that cannot run")
+	if _, err := m.State(context.Background(), "example.com"); err == nil {
+		t.Error("State should report a systemctl that cannot run")
 	}
 }
 
@@ -726,36 +728,6 @@ func TestSocketPathFitsAUnixSocketAddress(t *testing.T) {
 
 	if got != SocketPath(SocketRoot, "budi", long) || got == SocketPath(SocketRoot, "budi", "x"+long) {
 		t.Error("the hashed name should be stable and differ per domain")
-	}
-}
-
-func TestStartMessage(t *testing.T) {
-	for _, tc := range []struct {
-		name, journal, want string
-	}{
-		{"import error", failedStart, "ModuleNotFoundError: No module named 'flask'"},
-		{
-			"missing app object",
-			"[2026-12-17 10:00:00 +0000] [101] [ERROR] Failed to find attribute 'app' in 'main'.\n" +
-				"[2026-12-17 10:00:00 +0000] [101] [INFO] Worker exiting (pid: 101)\n" +
-				"[2026-12-17 10:00:00 +0000] [100] [ERROR] Shutting down: Master\n" +
-				"[2026-12-17 10:00:00 +0000] [100] [ERROR] Reason: App failed to load.\n",
-			"Failed to find attribute 'app' in 'main'.",
-		},
-		{
-			"exception without Error in its name",
-			"Traceback (most recent call last):\n  File \"x.py\", line 1\n" +
-				"django.core.exceptions.ImproperlyConfigured: The SECRET_KEY setting must not be empty.\n" +
-				"[2026-12-17 10:00:00 +0000] [100] [ERROR] Reason: Worker failed to boot.\n",
-			"django.core.exceptions.ImproperlyConfigured: The SECRET_KEY setting must not be empty.",
-		},
-		{"only noise", "[2026-12-17 10:00:00 +0000] [100] [INFO] Starting gunicorn 27.0.1\nrayxo-pyapp-example.com.service: Failed with result 'exit-code'.\n", ""},
-		{"control characters", "ValueError: bad\x1b[31m value\x07\n", "ValueError: bad[31m value"},
-		{"long line", strings.Repeat("x", 400) + "\n", strings.Repeat("x", maxMessage) + "…"},
-	} {
-		if got := startMessage(tc.journal); got != tc.want {
-			t.Errorf("%s: startMessage = %q, want %q", tc.name, got, tc.want)
-		}
 	}
 }
 

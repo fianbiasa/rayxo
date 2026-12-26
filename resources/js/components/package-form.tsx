@@ -55,7 +55,10 @@ const quotaFields: Record<
     },
     email_accounts: { label: tk('Email accounts') },
     email_forwarders: { label: tk('Email forwarders') },
-    databases: { label: tk('Databases') },
+    databases: {
+        label: tk('Databases'),
+        hint: tk('MariaDB and PostgreSQL databases count together.'),
+    },
     ftp_accounts: { label: tk('FTP accounts') },
     cron_jobs: { label: tk('Cron jobs') },
 };

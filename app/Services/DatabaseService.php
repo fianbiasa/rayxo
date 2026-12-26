@@ -49,7 +49,7 @@ class DatabaseService
 
         try {
             return DB::transaction(function () use ($account, $name, $actor, $newUser): Database {
-                $this->ensureDatabaseLimitIsNotReached($account, $actor);
+                AccountLimits::ensureRoomForDatabase($account, $actor);
 
                 $database = $account->databases()->make(['name' => $account->username.'_'.$name]);
                 $database->forceFill(['status' => DatabaseStatus::Pending])->save();
@@ -400,30 +400,5 @@ class DatabaseService
                 $errorKey => __('Wait until the server has finished the previous change.'),
             ]);
         }
-    }
-
-    /**
-     * Refuse a database the account's package has no room for. The
-     * account's row stays locked until the database is saved, so two
-     * requests cannot both take the last free place.
-     *
-     * @throws ValidationException
-     */
-    private function ensureDatabaseLimitIsNotReached(User $account, User $actor): void
-    {
-        $locked = User::query()->with('package')->lockForUpdate()->findOrFail($account->id);
-        $limits = AccountLimits::for($locked);
-
-        if (! $limits->isReached('databases')) {
-            return;
-        }
-
-        $replace = ['limit' => $limits->limit('databases')];
-
-        throw ValidationException::withMessages([
-            'name' => $actor->is($account)
-                ? __('Your package allows :limit databases. Remove a database or ask your provider for a bigger package.', $replace)
-                : __("This account's package allows :limit databases.", $replace),
-        ]);
     }
 }

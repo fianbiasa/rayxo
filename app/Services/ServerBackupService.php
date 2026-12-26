@@ -736,41 +736,60 @@ class ServerBackupService
     }
 
     /**
-     * Restore every active account from its newest finished backup whose
-     * file is on this server: after the panel was brought back on a new
-     * server and the backups were copied there. Returns how many restores
-     * were queued, and why the others were not.
+     * Restore every active account from its newest finished backup that can
+     * be used: after the panel was brought back on a new server and the
+     * backups were copied there. A backup whose file is gone or cannot be
+     * read gives way to the one before it. Returns how many restores were
+     * queued, which of them are not from the account's newest backup, and
+     * why the others were not queued.
      *
-     * @return array{queued: int, skipped: list<string>}
+     * @return array{queued: int, older: list<string>, skipped: list<string>}
      */
     public function restoreAll(User $actor): array
     {
         $queued = 0;
+        $older = [];
         $skipped = [];
 
         foreach ($this->accounts() as $account) {
-            $backup = ServerBackup::query()
+            $backups = ServerBackup::query()
                 ->where('user_id', $account->id)
                 ->where('status', ServerBackupStatus::Completed)
-                ->where('on_server', true)
                 ->latest('id')
-                ->first();
+                ->get();
 
-            if ($backup === null || ! is_file($backup->path())) {
-                $skipped[] = $account->username.': '.__('no backup of it is on this server');
+            $used = null;
+            $problem = null;
+
+            foreach ($backups as $backup) {
+                if (! $backup->on_server || ! is_file($backup->path())) {
+                    continue;
+                }
+
+                try {
+                    $this->restore($backup, $backup->files, $backup->email, $backup->databases, $backup->postgres_databases ?? [], $actor);
+                    $used = $backup;
+
+                    break;
+                } catch (ValidationException $exception) {
+                    $problem ??= (string) collect($exception->errors())->flatten()->first();
+                }
+            }
+
+            if ($used === null) {
+                $skipped[] = $account->username.': '.($problem ?? __('no backup of it is on this server'));
 
                 continue;
             }
 
-            try {
-                $this->restore($backup, $backup->files, $backup->email, $backup->databases, $backup->postgres_databases ?? [], $actor);
-                $queued++;
-            } catch (ValidationException $exception) {
-                $skipped[] = $account->username.': '.collect($exception->errors())->flatten()->first();
+            $queued++;
+
+            if (! $used->is($backups->first())) {
+                $older[] = $account->username.': '.$used->name;
             }
         }
 
-        return ['queued' => $queued, 'skipped' => $skipped];
+        return ['queued' => $queued, 'older' => $older, 'skipped' => $skipped];
     }
 
     /**

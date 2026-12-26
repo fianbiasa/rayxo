@@ -8,6 +8,11 @@ import {
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { ConfirmButton } from '@/components/confirm-button';
+import {
+    DatabaseCount,
+    databaseLimitReached,
+    DatabaseLimitNote,
+} from '@/components/database-limit';
 import InputError from '@/components/input-error';
 import { PageHeader } from '@/components/page-header';
 import { Panel } from '@/components/panel';
@@ -21,6 +26,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { formatBytes } from '@/lib/format';
 import type { TranslationKey } from '@/lib/i18n';
 import { t, tc, tk } from '@/lib/i18n';
+import type { AccountLimits } from '@/types';
 import { destroy, exportMethod, importMethod, store } from '@/routes/postgres';
 import {
     destroy as destroyRole,
@@ -51,6 +57,7 @@ interface Props {
     postgres_users: PgRole[];
     prefix: string;
     max_lengths: { database: number; user: number };
+    limits: AccountLimits;
     connection: { host: string; port: number };
 }
 
@@ -80,6 +87,7 @@ export default function PostgresIndex({
     postgres_users,
     prefix,
     max_lengths,
+    limits,
     connection,
 }: Props) {
     return (
@@ -97,6 +105,7 @@ export default function PostgresIndex({
                     databases={databases}
                     prefix={prefix}
                     maxLength={max_lengths.database}
+                    limits={limits}
                 />
                 <RolesPanel
                     roles={postgres_users}
@@ -114,10 +123,12 @@ function DatabasesPanel({
     databases,
     prefix,
     maxLength,
+    limits,
 }: {
     databases: PgDatabase[];
     prefix: string;
     maxLength: number;
+    limits: AccountLimits;
 }) {
     return (
         <Panel
@@ -125,8 +136,14 @@ function DatabasesPanel({
             description={t(
                 'Create a PostgreSQL database, download its dump, or run an SQL file in it.',
             )}
+            action={<DatabaseCount limits={limits} />}
         >
-            <CreateDatabaseForm prefix={prefix} maxLength={maxLength} />
+            <CreateDatabaseForm
+                prefix={prefix}
+                maxLength={maxLength}
+                disabled={databaseLimitReached(limits)}
+            />
+            <DatabaseLimitNote limits={limits} />
 
             {databases.length === 0 ? (
                 <p className="mt-6 text-sm text-muted-foreground">
@@ -146,9 +163,11 @@ function DatabasesPanel({
 function CreateDatabaseForm({
     prefix,
     maxLength,
+    disabled,
 }: {
     prefix: string;
     maxLength: number;
+    disabled: boolean;
 }) {
     const form = useForm<{
         name: string;
@@ -185,7 +204,7 @@ function CreateDatabaseForm({
                     />
                     <InputError message={form.errors.name} />
                 </div>
-                <Button type="submit" disabled={form.processing}>
+                <Button type="submit" disabled={form.processing || disabled}>
                     {form.processing && <Spinner />}
                     {t('Create a database')}
                 </Button>

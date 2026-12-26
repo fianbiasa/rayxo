@@ -26,7 +26,9 @@ import (
 	"sort"
 	"strings"
 	"text/template"
+	"time"
 
+	"rayxo/agent/internal/appstate"
 	"rayxo/agent/internal/envfile"
 	"rayxo/agent/internal/runner"
 	"rayxo/agent/internal/validate"
@@ -239,18 +241,9 @@ func (m *Manager) Restart(ctx context.Context, domain string) error {
 	return m.systemctl(ctx, "restart", m.unitName(domain))
 }
 
-// Running reports whether the domain's app service is active.
-func (m *Manager) Running(ctx context.Context, domain string) (bool, error) {
-	_, err := m.cfg.Run(ctx, systemctlProgram, "is-active", "--quiet", m.unitName(domain))
-	if err == nil {
-		return true, nil
-	}
-
-	if runner.ExitCode(err) > 0 {
-		return false, nil
-	}
-
-	return false, fmt.Errorf("check whether the Node.js app of %s is running: %w", domain, err)
+// State says how the domain's app is doing right now.
+func (m *Manager) State(ctx context.Context, domain string) (appstate.State, error) {
+	return appstate.Read(ctx, m.cfg.Run, m.unitName(domain), time.Now())
 }
 
 // StopAccount stops every Node.js app of user, for account.suspend, before

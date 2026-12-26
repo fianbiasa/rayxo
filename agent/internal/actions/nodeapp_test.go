@@ -3,8 +3,10 @@ package actions
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
+	"rayxo/agent/internal/appstate"
 	"rayxo/agent/internal/drift"
 	"rayxo/agent/internal/nodeapp"
 	"rayxo/agent/internal/rpc"
@@ -29,9 +31,12 @@ func (f *fakeNodeApps) Check(app nodeapp.App) (drift.Report, error) {
 	return drift.Report{}, nil
 }
 
-func (f *fakeNodeApps) Deprovision(context.Context, string) error     { return nil }
-func (f *fakeNodeApps) Running(context.Context, string) (bool, error) { return true, nil }
-func (f *fakeNodeApps) Restart(context.Context, string) error         { return nil }
+func (f *fakeNodeApps) Deprovision(context.Context, string) error { return nil }
+func (f *fakeNodeApps) State(context.Context, string) (appstate.State, error) {
+	return appstate.State{Running: true, State: appstate.Running}, nil
+}
+
+func (f *fakeNodeApps) Restart(context.Context, string) error { return nil }
 
 // callNodeApp runs a nodeapp.* method the way the server does: lock key
 // first, then the handler.
@@ -51,8 +56,15 @@ func callNodeApp(t *testing.T, server nodeappServer, method string, params any) 
 		t.Fatalf("unknown method %s", method)
 	}
 
-	if _, err := registered.LockKey(raw); err != nil {
-		return err
+	// Only what changes nothing does not wait for the account.
+	if (registered.LockKey == nil) != strings.HasSuffix(method, ".status") {
+		t.Fatalf("%s: unexpected lock", method)
+	}
+
+	if registered.LockKey != nil {
+		if _, err := registered.LockKey(raw); err != nil {
+			return err
+		}
 	}
 
 	_, err = registered.Handler(context.Background(), raw)

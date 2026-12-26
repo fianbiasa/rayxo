@@ -52,6 +52,13 @@ export type RemoteCopy = {
     remote_error: string | null;
 };
 
+/** Whether deleting the backup also deletes a copy on the remote. */
+export function hasRemoteCopy(copy: RemoteCopy): boolean {
+    return (
+        copy.remote_status === 'uploaded' || copy.remote_status === 'fetching'
+    );
+}
+
 type RemoteType = 'sftp' | 'ftp' | 's3';
 
 export type RemoteSettings = {

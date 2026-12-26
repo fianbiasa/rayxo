@@ -145,6 +145,14 @@ class AccountRestoreService
                 'domain' => $primary['name'] ?? null,
             ], $actor, $owner);
 
+            // The other backups of the deleted account are this account's again:
+            // they can be restored into it, and the rotation counts them.
+            ServerBackup::query()
+                ->whereNull('user_id')
+                ->where('username', $account->username)
+                ->where('owner_id', $backup->owner_id)
+                ->update(['user_id' => $account->id]);
+
             $restore = new AccountRestore;
             $restore->forceFill([
                 'server_backup_id' => $backup->id,

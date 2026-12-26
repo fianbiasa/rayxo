@@ -239,14 +239,18 @@ class ServerBackupController extends Controller
     }
 
     /**
-     * Restore every account from its newest backup on this server, after
-     * the panel was brought back on a new server.
+     * Restore every account from its newest backup on this server that can
+     * be used, after the panel was brought back on a new server.
      */
     public function restoreAll(Request $request): RedirectResponse
     {
         $result = $this->backups->restoreAll($request->user());
 
         $message = __('Restoring :count account(s). See Tasks for how it goes.', ['count' => $result['queued']]);
+
+        if ($result['older'] !== []) {
+            $message .= ' '.__('Not from their newest backup, which is not on this server or cannot be read: :accounts', ['accounts' => implode('; ', array_slice($result['older'], 0, 5)).(count($result['older']) > 5 ? '; …' : '')]);
+        }
 
         if ($result['skipped'] !== []) {
             $message .= ' '.__('Not restored: :accounts', ['accounts' => implode('; ', array_slice($result['skipped'], 0, 5)).(count($result['skipped']) > 5 ? '; …' : '')]);

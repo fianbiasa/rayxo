@@ -3,10 +3,13 @@
 namespace Tests\Feature\Postgres;
 
 use App\Enums\DatabaseStatus;
+use App\Models\Database;
+use App\Models\Package;
 use App\Models\PostgresDatabase;
 use App\Models\PostgresUser;
 use App\Models\Task;
 use App\Models\User;
+use App\Support\ResellerLimits;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -110,6 +113,43 @@ class PostgresManagementTest extends TestCase
         $this->assertSame('budi_blog', PostgresDatabase::query()->sole()->name);
         $this->assertDatabaseCount('postgres_users', 0);
         $this->assertSame(['pg.create_database'], Task::query()->pluck('action')->all());
+    }
+
+    public function test_postgres_and_mariadb_databases_count_together_against_the_package_limit()
+    {
+        $reseller = User::factory()->reseller()->create();
+        $account = User::factory()->for($reseller, 'owner')->create([
+            'username' => 'budi',
+            'package_id' => Package::factory()->create(['databases' => 2])->id,
+        ]);
+        Database::factory()->for($account, 'account')->create(['name' => 'budi_one']);
+        $this->database($account, 'budi_going', DatabaseStatus::Deleting);
+
+        // One place is left, whichever kind takes it.
+        $this->actingAs($account)
+            ->post(route('postgres.store'), ['name' => 'two', 'create_user' => '0'])
+            ->assertSessionHasNoErrors();
+
+        $full = 'Your package allows 2 databases, MariaDB and PostgreSQL together. Remove a database or ask your provider for a bigger package.';
+
+        $this->actingAs($account)
+            ->post(route('postgres.store'), ['name' => 'three', 'create_user' => '1', 'user_name' => 'app'])
+            ->assertSessionHasErrors(['name' => $full]);
+        $this->actingAs($account)
+            ->post(route('databases.store'), ['name' => 'three', 'create_user' => '0'])
+            ->assertSessionHasErrors(['name' => $full]);
+
+        $this->assertSame(['budi_going', 'budi_two'], PostgresDatabase::query()->orderBy('name')->pluck('name')->all());
+        $this->assertDatabaseCount('databases', 1);
+        $this->assertDatabaseCount('postgres_users', 0);
+
+        foreach (['postgres.index', 'databases.index'] as $page) {
+            $this->actingAs($account)
+                ->get(route($page))
+                ->assertInertia(fn (Assert $page) => $page->where('limits.quotas.databases', ['limit' => 2, 'used' => 2]));
+        }
+
+        $this->assertSame(2, ResellerLimits::for($reseller)->usage('databases'));
     }
 
     public function test_an_invalid_database_name_is_rejected()

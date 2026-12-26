@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"rayxo/agent/internal/appstate"
 	"rayxo/agent/internal/drift"
 	"rayxo/agent/internal/pyapp"
 	"rayxo/agent/internal/rpc"
@@ -26,7 +27,7 @@ type pyappServer interface {
 	Provision(ctx context.Context, app pyapp.App, restart bool) error
 	Check(app pyapp.App) (drift.Report, error)
 	Deprovision(ctx context.Context, domain string) error
-	Running(ctx context.Context, domain string) (bool, error)
+	State(ctx context.Context, domain string) (appstate.State, error)
 	Restart(ctx context.Context, user, domain string) error
 }
 
@@ -150,7 +151,7 @@ func pyappMethods(system accountSystem, server pyappServer) map[string]rpc.Metho
 		"pyapp.provision":   {Handler: actions.provision, LockKey: webLockKey[pyappParams]},
 		"pyapp.check":       {Handler: actions.check, LockKey: webLockKey[pyappParams]},
 		"pyapp.deprovision": {Handler: actions.deprovision, LockKey: webLockKey[pyappDomainParams]},
-		"pyapp.status":      {Handler: actions.status, LockKey: webLockKey[pyappDomainParams]},
+		"pyapp.status":      {Handler: actions.status},
 		"pyapp.restart":     {Handler: actions.restart, LockKey: webLockKey[pyappDomainParams]},
 	}
 }
@@ -249,19 +250,20 @@ func (p pyappActions) restart(ctx context.Context, raw json.RawMessage) (any, er
 	return struct{}{}, nil
 }
 
-// status implements pyapp.status: whether the domain's app is running.
+// status implements pyapp.status: how the domain's app is doing right now. It
+// changes nothing, so it does not wait for what is being done to the account.
 func (p pyappActions) status(ctx context.Context, raw json.RawMessage) (any, error) {
 	params, err := decodeWebParams[pyappDomainParams](raw)
 	if err != nil {
 		return nil, err
 	}
 
-	running, err := p.server.Running(ctx, params.Domain)
+	state, err := p.server.State(ctx, params.Domain)
 	if err != nil {
 		return nil, pyappError(err, "check the Python app of "+params.Domain)
 	}
 
-	return map[string]any{"running": running}, nil
+	return state, nil
 }
 
 // pyappError passes on a failure about the account's own app (no virtualenv,

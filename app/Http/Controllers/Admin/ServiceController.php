@@ -9,6 +9,7 @@ use App\Models\ConfigDrift;
 use App\Services\AuditLogger;
 use App\Services\DriftService;
 use App\Services\RebuildService;
+use App\Support\ServiceLabels;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -38,6 +39,10 @@ class ServiceController extends Controller
 
         try {
             $report = $this->agent->call('service.status', [], 20);
+            $report = [
+                'services' => ServiceLabels::in($report['services'] ?? []),
+                'events' => ServiceLabels::in($report['events'] ?? []),
+            ] + $report;
         } catch (AgentException $exception) {
             report($exception);
             $error = __('The agent did not answer. Check that rayxod is running: systemctl status rayxod');

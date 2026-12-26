@@ -144,12 +144,16 @@ class NodeAppService
             throw ValidationException::withMessages(['node_app' => __('Turn the Node.js app on first.')]);
         }
 
-        $this->tasks->dispatch('nodeapp.restart', [
-            'username' => $domain->account->username,
-            'domain' => $domain->name,
-        ], $domain->account, $actor);
+        DB::transaction(function () use ($domain, $app, $actor): void {
+            $app->forceFill(['status' => NodeAppStatus::Pending])->save();
 
-        $this->audit->record('nodeapp.restarted', $domain, ['domain' => $domain->name], $actor);
+            $this->tasks->dispatch('nodeapp.restart', [
+                'username' => $domain->account->username,
+                'domain' => $domain->name,
+            ], $domain->account, $actor);
+
+            $this->audit->record('nodeapp.restarted', $domain, ['domain' => $domain->name], $actor);
+        });
     }
 
     /**
