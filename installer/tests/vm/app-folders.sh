@@ -22,13 +22,17 @@ fail() {
 }
 
 # panel CODE: runs PHP in the panel. $wait() waits for its tasks and fails on
-# one that failed.
+# one that failed. One look is not enough: a task that ends queues the next
+# (the website of a new account), and in between there is none.
 panel() {
     (cd /usr/local/rayxo/current/panel && runuser -u rayxo -- env HOME=/tmp php8.4 artisan tinker --execute='
         $admin = App\Models\User::query()->where("role", "admin")->orderBy("id")->first();
         $started = now()->subSecond();
         $wait = function () use ($started) {
-            for ($i = 0; $i < 90 && App\Models\Task::whereIn("status", ["queued", "running"])->exists(); $i++) sleep(1);
+            for ($i = $idle = 0; $i < 90 && $idle < 2; $i++) {
+                $idle = App\Models\Task::whereIn("status", ["queued", "running"])->exists() ? 0 : $idle + 1;
+                sleep(1);
+            }
             foreach (App\Models\Task::where("status", "failed")->where("created_at", ">=", $started)->where("action", "not like", "mail.ssl%")->get() as $task) echo "FAILED ", $task->action, ": ", $task->error, "\n";
         };
         '"$1")

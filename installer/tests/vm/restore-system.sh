@@ -34,7 +34,14 @@ fail() {
 panel() {
     (cd /usr/local/rayxo/current/panel && runuser -u rayxo -- env HOME=/tmp php8.4 artisan tinker --execute='
         $admin = App\Models\User::firstWhere("username", "admin");
-        $wait = function () { sleep(1); for ($i = 0; $i < 90 && App\Models\Task::whereIn("status", ["queued", "running"])->exists(); $i++) sleep(1); };
+        // Twice in a row: a task that ends queues the next, and in between
+        // there is none.
+        $wait = function () {
+            for ($i = $idle = 0; $i < 90 && $idle < 2; $i++) {
+                sleep(1);
+                $idle = App\Models\Task::whereIn("status", ["queued", "running"])->exists() ? 0 : $idle + 1;
+            }
+        };
         '"$1")
 }
 
