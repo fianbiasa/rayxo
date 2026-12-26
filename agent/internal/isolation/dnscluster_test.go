@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -199,6 +201,69 @@ func TestAZoneIsSigned(t *testing.T) {
 
 	sync("")
 	waitForSignatures(t, manager, zone, dns.SignaturesNone, servers)
+}
+
+// TestSigningStopsWhileTheZoneIsAskedFor runs on a hosting server: PowerDNS
+// fills its cache of keys from any question about a zone, also while the keys
+// are being taken away.
+func TestSigningStopsWhileTheZoneIsAskedFor(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("runs as root on a RAYXO server")
+	}
+
+	if mode, _ := os.ReadFile("/etc/rayxo/mode"); strings.TrimSpace(string(mode)) == "dns-server" {
+		t.Skip("runs on a hosting server")
+	}
+
+	const name = "rayxo-dnssec-busy-vm.test"
+
+	manager := dns.New(dns.DefaultConfig())
+	server := netip.AddrPortFrom(dnsServerAddress(t), 53)
+	zone := dns.Zone{
+		Name: name, Nameservers: []string{"ns1.rayxo-vm.test"},
+		Records: []dns.Record{{Name: "www." + name, Type: "A", Content: "192.0.2.1", TTL: 60}},
+	}
+
+	ctx, stop := context.WithCancel(t.Context())
+
+	var askers sync.WaitGroup
+
+	t.Cleanup(func() {
+		stop()
+		askers.Wait()
+
+		if err := manager.Delete(context.Background(), name); err != nil {
+			t.Error(err)
+		}
+	})
+
+	var asked atomic.Int64
+
+	for asker := range 8 {
+		askers.Go(func() {
+			// Another name every time: PowerDNS answers the same question
+			// from a cache of answers.
+			for i := 0; ctx.Err() == nil; i++ {
+				_, _ = dnsquery.Query(ctx, server, fmt.Sprintf("x%d-%d.%s", asker, i, name), dnsquery.TypeA, dnsquery.Options{Signatures: true})
+				asked.Add(1)
+			}
+		})
+	}
+
+	for range 25 {
+		for _, key := range []string{testSigningKey, ""} {
+			zone.SigningKey = key
+			if err := manager.Sync(ctx, zone); err != nil {
+				t.Fatalf("with key %q: %v", key, err)
+			}
+		}
+	}
+
+	if asked.Load() < 100 {
+		t.Fatalf("only %d questions came in between", asked.Load())
+	}
+
+	waitForSignatures(t, manager, name, dns.SignaturesNone, []dns.LookupServer{{Name: "ns1.rayxo-vm.test", Address: server.Addr().String()}})
 }
 
 // The key of the zones signed here, and its public half.

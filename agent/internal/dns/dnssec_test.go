@@ -113,6 +113,38 @@ func TestAZoneWithAKeyIsSigned(t *testing.T) {
 	}
 }
 
+func TestSigningStopsForGood(t *testing.T) {
+	fake, manager := newFakePowerDNS(t)
+	ctx := context.Background()
+
+	if err := manager.Sync(ctx, signedZone(firstKey)); err != nil {
+		t.Fatal(err)
+	}
+
+	before := fake.serial("example.com.")
+
+	if err := manager.Sync(ctx, exampleZone()); err != nil {
+		t.Fatal(err)
+	}
+
+	fake.signs(t, "example.com.", "")
+
+	if fake.serial("example.com.") == before {
+		t.Fatal("the DNS servers would keep their signed copy: its serial is the same")
+	}
+
+	// The keys were gone already, but the rest never was.
+	settings := fake.settings["example.com."]
+	settings.NSEC3Param = nsec3Param
+	fake.settings["example.com."] = settings
+
+	if err := manager.Sync(ctx, exampleZone()); err != nil {
+		t.Fatal(err)
+	}
+
+	fake.signs(t, "example.com.", "")
+}
+
 func TestTheZoneAlwaysHasTheKeyOfThePanel(t *testing.T) {
 	fake, manager := newFakePowerDNS(t)
 	ctx := context.Background()

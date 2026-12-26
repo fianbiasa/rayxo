@@ -154,26 +154,14 @@ func (f *fakePowerDNS) serve(w http.ResponseWriter, r *http.Request) {
 			Masters []string  `json:"masters"`
 			Give    *[]string `json:"master_tsig_key_ids"`
 			Take    *[]string `json:"slave_tsig_key_ids"`
-			DNSSEC  *bool     `json:"dnssec"`
 			NSEC3   *string   `json:"nsec3param"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&change)
 
 		settings := f.settings[name]
 
-		if change.DNSSEC != nil && !*change.DNSSEC {
-			delete(f.zoneKeys, name)
-
-			settings.NSEC3Param = ""
-			f.settings[name] = settings
-			f.moveSerial(name)
-			w.WriteHeader(http.StatusNoContent)
-
-			return
-		}
-
 		if change.NSEC3 != nil {
-			if len(f.zoneKeys[name]) == 0 {
+			if len(f.zoneKeys[name]) == 0 && *change.NSEC3 != "" {
 				http.Error(w, `{"error": "NSEC3PARAMs provided for zone, but zone is not DNSSEC secured."}`, http.StatusUnprocessableEntity)
 
 				return
