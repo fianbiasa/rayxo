@@ -179,7 +179,7 @@ Pertanyaan dan ide di [Diskusi](https://github.com/fianbiasa/rayxo/discussions),
 
 ### Menjalankan secara lokal (Herd)
 
-Panel dilayani Herd di `http://rayxo.test`. Di Mac, agent server disimulasikan (`AGENT_DRIVER=fake`) karena agent asli hanya jalan di Linux.
+Panel dilayani Herd di `http://rayxo.test`. Di Mac, agent server disimulasikan (`AGENT_DRIVER=fake`) karena agent asli mengatur layanan di server Linux; cara menguji panel dengan agent asli di Mac ada di bawah.
 
 ```bash
 composer install && pnpm install

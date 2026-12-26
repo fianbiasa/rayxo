@@ -234,7 +234,8 @@ Sumber paket (default: rilis dari github.com/fianbiasa/rayxo):
   --version X           pasang versi tertentu, misalnya 0.2.0 (default: versi rilis
                         setup.sh ini, atau rilis terbaru)
   --package FILE        file rilis .tar.gz yang sudah ada di server
-  --release-url URL     unduh file rilis (HTTPS); checksum diambil dari URL.sha256
+  --release-url URL     unduh file rilis (HTTPS); checksum diambil dari URL.sha256 dan
+                        tanda tangannya dari URL.sha256.asc
 
 Jenis server:
   --mode MODE           hosting (default): server hosting lengkap; atau

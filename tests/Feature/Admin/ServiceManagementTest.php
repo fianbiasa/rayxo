@@ -42,6 +42,26 @@ class ServiceManagementTest extends TestCase
                 ->where('report.events.0.outcome', 'restarted'));
     }
 
+    public function test_the_services_are_named_in_the_readers_language()
+    {
+        $this->mock(AgentClient::class, fn (MockInterface $mock) => $mock->shouldReceive('call')->andReturn([
+            'services' => [['unit' => 'nginx.service', 'label' => 'Nginx'], ['unit' => 'rayxo-queue.service', 'label' => 'Panel queue worker']],
+            'pools' => ['total' => 0],
+            // From before the agent named the services in English.
+            'events' => [['unit' => 'rayxo-queue.service', 'label' => 'Queue worker panel', 'outcome' => 'restarted']],
+        ]));
+
+        foreach (['en' => 'Panel queue worker', 'id' => 'Pekerja antrean panel'] as $language => $name) {
+            $this->actingAs(User::factory()->admin()->create(['locale' => $language]))
+                ->get(route('admin.services.index'))
+                ->assertInertia(fn (Assert $page) => $page
+                    ->where('report.services.0.label', 'Nginx')
+                    ->where('report.services.1.label', $name)
+                    ->where('report.events.0.label', $name)
+                    ->where('report.pools.total', 0));
+        }
+    }
+
     public function test_an_agent_that_does_not_answer_is_explained()
     {
         $this->mock(AgentClient::class, fn (MockInterface $mock) => $mock

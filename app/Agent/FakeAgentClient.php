@@ -163,9 +163,8 @@ final class FakeAgentClient implements AgentClient
             'web.check_domain', 'dns.check_zone', 'mail.check_sieve', 'waf.check',
             'account.check_slice', 'redis.check', 'nodeapp.check', 'pyapp.check', 'panel.check_login_domain' => ['targets' => [], 'simulated' => true],
             'nodeapp.provision', 'nodeapp.deprovision', 'nodeapp.restart' => ['simulated' => true],
-            'nodeapp.status' => ['running' => true, 'simulated' => true],
+            'nodeapp.status', 'pyapp.status' => ['running' => true, 'state' => 'running', 'message' => '', 'simulated' => true],
             'pyapp.venv', 'pyapp.provision', 'pyapp.deprovision', 'pyapp.restart' => ['simulated' => true],
-            'pyapp.status' => ['running' => true, 'simulated' => true],
             'git.key' => ['public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMyPMcCVqWTDcLMrVhC2N5bjaDrHk5kZVnnok3LobQbn rayxo-deploy@simulated', 'simulated' => true],
             'git.deploy' => ['commit' => '0000000000000000000000000000000000000000', 'subject' => 'Simulated deploy', 'log' => '==> simulated', 'simulated' => true],
             'git.remove' => ['simulated' => true],
@@ -408,12 +407,12 @@ final class FakeAgentClient implements AgentClient
             ['mariadb.service', 'MariaDB', false, true],
             ['postfix.service', 'Postfix', true, true],
             ['opendkim.service', 'OpenDKIM', true, true],
-            ['rayxo-srs.service', 'SRS (email diteruskan)', true, true],
+            ['rayxo-srs.service', 'SRS (forwarded email)', true, true],
             ['pure-ftpd-mysql.service', 'Pure-FTPd', true, true],
             ['cron.service', 'Cron', true, true],
-            ['rayxo-queue.service', 'Queue worker panel', false, true],
-            ['rayxo-backup-queue.service', 'Worker backup', false, true],
-            ['rayxod.service', 'Agent rayxod', false, false],
+            ['rayxo-queue.service', 'Panel queue worker', false, true],
+            ['rayxo-backup-queue.service', 'Backup worker', false, true],
+            ['rayxod.service', 'RAYXO agent (rayxod)', false, false],
         ];
 
         return [

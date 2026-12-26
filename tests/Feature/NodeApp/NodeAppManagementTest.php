@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\NodeApp;
 
+use App\Agent\AgentClient;
+use App\Agent\AgentException;
 use App\Enums\DomainStatus;
 use App\Enums\NodeAppStatus;
 use App\Enums\TaskStatus;
@@ -59,7 +61,8 @@ class NodeAppManagementTest extends TestCase
                 ->component('domains/web')
                 ->where('node_app.enabled', false)
                 ->where('node_app.status', null)
-                ->where('node_app.env', []));
+                ->where('node_app.env', [])
+                ->where('app_state', null));
     }
 
     public function test_enabling_stores_the_app_and_queues_provision_and_reapply()
@@ -314,6 +317,51 @@ class NodeAppManagementTest extends TestCase
             ->assertRedirect();
 
         $this->assertDatabaseHas('tasks', ['action' => 'nodeapp.restart', 'user_id' => $this->account->id]);
+        $this->assertSame(NodeAppStatus::Pending, $this->domain->nodeApp()->sole()->status);
+    }
+
+    public function test_the_app_follows_how_its_restart_went()
+    {
+        $app = $this->enableApp();
+
+        foreach ([[TaskStatus::Failed, NodeAppStatus::Failed], [TaskStatus::Success, NodeAppStatus::Active]] as [$result, $status]) {
+            $this->actingAs($this->account)->post(route('domains.node-app.restart', $this->domain));
+            $task = Task::query()->where('action', 'nodeapp.restart')->latest('id')->firstOrFail();
+            $task->forceFill(['status' => $result])->save();
+            event(new AgentTaskFinished($task));
+
+            $this->assertSame($status, $app->fresh()->status);
+        }
+    }
+
+    public function test_the_page_says_how_the_app_is_doing_right_now()
+    {
+        $this->enableApp();
+        $this->mock(AgentClient::class)
+            ->shouldReceive('call')
+            ->once()
+            ->with('nodeapp.status', ['username' => 'budi', 'domain' => 'example.com'], 10)
+            ->andReturn(['running' => false, 'state' => 'restarting', 'message' => "Error: Cannot find module 'express'"]);
+
+        // The page does not wait for the server: it asks once it is open.
+        $this->actingAs($this->account)
+            ->get(route('domains.web.show', $this->domain))
+            ->assertInertia(fn (Assert $page) => $page
+                ->missing('app_state')
+                ->where('node_app.status', 'active')
+                ->loadDeferredProps('app', fn (Assert $reload) => $reload
+                    ->where('app_state', ['state' => 'restarting', 'message' => "Error: Cannot find module 'express'"])));
+    }
+
+    public function test_the_page_says_so_when_the_server_does_not_answer()
+    {
+        $this->enableApp();
+        $this->mock(AgentClient::class)->shouldReceive('call')->andThrow(new AgentException('no answer'));
+
+        $this->actingAs($this->account)
+            ->get(route('domains.web.show', $this->domain))
+            ->assertInertia(fn (Assert $page) => $page->loadDeferredProps('app', fn (Assert $reload) => $reload
+                ->where('app_state', ['state' => 'unknown', 'message' => ''])));
     }
 
     public function test_another_account_cannot_touch_the_app()

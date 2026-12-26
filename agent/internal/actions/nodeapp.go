@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"rayxo/agent/internal/appstate"
 	"rayxo/agent/internal/drift"
 	"rayxo/agent/internal/nodeapp"
 	"rayxo/agent/internal/rpc"
@@ -23,7 +24,7 @@ type nodeappServer interface {
 	Provision(ctx context.Context, app nodeapp.App) error
 	Check(app nodeapp.App) (drift.Report, error)
 	Deprovision(ctx context.Context, domain string) error
-	Running(ctx context.Context, domain string) (bool, error)
+	State(ctx context.Context, domain string) (appstate.State, error)
 	Restart(ctx context.Context, domain string) error
 }
 
@@ -167,7 +168,7 @@ func nodeappMethods(system accountSystem, server nodeappServer) map[string]rpc.M
 		"nodeapp.provision":   {Handler: actions.provision, LockKey: webLockKey[nodeappProvisionParams]},
 		"nodeapp.check":       {Handler: actions.check, LockKey: webLockKey[nodeappProvisionParams]},
 		"nodeapp.deprovision": {Handler: actions.deprovision, LockKey: webLockKey[nodeappDomainParams]},
-		"nodeapp.status":      {Handler: actions.status, LockKey: webLockKey[nodeappDomainParams]},
+		"nodeapp.status":      {Handler: actions.status},
 		"nodeapp.restart":     {Handler: actions.restart, LockKey: webLockKey[nodeappDomainParams]},
 	}
 }
@@ -244,19 +245,20 @@ func (n nodeappActions) restart(ctx context.Context, raw json.RawMessage) (any, 
 	return struct{}{}, nil
 }
 
-// status implements nodeapp.status: whether the domain's app is running.
+// status implements nodeapp.status: how the domain's app is doing right now. It
+// changes nothing, so it does not wait for what is being done to the account.
 func (n nodeappActions) status(ctx context.Context, raw json.RawMessage) (any, error) {
 	params, err := decodeWebParams[nodeappDomainParams](raw)
 	if err != nil {
 		return nil, err
 	}
 
-	running, err := n.server.Running(ctx, params.Domain)
+	state, err := n.server.State(ctx, params.Domain)
 	if err != nil {
 		return nil, nodeappError(err, "check the Node.js app of "+params.Domain)
 	}
 
-	return map[string]any{"running": running}, nil
+	return state, nil
 }
 
 // nodeappError logs the system detail and returns a generic failure, so panel

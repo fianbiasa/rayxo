@@ -174,7 +174,7 @@ class DatabaseManagementTest extends TestCase
         $this->actingAs($account)
             ->post(route('databases.store'), ['name' => 'two', 'create_user' => '0'])
             ->assertSessionHasErrors([
-                'name' => 'Your package allows 1 databases. Remove a database or ask your provider for a bigger package.',
+                'name' => 'Your package allows 1 databases, MariaDB and PostgreSQL together. Remove a database or ask your provider for a bigger package.',
             ]);
 
         $this->assertDatabaseCount('databases', 1);

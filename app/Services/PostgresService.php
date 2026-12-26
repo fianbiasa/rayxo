@@ -11,6 +11,7 @@ use App\Listeners\ApplyPostgresTaskResult;
 use App\Models\PostgresDatabase;
 use App\Models\PostgresUser;
 use App\Models\User;
+use App\Support\AccountLimits;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -40,7 +41,8 @@ class PostgresService
     ) {}
 
     /**
-     * Add a database to the account, and optionally a new role that owns it.
+     * Add a database to the account, within its package's database limit,
+     * and optionally a new role that owns it.
      *
      * @param  string  $name  The part after "<username>_", already validated.
      * @param  array{name: string, password: string}|null  $newUser  A role to create along with it.
@@ -53,6 +55,8 @@ class PostgresService
 
         try {
             return DB::transaction(function () use ($account, $name, $actor, $newUser): PostgresDatabase {
+                AccountLimits::ensureRoomForDatabase($account, $actor);
+
                 $database = $account->postgresDatabases()->make(['name' => $account->username.'_'.$name]);
                 $database->forceFill(['status' => DatabaseStatus::Pending])->save();
 

@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\BandwidthService;
 use App\Services\QuotaService;
 use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Validation\ValidationException;
 
 /**
  * What a hosting account's package allows, and how much of it the account
@@ -61,9 +62,13 @@ final class AccountLimits implements Arrayable
             'domains' => $this->websiteCount(DomainType::Domain),
             'subdomains' => $this->websiteCount(DomainType::Subdomain),
             'pointers' => $this->websiteCount(DomainType::Pointer),
+            // MariaDB and PostgreSQL databases count together.
             'databases' => $this->account->databases()
                 ->where('status', '!=', DatabaseStatus::Deleting)
-                ->count(),
+                ->count()
+                + $this->account->postgresDatabases()
+                    ->where('status', '!=', DatabaseStatus::Deleting)
+                    ->count(),
             'ftp_accounts' => $this->account->ftpAccounts()->count(),
             'email_accounts' => Mailbox::query()
                 ->whereHas('mailDomain.domain', fn ($query) => $query->where('user_id', $this->account->id))
@@ -106,6 +111,31 @@ final class AccountLimits implements Arrayable
         $limit = $this->limit($key);
 
         return $limit !== null && ($this->usage($key) ?? 0) >= $limit;
+    }
+
+    /**
+     * Refuse a database, MariaDB or PostgreSQL, that the account's package
+     * has no room for. To call in the transaction that saves the database:
+     * the account's row stays locked until then, so two requests cannot both
+     * take the last free place.
+     *
+     * Only what the account adds itself is refused. Someone else adds a
+     * database by restoring a backup, which must not fail, or come back
+     * without some of its data, because the account is over its limit.
+     *
+     * @throws ValidationException
+     */
+    public static function ensureRoomForDatabase(User $account, User $actor): void
+    {
+        $limits = self::for(User::query()->with('package')->lockForUpdate()->findOrFail($account->id));
+
+        if (! $actor->is($account) || ! $limits->isReached('databases')) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'name' => __('Your package allows :limit databases, MariaDB and PostgreSQL together. Remove a database or ask your provider for a bigger package.', ['limit' => $limits->limit('databases')]),
+        ]);
     }
 
     /**

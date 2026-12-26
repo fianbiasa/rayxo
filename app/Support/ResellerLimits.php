@@ -16,6 +16,7 @@ use App\Models\FtpAccount;
 use App\Models\Mailbox;
 use App\Models\MailForwarder;
 use App\Models\Package;
+use App\Models\PostgresDatabase;
 use App\Models\ResellerPackage;
 use App\Models\User;
 use App\Services\BandwidthService;
@@ -119,7 +120,11 @@ final class ResellerLimits implements Arrayable
             'databases' => Database::query()
                 ->whereIn('user_id', $accounts)
                 ->where('status', '!=', DatabaseStatus::Deleting)
-                ->count(),
+                ->count()
+                + PostgresDatabase::query()
+                    ->whereIn('user_id', $accounts)
+                    ->where('status', '!=', DatabaseStatus::Deleting)
+                    ->count(),
             'email_accounts' => Mailbox::query()
                 ->whereHas('mailDomain.domain', fn (Builder $query) => $query->whereIn('user_id', $accounts))
                 ->count(),

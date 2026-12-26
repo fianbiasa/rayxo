@@ -22,6 +22,7 @@ use App\Http\Requests\UpdateProtectedLoginRequest;
 use App\Models\Domain;
 use App\Models\ProtectedDirectory;
 use App\Models\ProtectedDirectoryUser;
+use App\Services\AppStateService;
 use App\Services\BandwidthService;
 use App\Services\DomainLimitService;
 use App\Services\ServerSettingsService;
@@ -45,11 +46,13 @@ class DomainWebSettingsController extends Controller
         private WebSettingsService $settings,
         private DomainLimitService $limits,
         private ServerSettingsService $serverSettings,
+        private AppStateService $appStates,
     ) {}
 
     /**
      * Show the web settings of the website. The content of its error pages
-     * is read from its files after the page has loaded.
+     * is read from its files after the page has loaded, and so is how its
+     * app is doing.
      */
     public function show(Domain $domain): Response
     {
@@ -109,6 +112,7 @@ class DomainWebSettingsController extends Controller
             ],
             'node_app' => $this->nodeAppProps($domain),
             'python_app' => $this->pythonAppProps($domain),
+            'app_state' => $this->appStates->has($domain) ? Inertia::defer(fn (): ?array => $this->appStates->of($domain), 'app') : null,
             'options' => [
                 'error_page_statuses' => WebSettings::ERROR_PAGE_STATUSES,
                 'static_extensions' => WebSettings::STATIC_EXTENSIONS,

@@ -426,7 +426,7 @@ export default function ServicesIndex({ report, error, drift }: Props) {
                         </DialogTitle>
                         <DialogDescription>
                             {t(
-                                "The Nginx, Apache and PHP configuration of every website, and the disk quota, crontab and FTP folders of every account, are rewritten from the panel's database. Use this when a configuration file was deleted or changed by hand. Websites keep running throughout.",
+                                "The Nginx, Apache and PHP configuration of every website, every Node.js and Python app, DNS zone and mail domain, and the disk quota, crontab and FTP folders of every account, are rewritten from the panel's database. Use this when a configuration file was deleted or changed by hand. Websites keep running throughout.",
                             )}
                         </DialogDescription>
                     </DialogHeader>
