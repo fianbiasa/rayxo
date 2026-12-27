@@ -27,7 +27,7 @@ return new class extends Migration
             $table->unsignedTinyInteger('copies')->default(1);
             $table->boolean('enabled')->default(true);
             $table->string('status');
-            $table->unsignedBigInteger('task_id')->nullable();
+            $table->foreignUuid('task_id')->nullable()->constrained()->nullOnDelete();
             $table->timestamps();
         });
 

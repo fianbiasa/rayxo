@@ -9,6 +9,8 @@ ConditionPathExists={{.EnvFile}}
 ConditionPathExists=!{{.SuspendedFile}}
 # Never give up on it: a worker that lost its database comes back with it.
 StartLimitIntervalSec=0
+# Nothing of a process that was removed stays behind, also when it had failed.
+CollectMode=inactive-or-failed
 
 [Service]
 Type=simple
@@ -22,17 +24,16 @@ WorkingDirectory={{.WorkDir}}
 EnvironmentFile={{.EnvFile}}
 {{- if .Reverb}}
 # Reverb listens on a unix socket, not a TCP port, so no other tenant can
-# reach it on shared loopback. As root (+), make the shared root traversable
-# and the account's directory 2710 {{.User}}:{{.Group}}, whose setgid bit gives
-# the socket group {{.Group}}: Nginx may enter it, no other account may even
-# traverse it. The umask leaves the socket writable for that group, which a
-# connect() needs.
+# reach it on shared loopback. The directory it listens in is one only the
+# account and Nginx may enter, where Nginx follows no link the account made
+# (the agent's socketdir package); the socket inherits group {{.Group}} there.
+# The umask leaves it writable for that group, which a connect() needs.
 #
 # Reverb puts ":<port>" behind the address it is given, also behind a socket's,
-# and Nginx cannot name a socket with a colon: a link without it leads there.
+# and Nginx cannot name a socket with a colon: a link of root's, which Nginx
+# does follow and the account cannot replace, leads there without it.
 UMask=0002
-ExecStartPre=+/usr/bin/install -d -m 0755 -o root -g root {{.SocketRoot}}
-ExecStartPre=+/usr/bin/install -d -m 2710 -o {{.User}} -g {{.Group}} {{.SocketDir}}
+{{.MakeSocketDir}}
 ExecStartPre=+/usr/bin/rm -f {{.Socket}} {{.Socket}}:1
 ExecStartPre=+/usr/bin/ln -sT {{.SocketName}}:1 {{.Socket}}
 ExecStart={{.PHPBinary}} artisan reverb:start --host=unix://{{.Socket}} --port=1{{if .Path}} --path={{.Path}}{{end}}
@@ -48,6 +49,8 @@ Restart=always
 RestartSec=3
 # On a stop it gets SIGTERM, and this long to finish the job it is on.
 TimeoutStopSec=90
+# How Reverb and others end on that SIGTERM: not a failure.
+SuccessExitStatus=143
 # One noisy process must not push everything else out of the journal.
 LogRateLimitIntervalSec=30s
 LogRateLimitBurst=1000

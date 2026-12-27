@@ -306,8 +306,8 @@ export default function WorkersIndex({
                 <DialogContent
                     className={
                         action?.type === 'output'
-                            ? 'rounded-2xl sm:max-w-4xl'
-                            : 'rounded-2xl sm:max-w-2xl'
+                            ? 'max-h-[90svh] overflow-y-auto rounded-2xl sm:max-w-4xl'
+                            : 'max-h-[90svh] overflow-y-auto rounded-2xl sm:max-w-2xl'
                     }
                 >
                     {action?.type === 'create' && (
@@ -923,8 +923,11 @@ function WorkerForm({
     );
 }
 
-/** The path prefix as an option of PHP's configuration. */
-const pathOption = (path: string) => ["'path'", `'${path}',`].join(' => ');
+/**
+ * The path prefix as an option of PHP's configuration. With a slash at its
+ * end: without one the Pusher library leaves the prefix out of the address.
+ */
+const pathOption = (path: string) => ["'path'", `'${path}/',`].join(' => ');
 
 /** What the Laravel app of a Reverb process needs in its own settings. */
 function ReverbSettings({ worker }: { worker: WorkerRow }) {
@@ -937,6 +940,7 @@ function ReverbSettings({ worker }: { worker: WorkerRow }) {
         `REVERB_HOST=${worker.env.host}`,
         `REVERB_PORT=${worker.env.port}`,
         `REVERB_SCHEME=${worker.env.scheme}`,
+        ...(worker.path === null ? [] : [`REVERB_SERVER_PATH=${worker.path}`]),
     ].join('\n');
 
     return (

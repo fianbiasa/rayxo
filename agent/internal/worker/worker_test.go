@@ -119,7 +119,7 @@ func TestApplyStartsEveryCopy(t *testing.T) {
 	unit := read(t, filepath.Join(m.cfg.UnitDir, "rayxo-worker-budi-12-2.service"))
 
 	for _, line := range []string{
-		"User=budi", "Group=budi", "Slice=rayxo-budi.slice", "Restart=always", "StartLimitIntervalSec=0",
+		"User=budi", "Group=budi", "Slice=rayxo-budi.slice", "Restart=always", "StartLimitIntervalSec=0", "CollectMode=inactive-or-failed", "SuccessExitStatus=143",
 		"WorkingDirectory=" + home + "/domains/toko.example/app",
 		"EnvironmentFile=" + m.cfg.ConfDir + "/budi-12.env",
 		"ConditionPathExists=!/etc/nginx/rayxo/budi/suspended.inc",
@@ -181,7 +181,7 @@ func TestApplyAgainRestartsOnlyWhatChanged(t *testing.T) {
 	apply(t, m, w)
 	wantCalls(t, rec,
 		"systemctl disable rayxo-worker-budi-12-2.service rayxo-worker-budi-12-3.service",
-		"systemctl stop --no-block rayxo-worker-budi-12-2.service rayxo-worker-budi-12-3.service",
+		"systemctl stop rayxo-worker-budi-12-2.service rayxo-worker-budi-12-3.service",
 		"systemctl daemon-reload",
 		"systemctl enable rayxo-worker-budi-12-1.service",
 		"systemctl restart --no-block rayxo-worker-budi-12-1.service",
@@ -210,7 +210,8 @@ func TestApplyRunsReverbOnASocketOfTheAccount(t *testing.T) {
 
 	for _, line := range []string{
 		"UMask=0002",
-		"ExecStartPre=+/usr/bin/install -d -m 2710 -o budi -g rayxo-nginx " + m.cfg.SocketRoot + "/budi",
+		"ExecStartPre=+/usr/bin/install -d -m 3772 -o root -g rayxo-nginx " + m.cfg.SocketRoot + "/budi",
+		"ExecStartPre=+/usr/bin/setfacl -m u:budi:rwx,g::x,m::rwx " + m.cfg.SocketRoot + "/budi",
 		"ExecStartPre=+/usr/bin/rm -f " + socket + " " + socket + ":1",
 		"ExecStartPre=+/usr/bin/ln -sT 12.sock:1 " + socket,
 		"ExecStart=/usr/bin/php8.4 artisan reverb:start --host=unix://" + socket + " --port=1",
@@ -225,6 +226,11 @@ func TestApplyRunsReverbOnASocketOfTheAccount(t *testing.T) {
 
 	if unit := read(t, filepath.Join(m.cfg.UnitDir, "rayxo-worker-budi-12-1.service")); !strings.Contains(unit, " --port=1 --path=/reverb\n") {
 		t.Errorf("Reverb does not know its path:\n%s", unit)
+	}
+
+	if env := read(t, filepath.Join(m.cfg.ConfDir, "budi-12.env")); !strings.Contains(env, "\nREVERB_SERVER_PATH=/reverb\n") &&
+		!strings.Contains(env, "\nREVERB_SERVER_PATH=\"/reverb\"\n") {
+		t.Errorf("Reverb does not check signatures below its path:\n%s", env)
 	}
 
 	if SocketPath(SocketRoot, "budi", 12) != "/run/rayxo-worker/budi/12.sock" {
@@ -282,7 +288,7 @@ func TestRemoveTakesOnlyThatProcess(t *testing.T) {
 
 	wantCalls(t, rec,
 		"systemctl disable rayxo-worker-budi-12-1.service",
-		"systemctl stop --no-block rayxo-worker-budi-12-1.service",
+		"systemctl stop rayxo-worker-budi-12-1.service",
 		"systemctl daemon-reload",
 	)
 
@@ -336,8 +342,10 @@ func TestAccountStopsStartsAndIsRemoved(t *testing.T) {
 		"systemctl stop "+units,
 		"systemctl start --no-block "+units,
 		"systemctl restart --no-block "+units,
+		"systemctl stop "+units,
+		"systemctl kill --signal=SIGKILL "+units,
 		"systemctl disable "+units,
-		"systemctl stop --no-block "+units,
+		"systemctl stop "+units,
 		"systemctl daemon-reload",
 	)
 

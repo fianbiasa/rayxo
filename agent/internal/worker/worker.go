@@ -33,6 +33,7 @@ import (
 	"rayxo/agent/internal/cron"
 	"rayxo/agent/internal/envfile"
 	"rayxo/agent/internal/runner"
+	"rayxo/agent/internal/socketdir"
 	"rayxo/agent/internal/validate"
 )
 
@@ -48,8 +49,8 @@ const (
 	// MaxCopies is the most copies of one process.
 	MaxCopies = 10
 
-	// SocketRoot holds one 2710 <user>:rayxo-nginx subdirectory per account,
-	// each with the sockets of that account's Reverb servers.
+	// SocketRoot holds one subdirectory per account (socketdir.Prepare), each
+	// with the sockets of that account's Reverb servers.
 	SocketRoot = "/run/rayxo-worker"
 
 	systemctlProgram = "/usr/bin/systemctl"
@@ -69,6 +70,9 @@ const (
 	// suspended get to finish; what still runs then is killed with
 	// everything else of the account.
 	suspendGrace = 20 * time.Second
+	// removeGrace is how long the agent waits for a process it removes, which
+	// may take longer to finish its job.
+	removeGrace = 5 * time.Second
 )
 
 // Error is a failure about the account's own process, to show as it is.
@@ -346,16 +350,8 @@ func (m *Manager) StopAccount(ctx context.Context, user string) error {
 		return err
 	}
 
-	stopping, cancel := context.WithTimeout(ctx, suspendGrace)
-	defer cancel()
-
-	err = m.systemctl(stopping, append([]string{"stop"}, units...)...)
-	if err != nil && stopping.Err() != nil && ctx.Err() == nil {
-		// systemd goes on stopping them; the caller kills what is left.
-		return nil
-	}
-
-	return err
+	// The caller kills what is left after that.
+	return m.stop(ctx, units, suspendGrace)
 }
 
 // StartAccount starts the processes of user again, for account.unsuspend,
@@ -377,6 +373,17 @@ func (m *Manager) RemoveAccount(ctx context.Context, user string) error {
 	units, err := m.units(user, nil)
 	if err != nil {
 		return err
+	}
+
+	if len(units) > 0 {
+		if err := m.stop(ctx, units, removeGrace); err != nil {
+			return err
+		}
+
+		// Nobody waits for its jobs any more. Killed while they have their
+		// units, none stays behind as failed; most have ended, which is what
+		// an error says.
+		_ = m.systemctl(ctx, append([]string{"kill", "--signal=SIGKILL"}, units...)...)
 	}
 
 	if err := m.remove(ctx, units); err != nil {
@@ -415,8 +422,8 @@ func (m *Manager) remove(ctx context.Context, units []string) error {
 	return m.systemctl(ctx, "daemon-reload")
 }
 
-// removeUnits stops units without waiting for them and deletes their files.
-// systemd remembers how to stop what still runs.
+// removeUnits stops units and deletes their files. One that is still at a job
+// goes on without its file: systemd remembers how to stop it.
 func (m *Manager) removeUnits(ctx context.Context, units []string) error {
 	if len(units) == 0 {
 		return nil
@@ -426,7 +433,9 @@ func (m *Manager) removeUnits(ctx context.Context, units []string) error {
 		return err
 	}
 
-	if err := m.systemctl(ctx, append([]string{"stop", "--no-block"}, units...)...); err != nil {
+	// Most end at once, and how they ended is only judged by their unit while
+	// it has its file: a Reverb stopped without it stays behind as failed.
+	if err := m.stop(ctx, units, removeGrace); err != nil {
 		return err
 	}
 
@@ -437,6 +446,20 @@ func (m *Manager) removeUnits(ctx context.Context, units []string) error {
 	}
 
 	return nil
+}
+
+// stop stops units and waits for them, but not longer than grace.
+func (m *Manager) stop(ctx context.Context, units []string, grace time.Duration) error {
+	stopping, cancel := context.WithTimeout(ctx, grace)
+	defer cancel()
+
+	err := m.systemctl(stopping, append([]string{"stop"}, units...)...)
+	if err != nil && stopping.Err() != nil && ctx.Err() == nil {
+		// systemd goes on stopping them.
+		return nil
+	}
+
+	return err
 }
 
 // units returns the units of user's processes that want keeps, or all of them
@@ -595,6 +618,12 @@ func (m *Manager) renderEnv(w Worker) []byte {
 		buf.WriteString("RAYXO_COMMAND=" + envfile.Value(w.Command) + "\n")
 	}
 
+	if w.Path != "" {
+		// Its --path only leads requests; what they are signed with is checked
+		// against its configuration, which this sets.
+		buf.WriteString("REVERB_SERVER_PATH=" + envfile.Value(w.Path) + "\n")
+	}
+
 	return buf.Bytes()
 }
 
@@ -611,7 +640,7 @@ func (m *Manager) renderUnit(w Worker, number int) ([]byte, error) {
 
 	data := struct {
 		User, Group, MailGroup, WorkDir, EnvFile, SuspendedFile, PHPBinary, Path string
-		SocketRoot, SocketDir, Socket, SocketName                                string
+		MakeSocketDir, Socket, SocketName                                        string
 		ID, Copy                                                                 int
 		Reverb                                                                   bool
 	}{
@@ -623,8 +652,7 @@ func (m *Manager) renderUnit(w Worker, number int) ([]byte, error) {
 		SuspendedFile: filepath.Join(m.cfg.NginxDir, w.User, "suspended.inc"),
 		PHPBinary:     m.cfg.PHPBinary(w.PHP),
 		Path:          w.Path,
-		SocketRoot:    m.cfg.SocketRoot,
-		SocketDir:     m.socketDir(w.User),
+		MakeSocketDir: socketdir.Prepare(m.cfg.SocketRoot, m.socketDir(w.User), w.User, nginxGroup),
 		Socket:        socket,
 		SocketName:    filepath.Base(socket),
 		ID:            w.ID,

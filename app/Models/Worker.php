@@ -33,7 +33,7 @@ use Illuminate\Support\Carbon;
  * @property int $copies How many of it run side by side.
  * @property bool $enabled Off while its owner paused it.
  * @property WorkerStatus $status
- * @property int|null $task_id The task the status waits for.
+ * @property string|null $task_id The task the status waits for.
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read User $account
