@@ -137,10 +137,11 @@ class ServiceController extends Controller
 
         $this->audit->record('server.rebuilt', null, $queued);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Rewriting :websites websites, :nodeapps Node.js apps, :pyapps Python apps, :quotas quotas, :crontabs crontabs, :ftp FTP folders, :zones DNS zones and :mail mail domains. Follow them under Tasks.', [
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Rewriting :websites websites, :nodeapps Node.js apps, :pyapps Python apps, :workers background processes, :quotas quotas, :crontabs crontabs, :ftp FTP folders, :zones DNS zones and :mail mail domains. Follow them under Tasks.', [
             'websites' => $queued['websites'],
             'nodeapps' => $queued['node_apps'],
             'pyapps' => $queued['python_apps'],
+            'workers' => $queued['workers'],
             'quotas' => $queued['quotas'],
             'crontabs' => $queued['crontabs'],
             'ftp' => $queued['ftp_folders'],

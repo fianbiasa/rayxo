@@ -47,6 +47,7 @@ class AccountRestoreService
         private NotificationService $notifications,
         private NodeAppService $nodeApps,
         private PythonAppService $pythonApps,
+        private WorkerService $workers,
         private GitDeployService $git,
         private DnssecService $dnssec,
         private DnsBackupService $dnsRecords,
@@ -206,6 +207,7 @@ class AccountRestoreService
                     // turned on once the restore below is done.
                     ...($files ? $this->nodeApps->bringBack($account, $described['settings']) : []),
                     ...($files ? $this->pythonApps->bringBack($account, $described['settings']) : []),
+                    ...($files ? $this->workers->bringBack($account, $described['settings']) : []),
                     ...($files ? $this->git->bringBack($account, $described['settings']) : []),
                 ];
 

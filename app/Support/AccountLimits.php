@@ -77,6 +77,7 @@ final class AccountLimits implements Arrayable
                 ->whereHas('mailDomain.domain', fn ($query) => $query->where('user_id', $this->account->id))
                 ->count(),
             'cron_jobs' => $this->account->cronJobs()->count(),
+            'workers' => (int) $this->account->workers()->sum('copies'),
             'disk_mb' => $this->account->diskUsage?->diskMegabytes(),
             'bandwidth_mb' => BandwidthService::megabytes(BandwidthService::monthBytes($this->account)),
             'inodes' => $this->account->diskUsage?->inodes,

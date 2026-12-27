@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Domain;
 use App\Models\DomainRoute;
+use App\Models\Worker;
 use App\Services\NginxRulesService;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -268,6 +269,12 @@ final class NginxRules
                 'target' => $route->target->name,
             ])->all(),
             'static_folders' => self::staticFolders($website),
+            'worker_routes' => $website->workers
+                ->filter(fn (Worker $worker): bool => $worker->answersVisitors())
+                ->flatMap(fn (Worker $worker): array => array_map(fn (string $path): array => ['path' => $path, 'worker' => $worker->id], $worker->paths()))
+                ->sortBy('path')
+                ->values()
+                ->all(),
             'app_max_body_mb' => $app['max_body_mb'] === null ? null : min($app['max_body_mb'], PhpSettings::megabytes($uploadLimit)),
             'app_timeout' => $app['timeout'],
             'app_streaming' => $app['streaming'],

@@ -582,6 +582,10 @@ function kindLabel(kind: string): string {
             return t('Python (environment)');
         case 'python-unit':
             return t('Python (service)');
+        case 'worker-env':
+            return t('Background process (environment)');
+        case 'worker-unit':
+            return t('Background process (service)');
         case 'dns-zone':
             return t('DNS zone');
         case 'mail-sieve':

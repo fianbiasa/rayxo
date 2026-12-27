@@ -31,6 +31,7 @@ class DriftService
         'redis.check' => 'redis.provision',
         'nodeapp.check' => 'nodeapp.provision',
         'pyapp.check' => 'pyapp.provision',
+        'worker.check' => 'worker.apply',
         'panel.check_login_domain' => 'panel.add_login_domain',
     ];
 
@@ -44,6 +45,7 @@ class DriftService
         private RedisService $redis,
         private NodeAppService $nodeApps,
         private PythonAppService $pythonApps,
+        private WorkerService $workers,
         private BrandingService $branding,
         private AuditLogger $audit,
     ) {}
@@ -70,6 +72,7 @@ class DriftService
         $queued += $this->redis->checkAll($actor);
         $queued += $this->nodeApps->checkAll($actor);
         $queued += $this->pythonApps->checkAll($actor);
+        $queued += $this->workers->checkAll($actor);
         $queued += $this->branding->checkAll($actor);
 
         Setting::query()->updateOrCreate(['key' => self::LAST_SCAN], ['value' => now()->toIso8601ZuluString('microsecond')]);
@@ -145,7 +148,13 @@ class DriftService
     {
         $account = $drift->user_id !== null ? User::query()->find($drift->user_id) : null;
 
-        $this->tasks->dispatch($drift->apply_action, $drift->payload, $account, $actor);
+        // A background process may have been changed, paused or deleted since
+        // the check, and what it was then must not run again.
+        if ($drift->apply_action === 'worker.apply' && $account !== null) {
+            $this->workers->rewrite($account, $drift->payload, $actor);
+        } else {
+            $this->tasks->dispatch($drift->apply_action, $drift->payload, $account, $actor);
+        }
 
         $this->audit->record('server.drift_rewritten', null, ['kind' => $drift->kind, 'path' => $drift->path], $actor);
     }

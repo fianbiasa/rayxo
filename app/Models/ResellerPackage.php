@@ -38,6 +38,7 @@ use InvalidArgumentException;
  * @property int|null $databases
  * @property int|null $ftp_accounts
  * @property int|null $cron_jobs
+ * @property int|null $workers Background processes, all copies together.
  * @property bool $ssl Whether the reseller's accounts may have SSL.
  * @property bool $cgi Whether the reseller's accounts may run CGI scripts.
  * @property bool $proc_open Whether the reseller's accounts' websites may let PHP start programs with proc_open.
@@ -50,7 +51,7 @@ use InvalidArgumentException;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'description', 'accounts', 'disk_mb', 'inodes', 'bandwidth_mb', 'domains', 'subdomains', 'pointers', 'email_accounts', 'email_forwarders', 'databases', 'ftp_accounts', 'cron_jobs', 'ssl', 'cgi', 'proc_open', 'ssh', 'oversell', 'cpu_percent', 'memory_mb', 'max_processes', 'io_weight'])]
+#[Fillable(['name', 'description', 'accounts', 'disk_mb', 'inodes', 'bandwidth_mb', 'domains', 'subdomains', 'pointers', 'email_accounts', 'email_forwarders', 'databases', 'ftp_accounts', 'cron_jobs', 'workers', 'ssl', 'cgi', 'proc_open', 'ssh', 'oversell', 'cpu_percent', 'memory_mb', 'max_processes', 'io_weight'])]
 class ResellerPackage extends Model
 {
     /** @use HasFactory<ResellerPackageFactory> */
@@ -68,6 +69,7 @@ class ResellerPackage extends Model
      * @var array<string, mixed>
      */
     protected $attributes = [
+        'workers' => 0,
         'ssl' => true,
         'cgi' => false,
         'proc_open' => false,

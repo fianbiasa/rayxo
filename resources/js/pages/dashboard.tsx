@@ -352,7 +352,7 @@ function UsageHistoryPanel({
         <Panel
             title={t('Usage over the last 30 days')}
             description={t(
-                "Bandwidth from your website, email and FTP logs; disk from each day's last measurement; CPU and RAM from everything your account runs (PHP, Node.js and Python apps, Redis, cron jobs and SSH sessions), measured every 5 minutes.",
+                "Bandwidth from your website, email and FTP logs; disk from each day's last measurement; CPU and RAM from everything your account runs (PHP, Node.js and Python apps, background processes, Redis, cron jobs and SSH sessions), measured every 5 minutes.",
             )}
         >
             <div className="grid gap-8 lg:grid-cols-2">
@@ -546,6 +546,7 @@ const resellerQuotaLabels: Record<ResellerQuotaKey, TranslationKey> = {
     databases: tk('Databases'),
     ftp_accounts: tk('FTP accounts'),
     cron_jobs: tk('Cron jobs'),
+    workers: tk('Background processes'),
 };
 
 /**

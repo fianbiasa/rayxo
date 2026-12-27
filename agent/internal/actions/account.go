@@ -93,6 +93,16 @@ type accountApps interface {
 	RemoveAccount(ctx context.Context, user string) error
 }
 
+// accountWorkers is what the account actions need from the account's
+// background processes: as accountApps, but deleting an account removes them
+// from the server too, before its processes are killed. *worker.Manager
+// implements it.
+type accountWorkers interface {
+	StopAccount(ctx context.Context, user string) error
+	StartAccount(ctx context.Context, user string) error
+	RemoveAccount(ctx context.Context, user string) error
+}
+
 // accountRedis is what the account actions need from the account's own Redis:
 // stopping it when the account is suspended, before its processes are killed,
 // and starting it again when it is unsuspended. Both succeed for an account
@@ -158,6 +168,7 @@ type accountActions struct {
 	web       accountWeb
 	nodeapps  accountApps
 	pyapps    accountApps
+	workers   accountWorkers
 	redis     accountRedis
 	quotas    accountQuota
 	databases accountDatabases
@@ -169,8 +180,8 @@ type accountActions struct {
 // accountMethods returns the account.* and quota.* methods by name. Calls
 // for the same username run one at a time; quota.report only reads and
 // locks nothing.
-func accountMethods(system accountSystem, web accountWeb, nodeapps, pyapps accountApps, redis accountRedis, quotas accountQuota, databases, postgres accountDatabases, jails accountJails, limits accountLimits) map[string]rpc.Method {
-	accounts := accountActions{system: system, web: web, nodeapps: nodeapps, pyapps: pyapps, redis: redis, quotas: quotas, databases: databases, postgres: postgres, jails: jails, limits: limits}
+func accountMethods(system accountSystem, web accountWeb, nodeapps, pyapps accountApps, workers accountWorkers, redis accountRedis, quotas accountQuota, databases, postgres accountDatabases, jails accountJails, limits accountLimits) map[string]rpc.Method {
+	accounts := accountActions{system: system, web: web, nodeapps: nodeapps, pyapps: pyapps, workers: workers, redis: redis, quotas: quotas, databases: databases, postgres: postgres, jails: jails, limits: limits}
 
 	return map[string]rpc.Method{
 		"account.create":       {Handler: accounts.create, LockKey: accountLockKey},
@@ -280,7 +291,8 @@ func (a accountActions) addUser(ctx context.Context, name string) (sysuser.User,
 // suspend locks the account's password, takes away its login shell, ends
 // its SSH sessions and removes its jail (the panel enables SSH again when it
 // unsuspends the account), shows a "temporarily unavailable" page on all
-// its websites, stops its PHP, its Node.js apps and its Redis, and kills
+// its websites, stops its PHP, its background processes, its apps and its
+// Redis, and kills
 // whatever it still has running so a suspended account stops using the
 // server.
 func (a accountActions) suspend(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -305,10 +317,14 @@ func (a accountActions) suspend(ctx context.Context, raw json.RawMessage) (any, 
 		return nil, webError(err, "account "+user.Name)
 	}
 
-	// Stop the Node.js and Python apps and then the Redis they may use
-	// through systemd before the kill below: a killed app or Redis would only
-	// be restarted (Restart=on-failure). Now that the account's suspended.inc
+	// Stop the background processes, the Node.js and Python apps and then the
+	// Redis they may use through systemd before the kill below: a killed one
+	// would only be restarted. Now that the account's suspended.inc
 	// exists, they do not start again until it is unsuspended.
+	if err := a.workers.StopAccount(ctx, user.Name); err != nil {
+		return nil, workerError(err, "stop the background processes of "+user.Name)
+	}
+
 	if err := a.nodeapps.StopAccount(ctx, user.Name); err != nil {
 		return nil, nodeappError(err, "stop the Node.js apps of "+user.Name)
 	}
@@ -340,7 +356,8 @@ func (a accountActions) suspend(ctx context.Context, raw json.RawMessage) (any, 
 }
 
 // unsuspend unlocks the account's password, serves its websites again and
-// starts its PHP, its Redis and its Node.js and Python apps.
+// starts its PHP, its Redis, its Node.js and Python apps and its background
+// processes.
 func (a accountActions) unsuspend(ctx context.Context, raw json.RawMessage) (any, error) {
 	user, err := a.existingAccount(ctx, raw)
 	if err != nil {
@@ -363,7 +380,7 @@ func (a accountActions) unsuspend(ctx context.Context, raw json.RawMessage) (any
 		return nil, postgresError(err, "unlock the PostgreSQL roles of "+user.Name)
 	}
 
-	// Redis and then the Node.js and Python apps last: they may start only
+	// Redis and then the apps and background processes last: they may start only
 	// now that suspended.inc is gone, an app that connects to its database or
 	// its Redis as it starts finds them ready, and one that does not start
 	// leaves the rest of the account unsuspended.
@@ -377,6 +394,10 @@ func (a accountActions) unsuspend(ctx context.Context, raw json.RawMessage) (any
 
 	if err := a.pyapps.StartAccount(ctx, user.Name); err != nil {
 		return nil, pyappError(err, "start the Python apps of "+user.Name)
+	}
+
+	if err := a.workers.StartAccount(ctx, user.Name); err != nil {
+		return nil, workerError(err, "start the background processes of "+user.Name)
 	}
 
 	return struct{}{}, nil
@@ -402,6 +423,12 @@ func (a accountActions) remove(ctx context.Context, raw json.RawMessage) (any, e
 	// processes for the account right after they are killed.
 	if err := a.web.RemoveAccount(ctx, params.Username); err != nil {
 		return nil, webError(err, "account "+params.Username)
+	}
+
+	// systemd starts a background process that is killed again, so they go
+	// before the kill too.
+	if err := a.workers.RemoveAccount(ctx, params.Username); err != nil {
+		return nil, workerError(err, "remove the background processes of "+params.Username)
 	}
 
 	// Databases go before the user, so the account is deleted only once

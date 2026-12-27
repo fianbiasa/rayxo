@@ -101,6 +101,7 @@ type DomainRow = {
         forwarders: number;
         ftp_accounts: number;
         apps: number;
+        workers: number;
         site_entries: number;
         routes: string[];
     };
@@ -1563,6 +1564,16 @@ function deletedWith(
             text: tc(
                 'The settings of :count Node.js or Python app|The settings of :count Node.js or Python apps',
                 deleted.apps,
+            ),
+        });
+    }
+
+    if (deleted.workers > 0) {
+        lines.push({
+            key: 'workers',
+            text: tc(
+                ':count background process|:count background processes',
+                deleted.workers,
             ),
         });
     }

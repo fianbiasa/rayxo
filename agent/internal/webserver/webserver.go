@@ -401,6 +401,9 @@ type Site struct {
 	// nodeapp package manages; such a domain gets no PHP pool and no Apache
 	// vhost.
 	NodeApp bool
+	// WorkerRoutes are the paths a background process of the account answers
+	// instead of the website: those of its Laravel Reverb server.
+	WorkerRoutes []WorkerRoute
 	// PythonApp serves the domain the same way from the account's Python app
 	// (gunicorn) on its unix socket, which the pyapp package manages. A domain
 	// runs one kind of app at most.

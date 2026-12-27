@@ -228,6 +228,12 @@ export const auditActionLabels: Record<string, TranslationKey> = {
     'cron_job.updated': tk('Cron job changed'),
     'cron_job.deleted': tk('Cron job deleted'),
     'cron_job.email_changed': tk('Cron output email changed'),
+    'worker.created': tk('Background process added'),
+    'worker.updated': tk('Background process changed'),
+    'worker.paused': tk('Background process paused'),
+    'worker.resumed': tk('Background process resumed'),
+    'worker.restarted': tk('Background process restarted'),
+    'worker.deleted': tk('Background process deleted'),
     'account.sftp_password_set': tk('SFTP password set'),
     'account.sftp_password_removed': tk('SFTP password removed'),
     'account.ssh_enabled': tk('SSH turned on'),
@@ -316,6 +322,7 @@ export const quotaKeys: QuotaKey[] = [
     'databases',
     'ftp_accounts',
     'cron_jobs',
+    'workers',
 ];
 
 /** Display names of the quantities a package limits. */
@@ -331,6 +338,7 @@ export const quotaLabels: Record<QuotaKey, TranslationKey> = {
     databases: tk('Databases'),
     ftp_accounts: tk('FTP accounts'),
     cron_jobs: tk('Cron jobs'),
+    workers: tk('Background processes'),
 };
 
 export function quotaLabel(key: QuotaKey): string {
@@ -442,6 +450,10 @@ export const taskActionLabels: Record<string, TranslationKey> = {
     'pyapp.restart': tk('Restart the Python app'),
     'pyapp.deprovision': tk('Stop the Python app'),
     'pyapp.check': tk('Check the Python app'),
+    'worker.apply': tk('Start the background process'),
+    'worker.restart': tk('Restart the background process'),
+    'worker.remove': tk('Stop the background process'),
+    'worker.check': tk('Check the background process'),
     'git.key': tk('Make a Git deploy key'),
     'git.deploy': tk('Deploy from Git'),
     'git.remove': tk('Remove a Git deploy key'),
@@ -465,6 +477,18 @@ export function formatDateTime(iso: string): string {
     return new Date(iso).toLocaleString(intlLocale(), {
         dateStyle: 'medium',
         timeStyle: 'short',
+    });
+}
+
+/** "Feb 5, 14:03:27" (in English): lines of a log that follow each other by seconds. */
+export function formatLogTime(iso: string): string {
+    return new Date(iso).toLocaleString(intlLocale(), {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
     });
 }
 

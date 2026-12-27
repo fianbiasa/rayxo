@@ -7,6 +7,7 @@ use App\Enums\DomainType;
 use App\Models\Domain;
 use App\Models\DomainRoute;
 use App\Models\User;
+use App\Models\Worker;
 use App\Support\NginxRules;
 use Closure;
 use Illuminate\Database\Eloquent\Collection;
@@ -86,6 +87,7 @@ class NginxRulesService
 
         $this->update($website, 'static_folders', ['static_folders' => $folders], 'domain.static_folders_changed', $actor, function (Domain $locked) use ($folders, $describe): array {
             $this->ensurePathsAreFree($locked->routes()->pluck('path')->all(), $folders, 'static_folders', __('Another website answers this path already.'));
+            $this->ensurePathsAreFree($this->workerPaths($locked), $folders, 'static_folders', __('A background process answers this path already.'));
 
             return [
                 'from' => array_map($describe, NginxRules::staticFolders($locked)),
@@ -126,6 +128,7 @@ class NginxRulesService
             $current = fn (): array => array_values($locked->routes()->with('target')->orderBy('path')->get()->map($describe)->all());
 
             $this->ensurePathsAreFree(array_column(NginxRules::staticFolders($locked), 'path'), $routes, 'routes', __('This path comes from a static folder already.'));
+            $this->ensurePathsAreFree($this->workerPaths($locked), $routes, 'routes', __('A background process answers this path already.'));
 
             $previous = $current();
 
@@ -332,6 +335,17 @@ class NginxRulesService
         ]);
 
         return $stored === [] ? null : $stored;
+    }
+
+    /**
+     * The paths the background processes of the website answer, also those
+     * that are paused: they answer them again when they are resumed.
+     *
+     * @return list<string>
+     */
+    private function workerPaths(Domain $website): array
+    {
+        return array_values($website->workers()->get()->flatMap(fn (Worker $worker): array => $worker->paths())->all());
     }
 
     /**

@@ -792,7 +792,7 @@ function RepositoryForm({
                     </div>
                     <p className="-mt-3 text-xs text-muted-foreground">
                         {t(
-                            "After each deploy, the domain's Node.js or Python app restarts, if it runs one.",
+                            "After each deploy, the domain's Node.js or Python app and its background processes restart.",
                         )}
                     </p>
 

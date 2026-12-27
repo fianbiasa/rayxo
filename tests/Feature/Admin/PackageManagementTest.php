@@ -37,7 +37,7 @@ class PackageManagementTest extends TestCase
                     ->where('limits.domains', 3)
                     ->where('limits.disk_mb', 1024)
                     ->where('limits.inodes', 50000)
-                    ->has('limits', 11)
+                    ->has('limits', 12)
                     ->where('resources', ['cpu_percent' => null, 'memory_mb' => 512, 'max_processes' => null, 'io_weight' => null])
                     ->where('ssl', true)
                     ->where('cgi', false)
@@ -78,6 +78,7 @@ class PackageManagementTest extends TestCase
                 'bandwidth_mb' => '',
                 'inodes' => '',
                 'cron_jobs' => '',
+                'workers' => '',
                 'ssl' => '0',
             ]))
             ->assertSessionHasNoErrors()
@@ -173,6 +174,7 @@ class PackageManagementTest extends TestCase
             'databases' => 5,
             'ftp_accounts' => 0,
             'cron_jobs' => 5,
+            'workers' => 2,
         ]);
 
         $this->actingAs($admin)
@@ -256,6 +258,7 @@ class PackageManagementTest extends TestCase
             'databases' => 5,
             'ftp_accounts' => 0,
             'cron_jobs' => 5,
+            'workers' => 2,
         ]);
 
         $this->actingAs(User::factory()->admin()->create())
@@ -428,6 +431,7 @@ class PackageManagementTest extends TestCase
             'databases' => '5',
             'ftp_accounts' => '0',
             'cron_jobs' => '5',
+            'workers' => '2',
             'ssl' => '1',
             ...$overrides,
         ];

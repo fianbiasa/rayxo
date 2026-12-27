@@ -11,6 +11,7 @@ use App\Enums\PythonAppStatus;
 use App\Enums\Role;
 use App\Enums\SslSource;
 use App\Enums\SslStatus;
+use App\Enums\WorkerStatus;
 use App\Enums\WwwMode;
 use App\Listeners\ApplyDomainTaskResult;
 use App\Listeners\ApplySslTaskResult;
@@ -18,6 +19,7 @@ use App\Models\Domain;
 use App\Models\ResellerSetting;
 use App\Models\UrlRedirect;
 use App\Models\User;
+use App\Models\Worker;
 use App\Rules\DocumentRoot;
 use App\Rules\ValidDomain;
 use App\Support\AccountLimits;
@@ -46,8 +48,8 @@ class DomainService
      * What the configuration of a website is made of, besides its own record.
      */
     private const AGENT_RELATIONS = [
-        'urlRedirects', 'protectedDirectories.logins', 'routes.target', 'config',
-        'parent.protectedDirectories.logins', 'parent.routes.target', 'parent.config',
+        'urlRedirects', 'protectedDirectories.logins', 'routes.target', 'workers', 'config',
+        'parent.protectedDirectories.logins', 'parent.routes.target', 'parent.workers', 'parent.config',
     ];
 
     public function __construct(
@@ -56,6 +58,7 @@ class DomainService
         private ServerSettingsService $serverSettings,
         private DnsService $dns,
         private MailService $mail,
+        private WorkerDispatcher $workers,
     ) {}
 
     /**
@@ -740,6 +743,13 @@ class DomainService
                     $this->dispatchApply($pointer, $account, $actor);
                 });
 
+            // Its background processes run the same PHP.
+            $domain->workers()
+                ->where('enabled', true)
+                ->where('status', '!=', WorkerStatus::Restoring)
+                ->orderBy('id')
+                ->each(fn (Worker $worker) => $this->workers->sync($worker, $actor));
+
             $this->audit->record('domain.php_changed', $domain, [
                 'domain' => $domain->name,
                 'php_version' => ['from' => $previous, 'to' => $version],
@@ -1347,6 +1357,9 @@ class DomainService
                 'domain' => $domain->name,
             ], $account, $actor);
         }
+
+        // So do its background processes. Their records go with the website's.
+        $domain->workers()->orderBy('id')->each(fn (Worker $worker) => $this->workers->remove($worker, $actor));
 
         $this->tasks->dispatch('web.remove_domain', [
             'username' => $account->username,

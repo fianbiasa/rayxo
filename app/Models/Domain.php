@@ -347,6 +347,16 @@ class Domain extends Model
     }
 
     /**
+     * The background processes that belong to this website.
+     *
+     * @return HasMany<Worker, $this>
+     */
+    public function workers(): HasMany
+    {
+        return $this->hasMany(Worker::class);
+    }
+
+    /**
      * The Python app this domain runs instead of PHP, if any.
      *
      * @return HasOne<PythonApp, $this>

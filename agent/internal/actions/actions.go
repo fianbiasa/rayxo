@@ -46,6 +46,7 @@ import (
 	"rayxo/agent/internal/waf"
 	"rayxo/agent/internal/webserver"
 	"rayxo/agent/internal/wordpress"
+	"rayxo/agent/internal/worker"
 )
 
 // Config is the agent's setup that methods need.
@@ -91,8 +92,9 @@ func Register(registry *rpc.Registry, config Config) {
 	nodeapps := nodeapp.New(nodeapp.DefaultConfig())
 	pyapps := pyapp.New(pyapp.DefaultConfig())
 	caches := redis.New(redis.DefaultConfig())
+	workers := worker.New(worker.DefaultConfig())
 
-	for name, method := range accountMethods(sysuser.System{}, web, nodeapps, pyapps, caches, quotas, databases, postgresdbs, jails, limits) {
+	for name, method := range accountMethods(sysuser.System{}, web, nodeapps, pyapps, workers, caches, quotas, databases, postgresdbs, jails, limits) {
 		registry.Register(name, method)
 	}
 
@@ -202,6 +204,10 @@ func Register(registry *rpc.Registry, config Config) {
 	}
 
 	for name, method := range pyappMethods(sysuser.System{}, pyapps) {
+		registry.Register(name, method)
+	}
+
+	for name, method := range workerMethods(sysuser.System{}, workers) {
 		registry.Register(name, method)
 	}
 

@@ -1,0 +1,81 @@
+# Background process {{.ID}} of account {{.User}}, copy {{.Copy}}. Written by rayxod; changes are overwritten.
+[Unit]
+Description=Background process {{.ID}} of {{.User}} (rayxo)
+# At boot after what a worker connects to; one that is not installed is left out.
+After=network.target mariadb.service postgresql.service rayxo-redis-{{.User}}.service
+ConditionPathExists={{.EnvFile}}
+# The processes of a suspended account stay stopped, also after a reboot or
+# when they are applied again; rayxod starts them when it is unsuspended.
+ConditionPathExists=!{{.SuspendedFile}}
+# Never give up on it: a worker that lost its database comes back with it.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User={{.User}}
+Group={{.User}}
+# Counts against the account's CPU and memory limits, like its PHP pools.
+Slice=rayxo-{{.User}}.slice
+WorkingDirectory={{.WorkDir}}
+# The PATH, with the PHP version of its website first, and the command; the
+# agent writes it 0600, owned by the account, as a command may hold a password.
+EnvironmentFile={{.EnvFile}}
+{{- if .Reverb}}
+# Reverb listens on a unix socket, not a TCP port, so no other tenant can
+# reach it on shared loopback. As root (+), make the shared root traversable
+# and the account's directory 2710 {{.User}}:{{.Group}}, whose setgid bit gives
+# the socket group {{.Group}}: Nginx may enter it, no other account may even
+# traverse it. The umask leaves the socket writable for that group, which a
+# connect() needs.
+#
+# Reverb puts ":<port>" behind the address it is given, also behind a socket's,
+# and Nginx cannot name a socket with a colon: a link without it leads there.
+UMask=0002
+ExecStartPre=+/usr/bin/install -d -m 0755 -o root -g root {{.SocketRoot}}
+ExecStartPre=+/usr/bin/install -d -m 2710 -o {{.User}} -g {{.Group}} {{.SocketDir}}
+ExecStartPre=+/usr/bin/rm -f {{.Socket}} {{.Socket}}:1
+ExecStartPre=+/usr/bin/ln -sT {{.SocketName}}:1 {{.Socket}}
+ExecStart={{.PHPBinary}} artisan reverb:start --host=unix://{{.Socket}} --port=1{{if .Path}} --path={{.Path}}{{end}}
+{{- else}}
+# What it writes can be read by Nginx, like what PHP and cron jobs write.
+UMask=0022
+# One argument, exactly as typed: bash runs it as a cron job's command.
+ExecStart=/bin/bash -c ${RAYXO_COMMAND}
+{{- end}}
+# A worker that ends without an error is started again too: that is how
+# queue:work --max-time and queue:restart load new code.
+Restart=always
+RestartSec=3
+# On a stop it gets SIGTERM, and this long to finish the job it is on.
+TimeoutStopSec=90
+# One noisy process must not push everything else out of the journal.
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=1000
+# It runs the account's own code, so it may not gain privileges (setuid and
+# setgid programs and file capabilities give it nothing), sees no physical
+# devices, finds /usr, /boot and /etc read-only, and cannot touch kernel
+# tunables, modules, logs, the clock, the hostname or the cgroup tree. Its home,
+# /tmp and its socket directory stay writable. Left out on purpose, as with the
+# account's apps: MemoryDenyWriteExecute (PHP's and Node.js's compilers map
+# memory they then run) and PrivateTmp (a file moved from /tmp into the home
+# would fail with EXDEV).
+NoNewPrivileges=yes
+{{- if .MailGroup}}
+# Without its setgid group postdrop cannot queue mail, so sendmail would hang;
+# the process gets the group itself, which every local user has through postdrop.
+SupplementaryGroups={{.MailGroup}}
+{{- end}}
+PrivateDevices=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target
