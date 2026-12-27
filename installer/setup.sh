@@ -1596,6 +1596,10 @@ DEBCONF
     # build-essential.
     quietly "${apt[@]}" install --no-install-recommends python3-venv python3-pip python3-dev
 
+    # setfacl gives an account its place in the folder where its apps and
+    # background processes listen (the agent's socketdir package).
+    quietly "${apt[@]}" install acl
+
     # GoAccess makes the visitor reports of websites (the agent's stats.report).
     quietly "${apt[@]}" install --no-install-recommends goaccess
 

@@ -118,7 +118,8 @@ func TestProvisionWritesEnvUnitAndStarts(t *testing.T) {
 		// only budi and Nginx can reach the socket, never another tenant.
 		"UMask=0007",
 		"ExecStartPre=+/usr/bin/install -d -m 0755 -o root -g root /run/rayxo-nodeapp",
-		"ExecStartPre=+/usr/bin/install -d -m 2710 -o budi -g rayxo-nginx /run/rayxo-nodeapp/budi",
+		"ExecStartPre=+/usr/bin/install -d -m 3772 -o root -g rayxo-nginx /run/rayxo-nodeapp/budi",
+		"ExecStartPre=+/usr/bin/setfacl -m u:budi:rwx,g::x,m::rwx /run/rayxo-nodeapp/budi",
 		"ExecStartPre=+/usr/bin/rm -f /run/rayxo-nodeapp/budi/example.com.sock",
 		// A suspended account's app does not start again, also after a reboot
 		// or a re-provision: the web server writes this file on suspend.

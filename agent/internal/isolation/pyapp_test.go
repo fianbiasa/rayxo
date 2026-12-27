@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"rayxo/agent/internal/client"
+	"rayxo/agent/internal/pyapp"
 )
 
 // flaskApp is a WSGI app that says which variable it read and which gunicorn
@@ -144,10 +145,11 @@ func TestPythonAppsServeTheirDomains(t *testing.T) {
 	}
 
 	// Only the account and Nginx may enter the folder of its sockets.
-	if got := statOf(t, "/run/rayxo-pyapp/"+site.Username); got != "2710 "+site.Username {
-		t.Errorf("/run/rayxo-pyapp/%s is %s, want 2710 owned by %s", site.Username, got, site.Username)
+	if got := statOf(t, "/run/rayxo-pyapp/"+site.Username); got != "3772 root" {
+		t.Errorf("/run/rayxo-pyapp/%s is %s, want 3772 owned by root", site.Username, got)
 	}
 
+	noLinkLeadsNginxElsewhere(t, flask)
 	restartPythonApp(t, flask)
 	suspendStopsPythonApps(t, site, apps)
 	pipWorksInTheJail(t, site)
@@ -201,6 +203,26 @@ func startPythonApp(t *testing.T, app pythonApp, phpVersion string) {
 
 	body := waitForAnswer(t, app.site.domain, "/", http.StatusOK, app.answer)
 	t.Logf("%s (%s) answers: %s", app.site.domain, app.kind, body)
+}
+
+// noLinkLeadsNginxElsewhere puts a link to a socket of the server, which only
+// Nginx may use, where the app listens. Nginx has to refuse it: the website of
+// an account may not reach what the account itself cannot, such as the app of
+// another account. The restart that follows makes the app's own socket again.
+func noLinkLeadsNginxElsewhere(t *testing.T, app pythonApp) {
+	t.Helper()
+
+	const elsewhere = "/run/rayxo/terminal.sock"
+
+	if _, err := os.Stat(elsewhere); err != nil {
+		t.Fatalf("no socket to link to: %v", err)
+	}
+
+	runAs(t, app.site, "ln", "-sfn", elsewhere, pyapp.SocketPath(pyapp.SocketRoot, app.site.Username, app.site.domain))
+
+	if status, body := get(t, app.site.domain, "/"); status != http.StatusBadGateway {
+		t.Errorf("a link of the account led Nginx to %s, which answers %d: %s", elsewhere, status, body)
+	}
 }
 
 // restartPythonApp restarts the app and proves a new gunicorn master serves
