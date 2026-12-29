@@ -200,7 +200,7 @@ function StatusPanel({ status }: { status: Status }) {
                     <SubToggle
                         label={t('Scheduled scan')}
                         description={t(
-                            'Scans every account in /home each night from between 03:30 and 04:00 (server time), and an account that was just imported or restored right away. Infected files are moved to quarantine. An account whose scan stops with an error is scanned once more 15 minutes after the others.',
+                            'Scans every account in /home each night, starting between 03:30 and 04:00 (server time), and an account that was just imported or restored right away. Infected files are moved to quarantine. An account whose scan stops with an error is scanned once more 15 minutes after the others.',
                         )}
                         field="scheduled"
                         base={base}
@@ -273,7 +273,7 @@ function LastScan({ scan }: { scan: ScanRun }) {
         case 'retrying':
             badge = <StatusBadge status="suspended" label={t('Retrying')} />;
             text = t(
-                'These accounts were not scanned to the end and are scanned once more 15 minutes after the others: :accounts. The first error was: :error',
+                'These accounts were not scanned to the end and are scanned once more 15 minutes after the others: :accounts (first error: :error).',
                 { accounts, error: scan.error },
             );
             break;
@@ -282,7 +282,7 @@ function LastScan({ scan }: { scan: ScanRun }) {
             text =
                 scan.failed.length > 0
                     ? t(
-                          'The scan at :time could not scan these accounts to the end, also on a second try: :accounts. The others were scanned. The first error was: :error',
+                          'The scan at :time could not scan these accounts to the end, also on a second try: :accounts (first error: :error). The others were scanned.',
                           { time, accounts, error: scan.error },
                       )
                     : t('The scan at :time stopped before it was done.', {
