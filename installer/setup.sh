@@ -136,8 +136,9 @@ readonly RELEASE_SIGNING_FPR='5D86B590BE967DF1932D97B9349BCB654A86560D'
 # whole TTL), so a check that fails with one asks the next before failing.
 readonly DNS_RESOLVERS=("https://cloudflare-dns.com/dns-query" "https://dns.google/resolve")
 # The addresses Cloudflare's proxy reaches websites from
-# (https://www.cloudflare.com/ips/); a sign-in through it is not counted by
-# fail2ban, which would otherwise block Cloudflare itself.
+# (https://www.cloudflare.com/ips/). Nginx believes these, and no others, who
+# the visitor is (cloudflare_visitors), and a WordPress sign-in through them is
+# not counted by fail2ban (wordpress_login_map).
 readonly CLOUDFLARE_RANGES=(
     173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18
     108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17
@@ -3103,12 +3104,14 @@ F2B_WORDPRESS
 # Sign-ins to WordPress and its XML-RPC: every website logs these POSTs to
 # one more file as well (the agent's vhost template, if=$rayxo_wordpress_login),
 # which fail2ban's wordpress-hard jail reads, so it never has to go through
-# all the traffic of every website. A request through Cloudflare comes from
-# Cloudflare's address, not the visitor's; those are left out, so the jail
-# never blocks Cloudflare (and every website behind it). Nginx config for
-# the http block, written into conf.d/rayxo-sites.conf by configure_web.
+# all the traffic of every website. A sign-in through Cloudflare is left out:
+# its connection is Cloudflare's, so blocking the visitor's address in the
+# firewall would not stop it. $realip_remote_addr is the address the
+# connection came from; $remote_addr is the visitor's (cloudflare_visitors).
+# Nginx config for the http block, written into conf.d/rayxo-sites.conf by
+# configure_web.
 wordpress_login_map() {
-    printf '\ngeo $rayxo_cloudflare {\n'
+    printf '\ngeo $realip_remote_addr $rayxo_cloudflare {\n'
     printf '    default 0;\n'
     local range
     for range in "${CLOUDFLARE_RANGES[@]}"; do
@@ -3119,6 +3122,35 @@ wordpress_login_map() {
     printf '    default 0;\n'
     printf '    "~^0:POST:/(?:.*/)?(?:wp-login|xmlrpc)\\.php$" 1;\n'
     printf '}\n'
+}
+
+# The visitors of websites behind Cloudflare's proxy. Their requests come from
+# Cloudflare's addresses, with the visitor's own in CF-Connecting-IP, which
+# Cloudflare always sets itself. Nginx takes that as the address of the
+# visitor, so the logs, the visitor statistics, .htaccess rules, PHP and the
+# accounts' apps have the right one. From any other address the header means
+# nothing: a visitor could write anything in it. Nginx config for the http
+# block, written into conf.d/rayxo-sites.conf by configure_web.
+cloudflare_visitors() {
+    printf '\n'
+    printf 'set_real_ip_from %s;\n' "${CLOUDFLARE_RANGES[@]}"
+    printf 'real_ip_header CF-Connecting-IP;\n'
+}
+
+# The file in which the admin already tells Nginx which proxies to believe,
+# for all websites; nothing when there is none. Theirs stays the only one: Nginx
+# does not start with two real_ip_header lines in the http block, and ours
+# would change what theirs does.
+own_real_ip_config() {
+    local dir="${1:-/etc/nginx}" file
+
+    for file in "$dir/nginx.conf" "$dir"/conf.d/*.conf; do
+        if [[ "$file" != */rayxo-sites.conf ]] &&
+            grep -Eqs '^[[:space:]]*(real_ip_header|set_real_ip_from)[[:space:]]' "$file"; then
+            printf '%s\n' "$file"
+            return 0
+        fi
+    done
 }
 
 # The filter of the wordpress-hard jail, for the log Nginx writes in its
@@ -3994,6 +4026,12 @@ CONF
 CONF
     quietly a2enconf -q rayxo-modsec
 
+    local own_real_ip
+    own_real_ip="$(own_real_ip_config)"
+    if [[ -n "$own_real_ip" ]]; then
+        info "Alamat asli pengunjung di belakang proxy: memakai setelanmu di $own_real_ip"
+    fi
+
     {
         printf '# Managed by rayxo setup.sh: customer websites, one file per domain,\n'
         printf '# written by the agent (rayxod).\n'
@@ -4022,6 +4060,10 @@ CONF
         printf '}\n'
 
         wordpress_login_map
+
+        if [[ -z "$own_real_ip" ]]; then
+            cloudflare_visitors
+        fi
 
         # Room for long domain names (253 characters plus "www.") and many
         # websites; with the defaults, nginx -t fails on a long name.

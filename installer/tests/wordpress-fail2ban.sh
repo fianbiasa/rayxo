@@ -29,6 +29,10 @@ for range in 104.16.0.0/13 2606:4700::/32; do
     grep -qF "    $range 1;" <<<"$map" || fail "the geo block does not hold Cloudflare's $range"
 done
 
+# By the address of the connection: $remote_addr is the visitor's by then.
+grep -qF 'geo $realip_remote_addr $rayxo_cloudflare {' <<<"$map" \
+    || fail "the geo block does not go by the address the connection came from"
+
 grep -qF 'map "$rayxo_cloudflare:$request_method:$uri" $rayxo_wordpress_login {' <<<"$map" \
     || fail "the map does not key on Cloudflare, the method and the URI"
 
