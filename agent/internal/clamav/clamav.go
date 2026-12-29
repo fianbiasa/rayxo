@@ -11,11 +11,13 @@ package clamav
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -23,11 +25,10 @@ import (
 )
 
 const (
-	systemctlProgram  = "/usr/bin/systemctl"
-	journalctlProgram = "/usr/bin/journalctl"
-	freshclamProgram  = "/usr/bin/freshclam"
-	clamdscanProgram  = "/usr/bin/clamdscan"
-	rspamadmProgram   = "/usr/bin/rspamadm"
+	systemctlProgram = "/usr/bin/systemctl"
+	freshclamProgram = "/usr/bin/freshclam"
+	clamdscanProgram = "/usr/bin/clamdscan"
+	rspamadmProgram  = "/usr/bin/rspamadm"
 
 	clamdService     = "clamav-daemon.service"
 	clamdSocket      = "clamav-daemon.socket"
@@ -53,13 +54,24 @@ const (
 	prodScanLog       = prodLogDir + "/scan.log"
 	prodOnAccessLog   = prodLogDir + "/onaccess.log"
 
+	// prodScanRecord is what the scheduled scan writes down about itself.
+	prodScanRecord = "/var/lib/rayxo/clamav/scan.json"
+
+	// clamdConfig is clamd's configuration, which clamdscan reads as well.
+	clamdConfig = "/etc/clamav/clamd.conf"
+
 	stagingName = "staging"
 	logsName    = "logs"
 
 	// The source that put a file in quarantine.
-	sourceOnDemand  = "on-demand"
 	sourceScheduled = "scheduled"
 	sourceOnAccess  = "on-access"
+
+	// SourceOnDemand: an administrator scanned a folder.
+	SourceOnDemand = "on-demand"
+	// SourceRestore: the scan of an account that was just imported or
+	// restored.
+	SourceRestore = "restore"
 
 	// SourceMalwareCheck: an administrator moved a file the malware check
 	// (package malware) had found.
@@ -79,38 +91,28 @@ clamav {
 }
 `
 
-// scanServiceUnit scans every account home on a timer, moving infected files
-// to the quarantine staging area and logging each move, so the agent can
-// reconcile them into the quarantine index with their original path and virus.
-// Exit status 1 (viruses found) is still a successful run. clamdscan runs
-// through "rayxo clamav-scan", so sockets and FIFOs in a home folder, which it
-// cannot scan, do not fail the run (see ScanMain). A run that stops with an
-// error (status 2, such as a lost connection to clamd) runs once more 15
-// minutes later: the start limit lets the timer's start and one retry
-// through, and a retry that fails too leaves the unit failed until the next
-// night.
+// scanServiceUnit scans every home folder, on a timer or when an administrator
+// starts it, moving infected files to the quarantine staging area and logging
+// each move, so the agent can reconcile them into the quarantine index with
+// their original path and virus. rayxo clamav-scan scans the home folders one
+// by one and tries those that fail once more, so systemd does not have to
+// restart it. Exit status 1 (viruses found) is a successful run.
 //
-// The scan yields the disk to everything else but is never starved of it:
-// clamd quietly ends a scan session once clamdscan has sent it no file for
-// ReadTimeout, and an idle-class walk of /home could wait that long on a busy
-// disk.
+// The scan yields the disk to everything else but is never starved of it, as
+// clamd ends a session in which it gets no file for ReadTimeout.
 const scanServiceUnit = `# Written by rayxod; changes are overwritten.
 [Unit]
 Description=RAYXO ClamAV scheduled scan of /home
 After=clamav-daemon.service
 Requires=clamav-daemon.service
 ConditionPathExistsGlob=/var/lib/clamav/*.c?d
-StartLimitIntervalSec=6h
-StartLimitBurst=2
 
 [Service]
 Type=oneshot
 ExecStartPre=/usr/bin/install -d -m 0750 ` + prodStagingDir + `
 ExecStartPre=/usr/bin/install -d -m 0750 ` + prodLogDir + `
-ExecStart=` + rayxoProgram + ` ` + ScanCommand + ` --fdpass --multiscan --move=` + prodStagingDir + ` --log=` + prodScanLog + ` /home
+ExecStart=` + rayxoProgram + ` ` + ScanCommand + ` ` + recordOption + prodScanRecord + ` ` + retryOption + `15m --fdpass --multiscan --move=` + prodStagingDir + ` --log=` + prodScanLog + ` /home
 SuccessExitStatus=0 1
-Restart=on-failure
-RestartSec=15min
 Nice=15
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7
@@ -167,6 +169,7 @@ type Config struct {
 	DatabaseDir   string // /var/lib/clamav
 	QuarantineDir string // /var/lib/rayxo/clamav/quarantine
 	HomeDir       string // /home
+	ScanRecord    string // /var/lib/rayxo/clamav/scan.json
 	Run           func(ctx context.Context, program string, args ...string) ([]byte, error)
 }
 
@@ -175,10 +178,11 @@ func DefaultConfig() Config {
 	return Config{
 		RspamdLocalD:  "/etc/rspamd/local.d",
 		UnitDir:       "/etc/systemd/system",
-		ClamdConf:     "/etc/clamav/clamd.conf",
+		ClamdConf:     clamdConfig,
 		DatabaseDir:   "/var/lib/clamav",
 		QuarantineDir: "/var/lib/rayxo/clamav/quarantine",
 		HomeDir:       "/home",
+		ScanRecord:    prodScanRecord,
 		Run:           runner.Run,
 	}
 }
@@ -220,16 +224,18 @@ const (
 	ScanNever = "never"
 	// ScanRunning: a run is scanning now.
 	ScanRunning = "running"
-	// ScanRetrying: a run stopped with an error and waits for its retry.
+	// ScanRetrying: the run waits to scan the home folders again whose scan
+	// stopped with an error.
 	ScanRetrying = "retrying"
 	// ScanSucceeded: the run finished, with or without viruses found.
 	ScanSucceeded = "succeeded"
-	// ScanFailed: the run stopped with an error, on its retry too.
+	// ScanFailed: the run stopped, or some home folders were not scanned to
+	// their end, on the second try either.
 	ScanFailed = "failed"
 )
 
-// ScanRun is the last run of the scheduled scan, as systemd and the journal
-// tell it.
+// ScanRun is the last run of the scheduled scan, as systemd and the scan's own
+// record tell it.
 type ScanRun struct {
 	State string `json:"state"`
 	// StartedAt and FinishedAt are Unix seconds; 0 when not known.
@@ -237,8 +243,14 @@ type ScanRun struct {
 	FinishedAt int64 `json:"finished_at"`
 	// Infected is how many infected files the run found; -1 when not known.
 	Infected int `json:"infected"`
-	// Error is the first error clamdscan printed, in a run that stopped.
-	Error string `json:"error"`
+	// Accounts is how many home folders there are, and Done how many of them
+	// were scanned.
+	Accounts int `json:"accounts"`
+	Done     int `json:"done"`
+	// Failed lists the home folders that were not scanned to their end, and
+	// Error is why the first was not.
+	Failed []string `json:"failed"`
+	Error  string   `json:"error"`
 }
 
 // Detection is one infected file found by a scan.
@@ -249,6 +261,8 @@ type Detection struct {
 
 // ScanResult is the outcome of an on-demand scan.
 type ScanResult struct {
+	// Started: the scan goes on in the background; the status tells how.
+	Started  bool        `json:"started"`
 	Clean    bool        `json:"clean"`
 	Infected []Detection `json:"infected"`
 }
@@ -362,10 +376,10 @@ func (m *Manager) RefreshUnits(ctx context.Context) error {
 	return nil
 }
 
-// lastScan reads the scheduled scan's last run from systemd, and the run's
-// summary and first error from the journal.
+// lastScan reads the scheduled scan's last run from systemd, and how it went
+// from the scan's record.
 func (m *Manager) lastScan(ctx context.Context) ScanRun {
-	run := ScanRun{State: ScanNever, Infected: -1}
+	run := ScanRun{State: ScanNever, Infected: -1, Failed: []string{}}
 
 	out, err := m.cfg.Run(ctx, systemctlProgram, "show", scanService, "--timestamp=unix",
 		"--property=ActiveState,SubState,ExecMainStatus,ExecMainStartTimestamp,ExecMainExitTimestamp")
@@ -380,53 +394,37 @@ func (m *Manager) lastScan(ctx context.Context) ScanRun {
 		return run
 	}
 
+	// An older one belongs to an earlier run.
+	record, err := readRecord(m.cfg.ScanRecord)
+	known := err == nil && record.StartedAt >= run.StartedAt
+
+	if known {
+		run.Infected, run.Accounts, run.Done = record.Infected, record.Accounts, record.Done
+
+		for _, failure := range record.Failed {
+			run.Failed = append(run.Failed, failure.Account)
+			run.Error = cmp.Or(run.Error, failure.Error)
+		}
+	}
+
 	switch {
-	case props["SubState"] == "auto-restart":
+	case known && record.Retrying && props["ActiveState"] == "activating":
 		run.State = ScanRetrying
+
+		return run
 	case props["ActiveState"] == "activating" || props["ActiveState"] == "deactivating":
 		run.State = ScanRunning
 
 		return run
-	case props["ActiveState"] == "failed":
-		run.State = ScanFailed
-	case props["ExecMainStatus"] == "0" || props["ExecMainStatus"] == "1":
+	case props["ActiveState"] != "failed" && (props["ExecMainStatus"] == "0" || props["ExecMainStatus"] == "1"):
 		run.State = ScanSucceeded
 	default:
 		run.State = ScanFailed
 	}
 
 	run.FinishedAt = unixTime(props["ExecMainExitTimestamp"])
-	run.Infected, run.Error = m.scanOutput(ctx, run.StartedAt)
 
 	return run
-}
-
-// scanOutput reads clamdscan's "Infected files: N" summary and its first
-// "ERROR:" line from the journal of the run started at since.
-func (m *Manager) scanOutput(ctx context.Context, since int64) (int, string) {
-	out, err := m.cfg.Run(ctx, journalctlProgram, "--unit="+scanService,
-		"--since=@"+strconv.FormatInt(since, 10), "--output=cat", "--no-pager", "--quiet")
-	if err != nil {
-		return -1, ""
-	}
-
-	infected, scanError := -1, ""
-
-	for _, line := range strings.Split(string(out), "\n") {
-		line = strings.TrimSpace(line)
-
-		if count, found := strings.CutPrefix(line, "Infected files:"); found {
-			if n, err := strconv.Atoi(strings.TrimSpace(count)); err == nil {
-				infected = n
-			}
-		}
-
-		if message, found := strings.CutPrefix(line, "ERROR:"); found && scanError == "" {
-			scanError = strings.TrimSpace(message)
-		}
-	}
-
-	return infected, scanError
 }
 
 // parseProperties reads the "Key=value" lines of systemctl show.
@@ -458,33 +456,48 @@ func unixTime(value string) int64 {
 	return parsed
 }
 
-// Scan runs clamd over path and returns the infected files. It does not move
-// or delete anything.
-func (m *Manager) Scan(ctx context.Context, path string) (ScanResult, error) {
-	// With the summary: only its error count tells a failed scan from one
-	// that skipped files it cannot scan.
-	out, err := m.cfg.Run(ctx, clamdscanProgram, "--fdpass", "--multiscan", path)
-
-	// clamdscan exits 0 (clean), 1 (viruses found) or 2 (error), also when
-	// its only errors were sockets or FIFOs, which it skips.
-	switch runner.ExitCode(err) {
-	case -1:
-		if err != nil {
-			return ScanResult{}, fmt.Errorf("scan %s: %w", path, err)
-		}
-	case 0, 1:
-		// 0 clean, 1 found: both are a completed scan.
-	case 2:
-		if _, only := onlyUnscannable(out, nil); !only {
-			return ScanResult{}, fmt.Errorf("scan %s: %w", path, err)
-		}
-	default:
-		return ScanResult{}, fmt.Errorf("scan %s: %w", path, err)
+// StartScan starts the scan of all home folders in the background, unless it
+// runs. It takes too long to wait for on a server with many accounts.
+func (m *Manager) StartScan(ctx context.Context) error {
+	if err := m.writeUnit(ctx, scanService, scanServiceUnit); err != nil {
+		return err
 	}
 
-	infected := parseDetections(out)
+	return m.systemctl(ctx, "start", "--no-block", scanService)
+}
 
-	return ScanResult{Clean: len(infected) == 0, Infected: infected}, nil
+// Scan runs clamd over path and returns the infected files, with the error of a
+// scan that did not get to the end. It does not move or delete anything.
+func (m *Manager) Scan(ctx context.Context, path string) (ScanResult, error) {
+	options, cleanup, err := withoutDepthLimit([]string{"--config-file=" + m.cfg.ClamdConf, "--fdpass", "--multiscan"})
+	if err != nil {
+		return ScanResult{}, err
+	}
+	defer cleanup()
+
+	var infected []Detection
+
+	err = scanPath(path, maxSession, func(paths []string) error {
+		// With the summary: only its error count tells a failed scan from one
+		// that skipped files it cannot scan.
+		out, err := m.cfg.Run(ctx, clamdscanProgram, slices.Concat(options, paths)...)
+
+		code := 0
+		if err != nil {
+			if code = runner.ExitCode(err); code < 0 {
+				return err
+			}
+		}
+
+		infected = append(infected, parseDetections(out)...)
+
+		return scanError(code, out, nil)
+	})
+	if err != nil {
+		err = fmt.Errorf("scan %s: %w", path, err)
+	}
+
+	return ScanResult{Clean: err == nil && len(infected) == 0, Infected: infected}, err
 }
 
 // ensureDatabase downloads the signature database with a one-shot freshclam

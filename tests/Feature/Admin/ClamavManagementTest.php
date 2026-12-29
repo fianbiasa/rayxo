@@ -73,6 +73,20 @@ class ClamavManagementTest extends TestCase
         $this->assertDatabaseHas(AuditLog::class, ['action' => 'server.clamav_scanned']);
     }
 
+    public function test_a_scan_of_all_accounts_is_only_started()
+    {
+        $this->app->instance(AgentClient::class, new FakeAgentClient);
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)
+            ->post(route('admin.antivirus.scan'), ['path' => '/home'])
+            ->assertSessionHasNoErrors()
+            ->assertInertiaFlash('toast.message', 'The scan of all accounts has started; this page shows how it goes.');
+
+        // Nothing is known yet about viruses.
+        $this->assertSame(['path' => '/home'], AuditLog::query()->where('action', 'server.clamav_scanned')->sole()->changes);
+    }
+
     public function test_scan_rejects_a_path_outside_home()
     {
         $agent = $this->app->instance(AgentClient::class, new FakeAgentClient);

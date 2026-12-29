@@ -79,7 +79,7 @@ final class FakeAgentClient implements AgentClient
                 ? $this->firewallReport($params)
                 : $this->firewallReport(['enabled' => false]),
             'firewall.confirm', 'firewall.cancel' => $this->firewallReport(null),
-            'clamav.status' => ['enabled' => false, 'running' => false, 'database' => true, 'email' => false, 'on_access' => false, 'scheduled' => false, 'scan' => ['state' => 'never', 'started_at' => 0, 'finished_at' => 0, 'infected' => -1, 'error' => ''], 'simulated' => true],
+            'clamav.status' => ['enabled' => false, 'running' => false, 'database' => true, 'email' => false, 'on_access' => false, 'scheduled' => false, 'scan' => ['state' => 'never', 'started_at' => 0, 'finished_at' => 0, 'infected' => -1, 'accounts' => 0, 'done' => 0, 'failed' => [], 'error' => ''], 'simulated' => true],
             'clamav.apply' => [
                 'enabled' => ($params['enabled'] ?? false) === true,
                 'running' => ($params['enabled'] ?? false) === true,
@@ -89,7 +89,7 @@ final class FakeAgentClient implements AgentClient
                 'scheduled' => ($params['scheduled'] ?? false) === true,
                 'simulated' => true,
             ],
-            'clamav.scan' => ['clean' => true, 'infected' => [], 'simulated' => true],
+            'clamav.scan' => ['started' => ($params['path'] ?? '') === '/home', 'clean' => true, 'infected' => [], 'simulated' => true],
             'clamav.quarantine.list' => ['entries' => [], 'simulated' => true],
             'clamav.quarantine.restore', 'clamav.quarantine.delete' => ['simulated' => true],
             'security.job' => ['job' => null, 'simulated' => true],

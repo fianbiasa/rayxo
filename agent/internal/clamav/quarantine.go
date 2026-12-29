@@ -32,7 +32,7 @@ type QuarantineEntry struct {
 	Owner         string `json:"owner"`
 	Virus         string `json:"virus"`
 	QuarantinedAt string `json:"quarantined_at"` // RFC3339
-	Source        string `json:"source"`         // on-demand | scheduled | on-access | malware-check
+	Source        string `json:"source"`         // on-demand | scheduled | on-access | restore | malware-check
 }
 
 func (m *Manager) storeDir() string   { return m.cfg.QuarantineDir }
@@ -49,14 +49,12 @@ func (m *Manager) filePath(id string) string    { return filepath.Join(m.storeDi
 // ScanAndQuarantine scans path, moves every infected file into quarantine with
 // its provenance, and returns the detections (their File is the original path).
 func (m *Manager) ScanAndQuarantine(ctx context.Context, path, source string) (ScanResult, error) {
-	result, err := m.Scan(ctx, path)
-	if err != nil {
-		return ScanResult{}, err
-	}
+	result, scanErr := m.Scan(ctx, path)
 
-	// A file that cannot be moved, such as one its account goes on writing to,
-	// must not keep the others where they are.
-	var failed []error
+	// Neither a scan that stopped before its end nor a file that cannot be
+	// moved, such as one its account goes on writing to, must keep the others
+	// where they are.
+	failed := []error{scanErr}
 
 	for _, d := range result.Infected {
 		if err := m.QuarantineFile(d.File, d.Virus, source, nil); err != nil {
@@ -64,8 +62,8 @@ func (m *Manager) ScanAndQuarantine(ctx context.Context, path, source string) (S
 		}
 	}
 
-	if len(failed) > 0 {
-		return ScanResult{}, errors.Join(failed...)
+	if err := errors.Join(failed...); err != nil {
+		return ScanResult{}, err
 	}
 
 	return result, nil

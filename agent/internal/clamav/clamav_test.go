@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -14,9 +15,8 @@ type recorder struct {
 	calls   [][]string
 	scanOut []byte
 	scanErr error
-	// showOut is what systemctl show prints; journalOut what journalctl does.
-	showOut    []byte
-	journalOut []byte
+	// showOut is what systemctl show prints.
+	showOut []byte
 }
 
 func (r *recorder) run(_ context.Context, program string, args ...string) ([]byte, error) {
@@ -26,8 +26,6 @@ func (r *recorder) run(_ context.Context, program string, args ...string) ([]byt
 		return r.scanOut, r.scanErr
 	case strings.HasSuffix(program, "systemctl") && len(args) > 0 && args[0] == "show":
 		return r.showOut, nil
-	case strings.HasSuffix(program, "journalctl"):
-		return r.journalOut, nil
 	}
 
 	return nil, nil
@@ -50,24 +48,6 @@ func readUnitFile(t *testing.T, m *Manager, name string) string {
 	return string(content)
 }
 
-func TestScheduledScanRunsOnceMoreAfterAFailedRun(t *testing.T) {
-	m, _ := newManager(t)
-
-	if err := m.Apply(context.Background(), Settings{Enabled: true, Scheduled: true}); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-
-	unit := readUnitFile(t, m, scanService)
-
-	// The timer's start and one retry fit the start limit; status 1 (viruses
-	// found) is a finished run, not a failure to retry.
-	for _, want := range []string{"Restart=on-failure", "RestartSec=15min", "StartLimitBurst=2", "SuccessExitStatus=0 1"} {
-		if !strings.Contains(unit, want) {
-			t.Errorf("the scan unit lacks %q", want)
-		}
-	}
-}
-
 func TestScheduledScanSkipsSocketsAndIsNotStarvedOfTheDisk(t *testing.T) {
 	m, _ := newManager(t)
 
@@ -79,9 +59,10 @@ func TestScheduledScanSkipsSocketsAndIsNotStarvedOfTheDisk(t *testing.T) {
 
 	// clamdscan runs through rayxo clamav-scan, whose verdict ignores
 	// sockets and FIFOs, at the lowest best-effort disk priority: an idle
-	// one could stall the walk until clamd drops the session.
-	want := "ExecStart=/usr/local/rayxo/bin/rayxo clamav-scan --fdpass --multiscan --move=" + prodStagingDir + " --log=" + prodScanLog + " /home\n"
-	for _, line := range []string{want, "IOSchedulingClass=best-effort\n", "IOSchedulingPriority=7\n"} {
+	// one could stall the walk until clamd drops the session. Status 1 (viruses
+	// found) is a finished run.
+	want := "ExecStart=/usr/local/rayxo/bin/rayxo clamav-scan --record=/var/lib/rayxo/clamav/scan.json --retry-after=15m --fdpass --multiscan --move=" + prodStagingDir + " --log=" + prodScanLog + " /home\n"
+	for _, line := range []string{want, "SuccessExitStatus=0 1\n", "IOSchedulingClass=best-effort\n", "IOSchedulingPriority=7\n"} {
 		if !strings.Contains(unit, line) {
 			t.Errorf("the scan unit lacks %q", line)
 		}
@@ -89,6 +70,32 @@ func TestScheduledScanSkipsSocketsAndIsNotStarvedOfTheDisk(t *testing.T) {
 
 	if strings.Contains(unit, "IOSchedulingClass=idle") {
 		t.Error("the scan unit still runs at the idle disk priority")
+	}
+
+	// The scan tries again by itself, and only what failed.
+	if strings.Contains(unit, "Restart=") {
+		t.Error("systemd still runs the whole scan again")
+	}
+}
+
+func TestStartScanRunsTheScheduledScanInTheBackground(t *testing.T) {
+	m, rec := newManager(t)
+
+	if err := m.StartScan(context.Background()); err != nil {
+		t.Fatalf("StartScan: %v", err)
+	}
+
+	if got := readUnitFile(t, m, scanService); got != scanServiceUnit {
+		t.Errorf("the scan unit is not there:\n%s", got)
+	}
+
+	if !rec.ran("daemon-reload") || !rec.ran("start --no-block "+scanService) {
+		t.Errorf("the scan was not started: %v", rec.calls)
+	}
+
+	// The nightly scan stays off when the administrator has it off.
+	if rec.ran(scanTimer) {
+		t.Errorf("the timer was touched: %v", rec.calls)
 	}
 }
 
@@ -147,45 +154,64 @@ func TestRefreshUnitsLeavesCurrentUnitsAlone(t *testing.T) {
 }
 
 func TestStatusReportsTheLastScheduledScan(t *testing.T) {
-	const journal = "LibClamAV Warning: cli_realpath: Invalid arguments.\n" +
-		"ERROR: Communication error\n" +
-		"LibClamAV Error: File tree walk aborted.\n" +
-		"----------- SCAN SUMMARY -----------\n" +
-		"Infected files: 0\n"
+	failed := []scanFailure{{"budi", "Communication error"}, {"citra", "clamdscan ended with exit status 2"}}
 
 	cases := []struct {
-		name    string
-		show    string
-		journal string
-		want    ScanRun
+		name   string
+		show   string
+		record *scanRecord
+		want   ScanRun
 	}{
 		{
-			name:    "failed on its retry too",
-			show:    "ActiveState=failed\nSubState=failed\nExecMainStatus=2\nExecMainStartTimestamp=@1764448468\nExecMainExitTimestamp=@1764450752\n",
-			journal: journal,
-			want:    ScanRun{State: ScanFailed, StartedAt: 1764448468, FinishedAt: 1764450752, Infected: 0, Error: "Communication error"},
+			name:   "two accounts failed on their second try too",
+			show:   "ActiveState=failed\nSubState=failed\nExecMainStatus=2\nExecMainStartTimestamp=@1764448468\nExecMainExitTimestamp=@1764450752\n",
+			record: &scanRecord{StartedAt: 1764448469, FinishedAt: 1764450752, Accounts: 40, Done: 38, Infected: 1, Failed: failed},
+			want: ScanRun{
+				State: ScanFailed, StartedAt: 1764448468, FinishedAt: 1764450752, Infected: 1,
+				Accounts: 40, Done: 38, Failed: []string{"budi", "citra"}, Error: "Communication error",
+			},
 		},
 		{
-			name:    "waiting for its retry",
-			show:    "ActiveState=activating\nSubState=auto-restart\nExecMainStatus=2\nExecMainStartTimestamp=@1764448468\nExecMainExitTimestamp=@1764450752\n",
-			journal: journal,
-			want:    ScanRun{State: ScanRetrying, StartedAt: 1764448468, FinishedAt: 1764450752, Infected: 0, Error: "Communication error"},
+			name:   "waiting for the second try",
+			show:   "ActiveState=activating\nSubState=start\nExecMainStatus=0\nExecMainStartTimestamp=@1764448468\nExecMainExitTimestamp=\n",
+			record: &scanRecord{StartedAt: 1764448468, Retrying: true, Accounts: 40, Done: 38, Failed: failed},
+			want: ScanRun{
+				State: ScanRetrying, StartedAt: 1764448468, Accounts: 40, Done: 38,
+				Failed: []string{"budi", "citra"}, Error: "Communication error",
+			},
 		},
 		{
-			name: "running",
-			show: "ActiveState=activating\nSubState=start\nExecMainStatus=0\nExecMainStartTimestamp=@1764448468\nExecMainExitTimestamp=\n",
-			want: ScanRun{State: ScanRunning, StartedAt: 1764448468, Infected: -1},
+			name:   "running",
+			show:   "ActiveState=activating\nSubState=start\nExecMainStatus=0\nExecMainStartTimestamp=@1764448468\nExecMainExitTimestamp=\n",
+			record: &scanRecord{StartedAt: 1764448468, Accounts: 40, Done: 12},
+			want:   ScanRun{State: ScanRunning, StartedAt: 1764448468, Accounts: 40, Done: 12, Failed: []string{}},
 		},
 		{
-			name:    "finished with viruses found",
-			show:    "ActiveState=inactive\nSubState=dead\nExecMainStatus=1\nExecMainStartTimestamp=@1764448468\nExecMainExitTimestamp=@1764450752\n",
-			journal: "/home/budi/x.php: Eicar-Signature FOUND\nInfected files: 2\n",
-			want:    ScanRun{State: ScanSucceeded, StartedAt: 1764448468, FinishedAt: 1764450752, Infected: 2},
+			name:   "finished with viruses found",
+			show:   "ActiveState=inactive\nSubState=dead\nExecMainStatus=1\nExecMainStartTimestamp=@1764448468\nExecMainExitTimestamp=@1764450752\n",
+			record: &scanRecord{StartedAt: 1764448468, FinishedAt: 1764450752, Accounts: 40, Done: 40, Infected: 2},
+			want:   ScanRun{State: ScanSucceeded, StartedAt: 1764448468, FinishedAt: 1764450752, Infected: 2, Accounts: 40, Done: 40, Failed: []string{}},
+		},
+		{
+			name: "killed while it waited for the second try",
+			show: "ActiveState=failed\nSubState=failed\nExecMainStatus=9\nExecMainStartTimestamp=@1764448468\nExecMainExitTimestamp=@1764450752\n",
+			// What was not scanned stays known.
+			record: &scanRecord{StartedAt: 1764448468, Retrying: true, Accounts: 2, Done: 1, Failed: failed[:1]},
+			want: ScanRun{
+				State: ScanFailed, StartedAt: 1764448468, FinishedAt: 1764450752,
+				Accounts: 2, Done: 1, Failed: []string{"budi"}, Error: "Communication error",
+			},
+		},
+		{
+			name:   "the record is of an earlier run",
+			show:   "ActiveState=failed\nSubState=failed\nExecMainStatus=2\nExecMainStartTimestamp=@1764448468\nExecMainExitTimestamp=@1764450752\n",
+			record: &scanRecord{StartedAt: 1764362068, FinishedAt: 1764364352, Accounts: 40, Done: 40},
+			want:   ScanRun{State: ScanFailed, StartedAt: 1764448468, FinishedAt: 1764450752, Infected: -1, Failed: []string{}},
 		},
 		{
 			name: "never run since the server started",
 			show: "ActiveState=inactive\nSubState=dead\nExecMainStatus=0\nExecMainStartTimestamp=\nExecMainExitTimestamp=\n",
-			want: ScanRun{State: ScanNever, Infected: -1},
+			want: ScanRun{State: ScanNever, Infected: -1, Failed: []string{}},
 		},
 	}
 
@@ -193,18 +219,18 @@ func TestStatusReportsTheLastScheduledScan(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			m, rec := newManager(t)
 			rec.showOut = []byte(c.show)
-			rec.journalOut = []byte(c.journal)
+
+			if c.record != nil {
+				homeScan{record: m.cfg.ScanRecord, stderr: t.Output()}.save(*c.record)
+			}
 
 			status, err := m.Status(context.Background())
 			if err != nil {
 				t.Fatalf("Status: %v", err)
 			}
 
-			if status.Scan != c.want {
+			if !reflect.DeepEqual(status.Scan, c.want) {
 				t.Errorf("scan = %+v, want %+v", status.Scan, c.want)
-			}
-			if c.want.FinishedAt != 0 && !rec.ran("--since=@1764448468") {
-				t.Error("the journal was not read from the run's start")
 			}
 		})
 	}
@@ -251,6 +277,7 @@ func newManager(t *testing.T) (*Manager, *recorder) {
 		DatabaseDir:   dbDir,
 		QuarantineDir: filepath.Join(base, "quar"),
 		HomeDir:       filepath.Join(base, "home"),
+		ScanRecord:    filepath.Join(base, "scan.json"),
 		Run:           rec.run,
 	})
 
@@ -410,5 +437,13 @@ func TestScanFailsWhenClamdHangsUpAfterASocket(t *testing.T) {
 
 	if res, err := m.Scan(context.Background(), "/home/budi"); err == nil {
 		t.Errorf("a scan that stopped early completed: %+v", res)
+	}
+
+	// Also after it had found a virus, when clamdscan exits 1.
+	rec.scanOut = []byte("/home/budi/x.php: Eicar-Test-Signature FOUND\n" + walkAborted + "Infected files: 1\n")
+	rec.scanErr = &runner.Error{Program: clamdscanProgram, ExitCode: 1}
+
+	if res, err := m.Scan(context.Background(), "/home/budi"); err == nil || len(res.Infected) != 1 {
+		t.Errorf("a scan that stopped early after a virus: %+v, %v", res, err)
 	}
 }

@@ -25,8 +25,8 @@ import (
 // command of the scheduled ClamAV scan, rayxo clamav-scan, with clamdscan
 // against a clamd of its own. A home folder whose only unscannable files are
 // a socket and a FIFO, as programs such as PM2 leave them, must scan clean;
-// a virus beside them must still be found and moved to quarantine, and a
-// scan that cannot reach clamd must still fail.
+// a virus beside them, or many folders down, must still be found and moved to
+// quarantine, and a scan that cannot reach clamd must still fail.
 func TestTheScheduledScanSkipsSocketsButStillFindsVirusesAndErrors(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("runs as root on a RAYXO server")
@@ -123,7 +123,7 @@ func TestTheScheduledScanSkipsSocketsButStillFindsVirusesAndErrors(t *testing.T)
 	}
 
 	code, output := scan()
-	if code != 0 || !strings.Contains(output, "RAYXO: the scan counts as clean; its only errors were files that cannot be scanned (sockets, FIFOs or devices): 2\n") {
+	if code != 0 || !strings.Contains(output, "RAYXO: scanned 1 of 1 home folders, infected files: 0\n") {
 		t.Fatalf("a scan whose only errors were a socket and a FIFO exited %d, want 0 with both skipped:\n%s", code, output)
 	}
 
@@ -136,7 +136,15 @@ func TestTheScheduledScanSkipsSocketsButStillFindsVirusesAndErrors(t *testing.T)
 	// Built from two parts so that this source and the test binary hold no
 	// whole EICAR test file for a scanner to flag.
 	infected := filepath.Join(home, "eicar.php")
-	mustWriteFile(t, infected, strings.Join([]string{`X5O!P%@AP[4\PZX54(P^)7CC)7}$`, `EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*`}, ""))
+	eicar := strings.Join([]string{`X5O!P%@AP[4\PZX54(P^)7CC)7}$`, `EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*`}, "")
+	mustWriteFile(t, infected, eicar)
+
+	// clamdscan by itself enters folders no more than 15 deep.
+	folder := filepath.Join(home, strings.Repeat("a/", 40))
+	mustMkdirAll(t, folder)
+
+	deep := filepath.Join(folder, "eicar-deep.php")
+	mustWriteFile(t, deep, eicar)
 
 	// clamd names a signature outside the official databases
 	// Eicar-Test-Signature.UNOFFICIAL.
@@ -144,12 +152,14 @@ func TestTheScheduledScanSkipsSocketsButStillFindsVirusesAndErrors(t *testing.T)
 		t.Fatalf("a scan with a virus exited %d, want 1 with the virus found:\n%s", code, output)
 	}
 
-	if _, err := os.Lstat(infected); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("the infected file is still in the home folder (%v)", err)
+	for _, path := range []string{infected, deep} {
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the infected file %s is still in the home folder (%v)", path, err)
+		}
 	}
 
-	if entries, err := os.ReadDir(staging); err != nil || len(entries) != 1 {
-		t.Errorf("quarantine staging holds %d files (%v), want the infected one", len(entries), err)
+	if entries, err := os.ReadDir(staging); err != nil || len(entries) != 2 {
+		t.Errorf("quarantine staging holds %d files (%v), want the two infected ones", len(entries), err)
 	}
 
 	stopClamd()
@@ -244,8 +254,8 @@ func TestTheScheduledScanFailsWhenClamdHangsUp(t *testing.T) {
 		}
 	}
 
-	if strings.Contains(string(output), "RAYXO:") {
-		t.Error("the scan got the clean note")
+	if !strings.Contains(string(output), "RAYXO: scanned 0 of 1 home folders, infected files: 0\n") {
+		t.Error("the scan counts the home folder as scanned")
 	}
 }
 

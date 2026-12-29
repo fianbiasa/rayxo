@@ -31,7 +31,7 @@ func quarantineOne(t *testing.T, m *Manager, rec *recorder) (string, string) {
 	rec.scanOut = []byte(victim + ": Eicar-Test-Signature FOUND\n")
 	rec.scanErr = &runner.Error{Program: clamdscanProgram, ExitCode: 1}
 
-	if _, err := m.ScanAndQuarantine(context.Background(), home, sourceOnDemand); err != nil {
+	if _, err := m.ScanAndQuarantine(context.Background(), home, SourceOnDemand); err != nil {
 		t.Fatalf("ScanAndQuarantine: %v", err)
 	}
 
@@ -56,7 +56,7 @@ func TestScanAndQuarantineMovesInfected(t *testing.T) {
 
 	entries, _ := m.QuarantineList()
 	e := entries[0]
-	if e.OriginalPath != victim || e.Virus != "Eicar-Test-Signature" || e.Source != sourceOnDemand {
+	if e.OriginalPath != victim || e.Virus != "Eicar-Test-Signature" || e.Source != SourceOnDemand {
 		t.Errorf("wrong entry: %+v", e)
 	}
 	if _, err := os.Stat(m.filePath(id)); err != nil {
