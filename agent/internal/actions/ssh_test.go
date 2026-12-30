@@ -240,6 +240,31 @@ func TestTheFirstKeysCreateTheFile(t *testing.T) {
 	}
 }
 
+func TestAnAccountWithoutKeysGetsNoFile(t *testing.T) {
+	system := newFakeSystem()
+	system.addAccount("budi", 1001)
+	helper := &keyHelper{files: map[string]string{}}
+
+	if _, err := callSSH(t, system, helper, "account.ssh_keys", map[string]any{"username": "budi", "keys": []string{}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(helper.files) != 0 || slices.ContainsFunc(helper.ops, func(op string) bool { return !strings.HasPrefix(op, "read") }) {
+		t.Errorf("files = %q, helper ops = %q", helper.files, helper.ops)
+	}
+
+	// Keys that a restore of older files brought back go.
+	helper.files[authorizedKeysPath] = "ssh-ed25519 AAAAown me\n" + keysBegin + "\nssh-ed25519 AAAAold\n" + keysEnd + "\n"
+
+	if _, err := callSSH(t, system, helper, "account.ssh_keys", map[string]any{"username": "budi", "keys": []string{}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := helper.files[authorizedKeysPath]; got != "ssh-ed25519 AAAAown me\n" {
+		t.Errorf("authorized_keys = %q", got)
+	}
+}
+
 func TestKeysThatAreNotPlainPublicKeysAreRefused(t *testing.T) {
 	key := newKey(t, "")
 

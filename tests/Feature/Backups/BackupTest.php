@@ -70,7 +70,7 @@ class BackupTest extends TestCase
         $this->assertSame([true, false, ['budi_shop']], [$task->payload['files'], $task->payload['email'], $task->payload['databases']]);
         $this->assertSame(['format' => 1, 'username' => 'budi', 'files' => true, 'email' => false, 'databases' => ['budi_shop']], array_intersect_key($task->payload['manifest'], array_flip(['format', 'username', 'files', 'email', 'databases'])));
         $this->assertSame([['name' => 'budi_wp', 'password_hash' => $user->password_hash, 'databases' => ['budi_shop']]], $task->payload['settings']['database_users']);
-        $this->assertSame([['domain' => 'tokobudi.com', 'local_part' => 'info', 'password_hash' => $mailbox->password_hash, 'quota_mb' => 500, 'rules' => ['autoreply' => null, 'filters' => [], 'spam' => null]]], $task->payload['settings']['mailboxes']);
+        $this->assertSame([['domain' => 'tokobudi.com', 'local_part' => 'info', 'password_hash' => $mailbox->password_hash, 'quota_mb' => 500, 'daily_send_limit' => null, 'suspended' => false, 'rules' => ['autoreply' => null, 'filters' => [], 'spam' => null]]], $task->payload['settings']['mailboxes']);
         $this->assertDatabaseHas(AuditLog::class, ['action' => 'backup.created', 'actor_id' => $this->account->id]);
         $this->assertSame(21600, (new RunAgentTask($task))->timeout - 300);
     }

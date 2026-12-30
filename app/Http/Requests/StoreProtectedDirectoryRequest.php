@@ -15,10 +15,7 @@ class StoreProtectedDirectoryRequest extends WebsiteSettingsRequest
      */
     public function rules(): array
     {
-        return [
-            'path' => ['required', 'string', 'max:255', 'regex:'.WebSettings::PROTECTED_PATH_PATTERN],
-            'realm' => ['required', 'string', 'regex:'.WebSettings::REALM_PATTERN],
-        ];
+        return WebSettings::protectedDirectoryRules();
     }
 
     /**

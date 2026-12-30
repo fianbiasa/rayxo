@@ -24,6 +24,15 @@ final class CryptPassword
     }
 
     /**
+     * Whether value is a hash as hash() makes them, for one that comes from
+     * elsewhere, such as a backup.
+     */
+    public static function isHash(mixed $value): bool
+    {
+        return is_string($value) && preg_match('#^\$6\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}$#D', $value) === 1;
+    }
+
+    /**
      * Whether password is the password of hash.
      */
     public static function matches(string $password, string $hash): bool

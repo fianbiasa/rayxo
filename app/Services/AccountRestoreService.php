@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\DomainType;
+use App\Enums\Locale;
 use App\Enums\PointerMode;
 use App\Enums\Role;
 use App\Enums\TaskStatus;
@@ -24,12 +25,12 @@ use Illuminate\Validation\ValidationException;
 /**
  * Deleted hosting accounts made again from a backup the server keeps, with
  * the username they had. The account, its websites and their DNS records
- * are created first, from the panel's settings in the backup; the websites
- * get no default page when their files come from the backup. Once the
- * account exists on the server, its databases with their users, its
- * mailboxes, forwarders and cron jobs come back, and then its files, mail
- * and the data of its databases, in a task that waits for everything
- * before it. Its Node.js
+ * are created first, from the panel's settings in the backup, with what the
+ * account set for them; the websites get no default page when their files
+ * come from the backup. Once the account exists on the server, its databases
+ * with their users, its mailboxes, forwarders, cron jobs, FTP accounts, SSH
+ * keys and Redis cache come back, and then its files, mail and the data of
+ * its databases, in a task that waits for everything before it. Its Node.js
  * apps come back too, and are turned on once that task is done.
  */
 class AccountRestoreService
@@ -53,6 +54,11 @@ class AccountRestoreService
         private DnsBackupService $dnsRecords,
         private NginxRulesService $nginxRules,
         private MailService $mail,
+        private WebSettingsBackupService $webSettings,
+        private FtpService $ftp,
+        private SshService $ssh,
+        private RedisService $redis,
+        private DatabaseToolsService $databaseTools,
     ) {}
 
     /**
@@ -73,6 +79,25 @@ class AccountRestoreService
             'email' => $text('email'),
             'password_hash' => $hash !== null && password_get_info($hash)['algo'] !== null ? $hash : null,
             'package' => $text('package'),
+        ];
+    }
+
+    /**
+     * The address cron mails to and the language of the panel, as the
+     * account had them.
+     *
+     * @param  array<string, mixed>  $settings
+     * @return array{cron_email: string|null, locale: string|null}
+     */
+    private function savedPreferences(array $settings): array
+    {
+        $account = is_array($settings['account'] ?? null) ? $settings['account'] : [];
+        $email = $account['cron_email'] ?? null;
+        $locale = $account['locale'] ?? null;
+
+        return [
+            'cron_email' => is_string($email) && strlen($email) <= CronJobService::MAX_MAIL_TO && preg_match(CronJobService::MAIL_TO_PATTERN, $email) === 1 ? $email : null,
+            'locale' => is_string($locale) ? Locale::tryFrom($locale)?->value : null,
         ];
     }
 
@@ -146,6 +171,8 @@ class AccountRestoreService
                 'domain' => $primary['name'] ?? null,
             ], $actor, $owner);
 
+            $account->forceFill($this->savedPreferences($described['settings']))->save();
+
             // The other backups of the deleted account are this account's again:
             // they can be restored into it, and the rotation counts them.
             ServerBackup::query()
@@ -162,6 +189,7 @@ class AccountRestoreService
                 'status' => AccountRestore::STATUS_WAITING,
                 'skipped' => [
                     ...$this->bringBackDomains($account, $domains, $primary['name'] ?? null, $actor),
+                    ...$this->webSettings->bringBack($account, $described['settings']),
                     ...$this->nginxRules->bringBack($account, $described['settings']),
                     ...$this->dnsRecords->bringBack($account, $described['settings']),
                     ...$this->dnssec->bringBack($account, $described['settings']),
@@ -194,6 +222,9 @@ class AccountRestoreService
             $described = $this->serverBackups->read($backup, $account->username);
 
             DB::transaction(function () use ($account, $restore, $backup, $described, $actor): void {
+                // First, so its database users are made with them.
+                $hosts = $this->databaseTools->bringBack($account, $described['settings'], $actor);
+
                 [$files, $email, $postgres, $ownerless] = $this->backups->prepareRestore($account, $described, $described['files'], $described['email'], $described['databases'], $described['postgres_databases'], $actor);
                 $this->mail->bringBackDomains($account, $described['settings'], $actor);
 
@@ -201,8 +232,14 @@ class AccountRestoreService
                     ...($restore->skipped ?? []),
                     // Its dump is loaded as the role that owns it, and it had none.
                     ...array_map(fn (string $name): string => $name.': '.__('The PostgreSQL database came back empty: it had no role to restore its data with.'), $ownerless),
+                    ...$hosts,
                     ...$this->bringBackForwarders($account, $described['settings'], $actor),
+                    ...$this->forwarders->bringBackCatchAll($account, $described['settings'], $actor),
                     ...$this->bringBackCronJobs($account, $described['settings'], $actor),
+                    ...$this->ftp->bringBack($account, $described['settings'], $actor),
+                    ...$this->ssh->bringBack($account, $described['settings'], $actor),
+                    // Before the apps, which connect to it as they start.
+                    ...$this->redis->bringBack($account, $described['settings'], $actor),
                     // An app needs its files: it comes back with them, and is
                     // turned on once the restore below is done.
                     ...($files ? $this->nodeApps->bringBack($account, $described['settings']) : []),

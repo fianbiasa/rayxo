@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\WebSettings;
 use Illuminate\Contracts\Validation\ValidationRule;
 
 class UpdateDomainLimitsRequest extends WebsiteSettingsRequest
@@ -15,10 +16,7 @@ class UpdateDomainLimitsRequest extends WebsiteSettingsRequest
      */
     public function rules(): array
     {
-        return [
-            'bandwidth_limit_mb' => ['nullable', 'integer', 'between:1,1000000000'],
-            'disk_limit_mb' => ['nullable', 'integer', 'between:1,1000000000'],
-        ];
+        return WebSettings::limitRules();
     }
 
     /**

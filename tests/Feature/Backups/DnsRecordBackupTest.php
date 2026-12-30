@@ -90,7 +90,7 @@ class DnsRecordBackupTest extends TestCase
                 ['name' => 'empty.example', 'records' => []],
             ],
         ], $settings['dns']);
-        $this->assertSame([['domain' => 'lama.example', 'mode' => 'external', 'provider' => 'google']], $settings['mail_domains']);
+        $this->assertSame([['domain' => 'lama.example', 'mode' => 'external', 'provider' => 'google', 'catchall_target' => null]], $settings['mail_domains']);
     }
 
     public function test_the_records_of_a_zone_that_does_not_fit_are_left_out_so_the_backup_is_still_made()
@@ -348,6 +348,7 @@ class DnsRecordBackupTest extends TestCase
             'format' => 1,
             'account' => ['name' => 'Pak Lama', 'email' => 'lama@example.com', 'password_hash' => Hash::make('Old-Password-123'), 'package' => null, 'owner' => null],
             'domains' => [['name' => 'lama.example', 'type' => 'domain', 'parent' => null, 'php_version' => '8.4', 'is_primary' => true]],
+            'web_settings' => [],
             'dns' => [
                 ...self::OLD,
                 ...$server,

@@ -9,7 +9,6 @@ use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 class UpdatePhpSettingsRequest extends FormRequest
@@ -35,18 +34,7 @@ class UpdatePhpSettingsRequest extends FormRequest
      */
     public function rules(): array
     {
-        $sizes = PhpSettings::sizesUpTo(app(ServerSettingsService::class)->phpUploadLimit());
-
-        return [
-            'memory_limit' => ['required', Rule::in(PhpSettings::MEMORY_LIMITS)],
-            'upload_max_filesize' => ['required', Rule::in($sizes)],
-            'post_max_size' => ['required', Rule::in($sizes)],
-            'max_execution_time' => ['required', 'integer', 'between:10,300'],
-            'max_input_time' => ['required', 'integer', 'between:10,300'],
-            'max_input_vars' => ['required', 'integer', 'between:1000,100000'],
-            'display_errors' => ['required', 'boolean'],
-            'date_timezone' => ['nullable', 'string', 'timezone:all'],
-        ];
+        return PhpSettings::rules(app(ServerSettingsService::class)->phpUploadLimit());
     }
 
     /**

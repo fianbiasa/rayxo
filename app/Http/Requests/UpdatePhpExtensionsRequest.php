@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use App\Support\WebSettings;
 use Illuminate\Contracts\Validation\ValidationRule;
-use Illuminate\Validation\Rule;
 
 class UpdatePhpExtensionsRequest extends WebsiteSettingsRequest
 {
@@ -17,15 +16,7 @@ class UpdatePhpExtensionsRequest extends WebsiteSettingsRequest
      */
     public function rules(): array
     {
-        return [
-            'php_extensions' => ['present', 'array', 'max:'.WebSettings::MAX_PHP_EXTENSIONS],
-            'php_extensions.*' => [
-                'string',
-                'distinct',
-                'regex:'.WebSettings::EXTENSION_PATTERN,
-                Rule::notIn([...WebSettings::STATIC_EXTENSIONS, ...WebSettings::ALWAYS_PHP]),
-            ],
-        ];
+        return WebSettings::phpExtensionRules();
     }
 
     /**
