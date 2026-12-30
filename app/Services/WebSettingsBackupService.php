@@ -244,7 +244,8 @@ class WebSettingsBackupService
 
         return [match ($setting) {
             'php_disabled' => ['php_enabled' => ! $value],
-            'error_pages', 'php_extensions' => [$setting => collect((array) $value)->sort()->values()->all() ?: null],
+            'error_pages' => ['error_pages' => collect((array) $value)->map(fn (mixed $status): int => (int) $status)->sort()->values()->all()],
+            'php_extensions' => ['php_extensions' => collect((array) $value)->sort()->values()->all() ?: null],
             'mime_types' => ['mime_types' => collect((array) $value)->sortBy('extension')->values()->all() ?: null],
             'force_https', 'cgi_enabled', 'proc_open_enabled' => [$setting => (bool) $value],
             default => [$setting => $value],
@@ -339,7 +340,10 @@ class WebSettingsBackupService
                 continue;
             }
 
-            if (isset($folders[$path])) {
+            // The database does not tell capitals apart.
+            if (isset($folders[strtolower($path)])) {
+                $skipped[] = $what.__('This folder is protected already.');
+
                 continue;
             }
 
@@ -349,25 +353,21 @@ class WebSettingsBackupService
                 continue;
             }
 
-            $folders[$path] = $website->protectedDirectories()->create(['path' => $path, 'realm' => $folder['realm']]);
+            $folders[strtolower($path)] = $directory = $website->protectedDirectories()->create(['path' => $path, 'realm' => $folder['realm']]);
             $names = [];
 
             foreach (is_array($folder['logins'] ?? null) ? $folder['logins'] : [] as $login) {
                 $name = is_array($login) && is_string($login['username'] ?? null) ? $login['username'] : '';
                 $hash = is_array($login) ? $login['password_hash'] ?? null : null;
 
-                if (isset($names[$name])) {
-                    continue;
-                }
-
-                if (preg_match(WebSettings::LOGIN_PATTERN, $name) !== 1 || ! CryptPassword::isHash($hash) || count($names) >= WebSettings::MAX_PROTECTED_USERS) {
+                if (isset($names[strtolower($name)]) || preg_match(WebSettings::LOGIN_PATTERN, $name) !== 1 || ! CryptPassword::isHash($hash) || count($names) >= WebSettings::MAX_PROTECTED_USERS) {
                     $skipped[] = $what.__('The login :name could not be brought back. Add it again.', ['name' => $name]);
 
                     continue;
                 }
 
-                $names[$name] = true;
-                $folders[$path]->logins()->make(['username' => $name])->forceFill(['password_hash' => $hash])->save();
+                $names[strtolower($name)] = true;
+                $directory->logins()->make(['username' => $name])->forceFill(['password_hash' => $hash])->save();
             }
         }
 
@@ -402,7 +402,9 @@ class WebSettingsBackupService
                 continue;
             }
 
-            if (isset($paths[$path])) {
+            if (isset($paths[strtolower($path)])) {
+                $skipped[] = $what.__('This website already has a redirect for this path.');
+
                 continue;
             }
 
@@ -412,7 +414,7 @@ class WebSettingsBackupService
                 continue;
             }
 
-            $paths[$path] = true;
+            $paths[strtolower($path)] = true;
             $website->urlRedirects()->create([
                 'path' => $path,
                 'destination' => $redirect['destination'],

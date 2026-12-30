@@ -235,10 +235,14 @@ class AccountSettingsBackupTest extends TestCase
                 ['username' => 'siti', 'password_hash' => $hash."\n"],
                 ['username' => 'a:b', 'password_hash' => $hash],
                 ['username' => 'wati', 'password_hash' => $hash],
+                ['username' => 'Wati', 'password_hash' => $hash],
             ]]],
+            'error_pages' => ['500', 404],
         ]);
 
-        $this->assertCount(4, $skipped);
+        $this->assertCount(5, $skipped);
+        // The agent takes numbers only.
+        $this->assertSame([404, 500], $domain->fresh()->error_pages);
         $this->assertFalse($domain->fresh()->php_enabled);
         $this->assertSame(['wati'], ProtectedDirectory::query()->sole()->logins()->pluck('username')->all());
     }
@@ -264,13 +268,16 @@ class AccountSettingsBackupTest extends TestCase
         $folder = fn (int $number): array => ['path' => "/f{$number}", 'realm' => 'Staff', 'logins' => []];
 
         $skipped = $this->bringBack($domain, [
-            'redirects' => [...array_map($redirect, range(0, UrlRedirect::MAX_PER_DOMAIN)), $redirect(0)],
-            'protected_directories' => array_map($folder, range(0, 20)),
+            // The database does not tell capitals apart.
+            'redirects' => [...array_map($redirect, range(0, UrlRedirect::MAX_PER_DOMAIN)), [...$redirect(0), 'path' => '/R0']],
+            'protected_directories' => [...array_map($folder, range(0, 20)), [...$folder(0), 'path' => '/F0']],
         ]);
 
         $this->assertSame([
             'lama.example, Protected folders /f20: A website can have at most 20 protected folders.',
+            'lama.example, Protected folders /F0: This folder is protected already.',
             'lama.example, Redirects /r100: A website can have at most 100 redirects.',
+            'lama.example, Redirects /R0: This website already has a redirect for this path.',
         ], $skipped);
         $this->assertSame([100, 20], [$domain->urlRedirects()->count(), $domain->protectedDirectories()->count()]);
     }
