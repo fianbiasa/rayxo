@@ -47,6 +47,7 @@ class AccountRestoreService
         private NotificationService $notifications,
         private NodeAppService $nodeApps,
         private PythonAppService $pythonApps,
+        private WorkerService $workers,
         private GitDeployService $git,
         private DnssecService $dnssec,
         private DnsBackupService $dnsRecords,
@@ -145,6 +146,14 @@ class AccountRestoreService
                 'domain' => $primary['name'] ?? null,
             ], $actor, $owner);
 
+            // The other backups of the deleted account are this account's again:
+            // they can be restored into it, and the rotation counts them.
+            ServerBackup::query()
+                ->whereNull('user_id')
+                ->where('username', $account->username)
+                ->where('owner_id', $backup->owner_id)
+                ->update(['user_id' => $account->id]);
+
             $restore = new AccountRestore;
             $restore->forceFill([
                 'server_backup_id' => $backup->id,
@@ -198,6 +207,7 @@ class AccountRestoreService
                     // turned on once the restore below is done.
                     ...($files ? $this->nodeApps->bringBack($account, $described['settings']) : []),
                     ...($files ? $this->pythonApps->bringBack($account, $described['settings']) : []),
+                    ...($files ? $this->workers->bringBack($account, $described['settings']) : []),
                     ...($files ? $this->git->bringBack($account, $described['settings']) : []),
                 ];
 

@@ -9,6 +9,7 @@ use App\Models\ConfigDrift;
 use App\Services\AuditLogger;
 use App\Services\DriftService;
 use App\Services\RebuildService;
+use App\Support\ServiceLabels;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -38,6 +39,10 @@ class ServiceController extends Controller
 
         try {
             $report = $this->agent->call('service.status', [], 20);
+            $report = [
+                'services' => ServiceLabels::in($report['services'] ?? []),
+                'events' => ServiceLabels::in($report['events'] ?? []),
+            ] + $report;
         } catch (AgentException $exception) {
             report($exception);
             $error = __('The agent did not answer. Check that rayxod is running: systemctl status rayxod');
@@ -132,10 +137,11 @@ class ServiceController extends Controller
 
         $this->audit->record('server.rebuilt', null, $queued);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Rewriting :websites websites, :nodeapps Node.js apps, :pyapps Python apps, :quotas quotas, :crontabs crontabs, :ftp FTP folders, :zones DNS zones and :mail mail domains. Follow them under Tasks.', [
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Rewriting :websites websites, :nodeapps Node.js apps, :pyapps Python apps, :workers background processes, :quotas quotas, :crontabs crontabs, :ftp FTP folders, :zones DNS zones and :mail mail domains. Follow them under Tasks.', [
             'websites' => $queued['websites'],
             'nodeapps' => $queued['node_apps'],
             'pyapps' => $queued['python_apps'],
+            'workers' => $queued['workers'],
             'quotas' => $queued['quotas'],
             'crontabs' => $queued['crontabs'],
             'ftp' => $queued['ftp_folders'],

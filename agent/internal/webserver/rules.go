@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"rayxo/agent/internal/validate"
+	"rayxo/agent/internal/worker"
 )
 
 // The Nginx rules of a website are what its owner may set about how Nginx
@@ -29,6 +30,7 @@ const (
 	// one site may have.
 	MaxHeaderRules   = 30
 	MaxRoutes        = 20
+	MaxWorkerRoutes  = 20
 	MaxStaticFolders = 20
 	// MaxCustomConfig is the largest addition of the administrator for one
 	// website, in bytes.
@@ -71,6 +73,15 @@ type Route struct {
 	Target string
 }
 
+// WorkerRoute sends a path of the site, and everything under it, to a
+// background process of the account: its Laravel Reverb server.
+type WorkerRoute struct {
+	// Path is a path like /app, never the whole site.
+	Path string
+	// Worker is the number of the process (worker.Worker.ID).
+	Worker int
+}
+
 // StaticFolder has Nginx answer a path of a site that runs an app straight
 // from disk, without asking the app. It does nothing on a site that runs no
 // app, whose files Nginx serves from disk already.
@@ -111,7 +122,7 @@ var neverStatic = []string{".git", ".svn", ".hg"}
 // validateRules checks the Nginx rules of site and the administrator's
 // additions for it. A forward answers every request itself, so it has none.
 func validateRules(site Site) error {
-	if site.kind() == KindForward && (len(site.Headers) > 0 || len(site.Routes) > 0 || len(site.StaticFolders) > 0 ||
+	if site.kind() == KindForward && (len(site.Headers) > 0 || len(site.Routes) > 0 || len(site.WorkerRoutes) > 0 || len(site.StaticFolders) > 0 ||
 		site.AppMaxBodyMB != 0 || site.AppTimeout != 0 || site.AppStreaming || site.CustomNginx != "" || site.CustomApache != "") {
 		return errors.New("a forwarding pointer answers every request itself, so it has no Nginx rules")
 	}
@@ -163,11 +174,15 @@ func validateHeaders(headers []HeaderRule) error {
 	return nil
 }
 
-// validatePathRules checks the routes and static folders of site: together
-// they never name one path twice.
+// validatePathRules checks the routes, the paths of background processes and
+// the static folders of site: together they never name one path twice.
 func validatePathRules(site Site) error {
 	if len(site.Routes) > MaxRoutes {
 		return fmt.Errorf("a site may send at most %d paths to other websites", MaxRoutes)
+	}
+
+	if len(site.WorkerRoutes) > MaxWorkerRoutes {
+		return fmt.Errorf("a site may send at most %d paths to background processes", MaxWorkerRoutes)
 	}
 
 	if len(site.StaticFolders) > MaxStaticFolders {
@@ -205,6 +220,16 @@ func validatePathRules(site Site) error {
 
 		if route.Target == site.Domain || route.Target == site.Parent {
 			return fmt.Errorf("the path %s cannot lead to the website it belongs to", route.Path)
+		}
+	}
+
+	for _, route := range site.WorkerRoutes {
+		if err := use(route.Path); err != nil {
+			return err
+		}
+
+		if route.Worker < 1 {
+			return fmt.Errorf("the path %s needs the number of its background process", route.Path)
 		}
 	}
 
@@ -403,17 +428,21 @@ func byLongestPath(a, b string) int {
 	return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b))
 }
 
-// ruleData is a route or a static folder as the Nginx template sees it: one
-// location, which carries the logins of the protected directories it covers.
+// ruleData is a route, the path of a background process or a static folder as
+// the Nginx template sees it: one location, which carries the logins of the
+// protected directories it covers.
 // Nginx answers from one location only, so without them the rule would open
 // those directories to everyone.
 type ruleData struct {
 	Path     string
 	Location string
 	// Target is the domain a route leads to, and Include the file with what
-	// that website answers (routeFile). Empty for a static folder.
+	// that website answers (routeFile). Empty for the others.
 	Target  string
 	Include string
+	// Proxy is the socket of the background process a path leads to; empty
+	// for the others.
+	Proxy string
 	// Directory holds the files of a static folder.
 	Directory string
 	// Auth is the protected directory the whole path is in, if any, and
@@ -424,9 +453,9 @@ type ruleData struct {
 	Match string
 }
 
-// rulesData returns the routes and static folders of site, the longest path
-// first: Nginx takes the first that matches. include names the file with what
-// another website answers.
+// rulesData returns the routes, the paths of background processes and the
+// static folders of site, the longest path first: Nginx takes the first that
+// matches. include names the file with what another website answers.
 func rulesData(site Site, documentRoot string, protected []protectedData, include func(target string) string) []ruleData {
 	var rules []ruleData
 
@@ -436,6 +465,14 @@ func rulesData(site Site, documentRoot string, protected []protectedData, includ
 			Location: protectedLocation(route.Path),
 			Target:   route.Target,
 			Include:  include(route.Target),
+		})
+	}
+
+	for _, route := range site.WorkerRoutes {
+		rules = append(rules, ruleData{
+			Path:     route.Path,
+			Location: protectedLocation(route.Path),
+			Proxy:    "http://unix:" + worker.SocketPath(worker.SocketRoot, site.User, route.Worker) + ":",
 		})
 	}
 
@@ -454,7 +491,7 @@ func rulesData(site Site, documentRoot string, protected []protectedData, includ
 	for i := range rules {
 		// What answers a route may be an app, and most of them answer /Admin
 		// as they do /admin, also when this site itself is PHP.
-		rules[i].protect(protected, site.app() || rules[i].Target != "")
+		rules[i].protect(protected, site.app() || rules[i].Target != "" || rules[i].Proxy != "")
 	}
 
 	return rules

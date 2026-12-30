@@ -29,6 +29,7 @@ class RebuildCommand extends Command
             "{$queued['websites']} websites",
             "{$queued['node_apps']} Node.js apps",
             "{$queued['python_apps']} Python apps",
+            "{$queued['workers']} background processes",
             "{$queued['quotas']} disk quotas",
             "{$queued['crontabs']} crontabs",
             "{$queued['ftp_folders']} FTP folders",

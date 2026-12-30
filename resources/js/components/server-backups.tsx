@@ -17,6 +17,7 @@ import { Panel, tableStyles } from '@/components/panel';
 import {
     FetchFromRemoteButton,
     RemoteCopyNote,
+    hasRemoteCopy,
 } from '@/components/remote-backups';
 import type { RemoteCopy } from '@/components/remote-backups';
 import { StatusBadge } from '@/components/status-badge';
@@ -530,12 +531,14 @@ export function ServerBackupsPanel({
                     <DialogHeader>
                         <DialogTitle>{t('Delete backup?')}</DialogTitle>
                         <DialogDescription>
-                            {t(
-                                ':name is deleted for good from the server disk.',
-                                {
-                                    name: deleting?.name,
-                                },
-                            )}
+                            {t(':name is deleted for good.', {
+                                name: deleting?.name,
+                            })}{' '}
+                            {deleting !== null &&
+                                hasRemoteCopy(deleting) &&
+                                t(
+                                    'Its copy on the remote destination is deleted too, as long as that destination is turned on.',
+                                )}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className="gap-2">
@@ -659,11 +662,11 @@ function RestoreAccountDialog({
                         <p className="rounded-xl border bg-muted/40 px-4 py-3 text-sm">
                             {account.dns_records
                                 ? t(
-                                      'This account was deleted. It is created again with the same username under :owner, then its domains (:domains) with their DNS records, databases (:databases), email accounts (:mailboxes), forwarders, cron jobs, files and email contents come back. DNS records that pointed at the server of the backup point at this one. FTP accounts, SSH keys and redirects have to be set up again.',
+                                      'This account was deleted. It is created again with the same username under :owner, then its domains (:domains) with their DNS records and Nginx rules, databases (:databases), email accounts (:mailboxes), forwarders, cron jobs, files and email contents come back, and so do its Node.js and Python apps and Git repositories. DNS records that pointed at the server of the backup point at this one. FTP accounts, SSH keys, redirects and web settings such as protected folders have to be set up again.',
                                       comesBack,
                                   )
                                 : t(
-                                      'This account was deleted. It is created again with the same username under :owner, then its domains (:domains), databases (:databases), email accounts (:mailboxes), forwarders, cron jobs, files and email contents come back. FTP accounts, SSH keys, redirects and custom DNS records have to be set up again.',
+                                      'This account was deleted. It is created again with the same username under :owner, then its domains (:domains), databases (:databases), email accounts (:mailboxes), forwarders, cron jobs, files and email contents come back, and so do its Node.js and Python apps and Git repositories. FTP accounts, SSH keys, redirects, custom DNS records and web settings such as protected folders have to be set up again.',
                                       comesBack,
                                   )}
                         </p>
@@ -740,11 +743,11 @@ function RestoreAccountDialog({
                             <p className="text-xs text-muted-foreground">
                                 {backup.size !== null
                                     ? t(
-                                          'Make sure the package is big enough for the backup (:size compressed); anything over the package limits does not come back.',
+                                          'Make sure the package is big enough for the backup (:size compressed): what goes over its limits does not come back, except databases, which always do.',
                                           { size: formatBytes(backup.size) },
                                       )
                                     : t(
-                                          'Make sure the package is big enough for the backup; anything over the package limits does not come back.',
+                                          'Make sure the package is big enough for the backup: what goes over its limits does not come back, except databases, which always do.',
                                       )}
                             </p>
                             <InputError

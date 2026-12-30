@@ -106,11 +106,12 @@ func (k signingKey) file() string {
 // the zone again.
 func (m *Manager) applySigning(ctx context.Context, zone Zone, current apiZone) (bool, error) {
 	if zone.SigningKey == "" {
-		if !current.DNSSEC {
+		// Without keys but with the settings: it was not finished.
+		if !current.DNSSEC && current.NSEC3Param == "" {
 			return false, nil
 		}
 
-		return true, m.send(ctx, http.MethodPut, zonePath(zone.Name), map[string]bool{"dnssec": false}, nil)
+		return true, m.stopSigning(ctx, zone.Name)
 	}
 
 	key, err := parseSigningKey(zone.SigningKey)
@@ -149,11 +150,31 @@ func (m *Manager) applySigning(ctx context.Context, zone Zone, current apiZone) 
 	return true, m.send(ctx, http.MethodPut, zonePath(zone.Name), map[string]string{"nsec3param": nsec3Param}, nil)
 }
 
+// stopSigning takes the zone's keys away one by one, and then its NSEC3
+// settings. Asked to do both itself ("dnssec": false), PowerDNS looks whether
+// the keys are gone before others can see the change, through a cache that any
+// question about the zone fills again with them, and refuses. That is nearly
+// every time for a zone that is asked for all the time.
+func (m *Manager) stopSigning(ctx context.Context, zone string) error {
+	keys, err := m.zoneKeys(ctx, zone)
+	if err != nil {
+		return err
+	}
+
+	for _, key := range keys {
+		if err := m.send(ctx, http.MethodDelete, zonePath(zone)+"/cryptokeys/"+strconv.Itoa(key.ID), nil, nil); err != nil {
+			return err
+		}
+	}
+
+	return m.send(ctx, http.MethodPut, zonePath(zone), map[string]string{"nsec3param": ""}, nil)
+}
+
 // signingDiffers says what is wrong with how PowerDNS signs the zone, or
 // nothing when it is as applySigning would leave it.
 func (m *Manager) signingDiffers(ctx context.Context, zone Zone, current apiZone) (string, error) {
 	if zone.SigningKey == "" {
-		if current.DNSSEC {
+		if current.DNSSEC || current.NSEC3Param != "" {
 			return "zone is signed (DNSSEC) but should not be", nil
 		}
 

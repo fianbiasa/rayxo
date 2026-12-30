@@ -39,6 +39,11 @@ class ServerSettingsService
     public const CLAMAV = 'clamav';
 
     /**
+     * How long the scan of one account or folder may take, as in the agent.
+     */
+    public const SCAN_SECONDS = 1800;
+
+    /**
      * ModSecurity (WAF): the server-wide engine mode the admin chose
      * ('off', 'detection' or 'on'), applied by the agent and used as the
      * default for every website that does not override it.
@@ -195,7 +200,7 @@ class ServerSettingsService
      * the scheduled scan. Falls back to the saved settings (daemon reported
      * down, last scan unknown) when the agent cannot be reached.
      *
-     * @return array{enabled: bool, running: bool, database: bool, email: bool, on_access: bool, scheduled: bool, scan: array{state: string, started_at: int, finished_at: int, infected: int, error: string}}
+     * @return array{enabled: bool, running: bool, database: bool, email: bool, on_access: bool, scheduled: bool, scan: array{state: string, started_at: int, finished_at: int, infected: int, accounts: int, done: int, failed: list<string>, error: string}}
      */
     public function clamavStatus(): array
     {
@@ -223,9 +228,10 @@ class ServerSettingsService
      * ('never', 'running', 'retrying', 'succeeded' or 'failed'; 'unknown' when
      * the agent does not say), when it started and finished (Unix seconds, 0
      * when not known), how many infected files it found (-1 when not known),
-     * and the first error of a run that stopped.
+     * how many home folders there are and how many of them it has scanned, and
+     * those it could not scan to the end with why the first could not.
      *
-     * @return array{state: string, started_at: int, finished_at: int, infected: int, error: string}
+     * @return array{state: string, started_at: int, finished_at: int, infected: int, accounts: int, done: int, failed: list<string>, error: string}
      */
     private static function scanRun(mixed $scan): array
     {
@@ -237,6 +243,9 @@ class ServerSettingsService
             'started_at' => (int) ($scan['started_at'] ?? 0),
             'finished_at' => (int) ($scan['finished_at'] ?? 0),
             'infected' => (int) ($scan['infected'] ?? -1),
+            'accounts' => (int) ($scan['accounts'] ?? 0),
+            'done' => (int) ($scan['done'] ?? 0),
+            'failed' => array_values(array_filter((array) ($scan['failed'] ?? []), is_string(...))),
             'error' => mb_substr(is_string($scan['error'] ?? null) ? $scan['error'] : '', 0, 200),
         ];
     }
@@ -405,16 +414,18 @@ class ServerSettingsService
     }
 
     /**
-     * Scan a path under /home now and return what was found.
+     * Scan a path under /home now and return what was found. All of /home
+     * takes too long to wait for: the agent only starts that scan, and its
+     * status tells how it goes.
      *
-     * @return array{clean: bool, infected: list<array{file: string, virus: string}>}
+     * @return array{started: bool, clean: bool, infected: list<array{file: string, virus: string}>}
      *
      * @throws ValidationException
      */
     public function scanClamav(string $path, User $actor): array
     {
         try {
-            $result = (array) $this->agent->call('clamav.scan', ['path' => $path], 1800);
+            $result = (array) $this->agent->call('clamav.scan', ['path' => $path], self::SCAN_SECONDS);
         } catch (AgentException $exception) {
             throw ValidationException::withMessages(['path' => __('The scan could not run: :message', ['message' => $exception->getMessage()])]);
         }
@@ -427,12 +438,28 @@ class ServerSettingsService
             array_filter((array) ($result['infected'] ?? []), 'is_array'),
         ));
 
-        $this->audit->record('server.clamav_scanned', null, ['path' => $path, 'infected' => count($infected)], $actor);
+        $started = ($result['started'] ?? false) === true;
+
+        $this->audit->record('server.clamav_scanned', null, $started ? ['path' => $path] : ['path' => $path, 'infected' => count($infected)], $actor);
 
         return [
+            'started' => $started,
             'clean' => ($result['clean'] ?? false) === true,
             'infected' => $infected,
         ];
+    }
+
+    /**
+     * Scan an account whose files were just imported or restored, and move
+     * infected files to quarantine, when the nightly scan would do so too.
+     *
+     * @throws AgentException
+     */
+    public function scanRestored(User $account): void
+    {
+        if ($this->clamav()['scheduled']) {
+            $this->agent->call('clamav.scan', ['path' => '/home/'.$account->username, 'restored' => true], self::SCAN_SECONDS);
+        }
     }
 
     /**

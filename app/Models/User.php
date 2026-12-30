@@ -368,6 +368,16 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     }
 
     /**
+     * The background processes of this hosting account.
+     *
+     * @return HasMany<Worker, $this>
+     */
+    public function workers(): HasMany
+    {
+        return $this->hasMany(Worker::class);
+    }
+
+    /**
      * The Git repositories this hosting account deploys from.
      *
      * @return HasMany<GitRepository, $this>

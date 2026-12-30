@@ -23,8 +23,9 @@ use Illuminate\Validation\ValidationException;
  * key when it is fetched over SSH (the key's public half is to be added to
  * the Git server) and otherwise deploys it at once. A deploy asked for while
  * one runs is merged into a single next deploy, so a burst of pushes deploys
- * the latest commit once. After a deploy, the Node.js or Python app of the
- * repository's domain restarts so it runs the new code.
+ * the latest commit once. After a deploy, the Node.js or Python app and the
+ * background processes of the repository's domain restart so they run the new
+ * code.
  */
 class GitDeployService
 {
@@ -38,6 +39,7 @@ class GitDeployService
         private AuditLogger $audit,
         private NodeAppService $nodeApps,
         private PythonAppService $pythonApps,
+        private WorkerService $workers,
     ) {}
 
     /**
@@ -434,6 +436,7 @@ class GitDeployService
 
         if ($succeeded) {
             $this->restartApp($repository, $deployment);
+            $this->restartWorkers($repository, $deployment);
         }
 
         if ($repository->redeploy) {
@@ -477,6 +480,33 @@ class GitDeployService
             ]);
         }
 
+        $this->note($deployment, $note);
+    }
+
+    /**
+     * Restart the background processes of the repository's domain: a queue
+     * worker keeps running the code it started with.
+     */
+    private function restartWorkers(GitRepository $repository, GitDeployment $deployment): void
+    {
+        $domain = $repository->domain;
+
+        if ($domain === null) {
+            return;
+        }
+
+        $restarted = $this->workers->restartOf($domain, $deployment->actor ?? $repository->account);
+
+        if ($restarted > 0) {
+            $this->note($deployment, trans_choice(':count background process of :domain restarts.|:count background processes of :domain restart.', $restarted, ['domain' => $domain->name]));
+        }
+    }
+
+    /**
+     * Add what happened after the deploy to its log.
+     */
+    private function note(GitDeployment $deployment, string $note): void
+    {
         $deployment->forceFill(['log' => trim(($deployment->log ?? '')."\n\n==> ".$note)])->save();
     }
 

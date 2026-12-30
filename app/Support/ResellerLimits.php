@@ -16,8 +16,10 @@ use App\Models\FtpAccount;
 use App\Models\Mailbox;
 use App\Models\MailForwarder;
 use App\Models\Package;
+use App\Models\PostgresDatabase;
 use App\Models\ResellerPackage;
 use App\Models\User;
+use App\Models\Worker;
 use App\Services\BandwidthService;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Database\Eloquent\Builder;
@@ -119,7 +121,11 @@ final class ResellerLimits implements Arrayable
             'databases' => Database::query()
                 ->whereIn('user_id', $accounts)
                 ->where('status', '!=', DatabaseStatus::Deleting)
-                ->count(),
+                ->count()
+                + PostgresDatabase::query()
+                    ->whereIn('user_id', $accounts)
+                    ->where('status', '!=', DatabaseStatus::Deleting)
+                    ->count(),
             'email_accounts' => Mailbox::query()
                 ->whereHas('mailDomain.domain', fn (Builder $query) => $query->whereIn('user_id', $accounts))
                 ->count(),
@@ -128,6 +134,7 @@ final class ResellerLimits implements Arrayable
                 ->count(),
             'ftp_accounts' => FtpAccount::query()->whereIn('user_id', $accounts)->count(),
             'cron_jobs' => CronJob::query()->whereIn('user_id', $accounts)->count(),
+            'workers' => (int) Worker::query()->whereIn('user_id', $accounts)->sum('copies'),
             'disk_mb' => (int) ceil(((int) AccountUsage::query()->whereIn('user_id', $accounts)->sum('disk_kb')) / 1024),
             'inodes' => (int) AccountUsage::query()->whereIn('user_id', $accounts)->sum('inodes'),
             'bandwidth_mb' => BandwidthService::megabytes((int) BandwidthUsage::query()
@@ -342,6 +349,7 @@ final class ResellerLimits implements Arrayable
             'databases' => __('databases'),
             'ftp_accounts' => __('FTP accounts'),
             'cron_jobs' => __('cron jobs'),
+            'workers' => __('background processes'),
             default => $key,
         };
     }

@@ -170,6 +170,7 @@ class ResellerPackageTest extends TestCase
             'databases' => 5,
             'ftp_accounts' => 5,
             'cron_jobs' => 5,
+            'workers' => 2,
             ...$overrides,
         ];
     }

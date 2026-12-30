@@ -113,13 +113,16 @@ server {
     include {{.SiteNginx}};
 {{- end}}
 {{- end}}
-{{- /* The paths that lead to another website of the account, and the folders an
-       app has Nginx serve from disk. */ -}}
+{{- /* The paths that lead to another website or to a background process of the
+       account, and the folders an app has Nginx serve from disk. */ -}}
 {{define "rules"}}
 {{- range .Rules}}
 {{- if .Target}}
 
     # {{.Path}} and everything under it is answered by {{.Target}}.
+{{- else if .Proxy}}
+
+    # {{.Path}} and everything under it is answered by Laravel Reverb.
 {{- else}}
 
     # {{.Path}}/ comes straight from disk, without asking the app.
@@ -135,7 +138,7 @@ server {
         auth_basic_user_file {{.File}};
 {{- end}}
 {{- $rule := .}}
-{{- if and .Target .Protected}}
+{{- if and (or .Target .Proxy) .Protected}}
         # An app may read a backslash as a slash, which would lead around the
         # folders that ask for a password.
         location ~ \\\\ {
@@ -148,6 +151,8 @@ server {
             auth_basic_user_file {{.File}};
 {{- if $rule.Target}}
             include {{$rule.Include}};
+{{- else if $rule.Proxy}}
+{{- template "worker-proxy" $rule}}
 {{- else}}
             alias {{$rule.Directory}}/$rayxo_static;
             disable_symlinks if_not_owner;
@@ -156,12 +161,28 @@ server {
 {{- end}}
 {{- if .Target}}
         include {{.Include}};
+{{- else if .Proxy}}
+{{- template "worker-proxy" .}}
 {{- else}}
         alias {{.Directory}}/$rayxo_static;
         disable_symlinks if_not_owner;
 {{- end}}
     }
 {{- end}}
+{{- end}}
+{{- /* The account's Laravel Reverb server on its unix socket: WebSockets, and
+       the requests of the app that sends events. Reverb asks a quiet visitor
+       for a sign of life every minute, well within the time given here. */ -}}
+{{define "worker-proxy"}}
+        proxy_pass {{.Proxy}};
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
 {{- end}}
 {{- /* A domain pointer that sends every visitor to its main domain. */ -}}
 {{define "forward"}}

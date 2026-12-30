@@ -362,4 +362,51 @@ class SystemBackupTest extends TestCase
         $this->assertSame(['username' => 'budi', 'name' => $newest->name, 'files' => true, 'email' => true, 'databases' => ['budi_shop']], $task->payload);
         Queue::assertPushed(RunAgentTask::class, fn (RunAgentTask $job) => $job->task->is($task) && $job->queue === ServerBackupService::QUEUE);
     }
+
+    public function test_an_older_backup_is_used_when_the_newest_is_gone_or_cannot_be_read()
+    {
+        $dir = storage_path('framework/testing/backups-'.uniqid());
+        config(['hosting.backups.dir' => $dir]);
+        File::ensureDirectoryExists($dir);
+
+        $accounts = collect(['budi', 'cici', 'dedi'])->mapWithKeys(fn (string $name): array => [$name => User::factory()->create(['username' => $name])]);
+        $backup = function (string $name, string $username, bool $file, bool $onServer = true) use ($accounts): ServerBackup {
+            $made = ServerBackup::factory()->for($accounts[$username], 'account')->create(['name' => $name, 'username' => $username, 'databases' => [], 'on_server' => $onServer]);
+
+            if ($file) {
+                File::put($made->path(), 'backup');
+            }
+
+            return $made;
+        };
+
+        $backup('budi-1.tar.gz', 'budi', file: true);
+        $backup('budi-2.tar.gz', 'budi', file: true);
+        $backup('budi-3.tar.gz', 'budi', file: false);
+        $backup('budi-4.tar.gz', 'budi', file: false, onServer: false);
+        $backup('cici-1.tar.gz', 'cici', file: true);
+        $backup('cici-2-broken.tar.gz', 'cici', file: true);
+        $backup('dedi-1-broken.tar.gz', 'dedi', file: true);
+
+        $this->answers['backup.server_inspect'] = function (array $params): array {
+            if (str_contains($params['name'], 'broken')) {
+                throw new AgentException('cannot read it');
+            }
+
+            return [
+                'manifest' => (string) json_encode(['format' => 1, 'username' => strtok($params['name'], '-'), 'files' => true, 'email' => true, 'databases' => []]),
+                'settings' => (string) json_encode(['format' => 1, 'database_users' => [], 'mailboxes' => []]),
+            ];
+        };
+
+        try {
+            $this->actingAs($this->admin)
+                ->post(route('admin.backups.restore-all'))
+                ->assertSessionHas('inertia.flash_data.toast.message', fn (string $message): bool => str_starts_with($message, 'Restoring 2 account(s). See Tasks for how it goes. Not from their newest backup, which is not on this server or cannot be read: budi: budi-2.tar.gz; cici: cici-1.tar.gz Not restored: dedi: '));
+        } finally {
+            File::deleteDirectory($dir);
+        }
+
+        $this->assertSame(['budi-2.tar.gz', 'cici-1.tar.gz'], Task::query()->where('action', 'backup.server_restore')->orderBy('id')->get()->map(fn (Task $task): string => $task->payload['name'])->all());
+    }
 }

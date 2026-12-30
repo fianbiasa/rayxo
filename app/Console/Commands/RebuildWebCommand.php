@@ -6,6 +6,7 @@ use App\Services\DomainService;
 use App\Services\NodeAppService;
 use App\Services\PhpVersionService;
 use App\Services\PythonAppService;
+use App\Services\WorkerService;
 use Illuminate\Console\Command;
 
 /**
@@ -27,7 +28,7 @@ class RebuildWebCommand extends Command
      */
     protected $description = 'Queue the web server configuration of every website again, e.g. after an upgrade';
 
-    public function handle(DomainService $domains, PhpVersionService $phpVersions, NodeAppService $nodeApps, PythonAppService $pythonApps): int
+    public function handle(DomainService $domains, PhpVersionService $phpVersions, NodeAppService $nodeApps, PythonAppService $pythonApps, WorkerService $workers): int
     {
         $phpVersions->forget();
 
@@ -37,6 +38,7 @@ class RebuildWebCommand extends Command
         // a unix socket) would otherwise leave the socket missing.
         $nodeApps = $nodeApps->reapplyAll();
         $pythonApps = $pythonApps->reapplyAll();
+        $workers = $workers->reapplyAll();
 
         $queued = $domains->reapplyAll();
 
@@ -54,6 +56,12 @@ class RebuildWebCommand extends Command
             $this->components->info($pythonApps === 1
                 ? '1 Python app queued for re-provisioning.'
                 : "{$pythonApps} Python apps queued for re-provisioning.");
+        }
+
+        if ($workers > 0) {
+            $this->components->info($workers === 1
+                ? '1 background process queued for re-provisioning.'
+                : "{$workers} background processes queued for re-provisioning.");
         }
 
         return self::SUCCESS;

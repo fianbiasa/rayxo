@@ -10,7 +10,8 @@ export type QuotaKey =
     | 'email_forwarders'
     | 'databases'
     | 'ftp_accounts'
-    | 'cron_jobs';
+    | 'cron_jobs'
+    | 'workers';
 
 /** A package's quantity limits; null means unlimited. */
 export type PackageLimits = Record<QuotaKey, number | null>;

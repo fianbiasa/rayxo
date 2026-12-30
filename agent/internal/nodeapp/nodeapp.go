@@ -26,9 +26,12 @@ import (
 	"sort"
 	"strings"
 	"text/template"
+	"time"
 
+	"rayxo/agent/internal/appstate"
 	"rayxo/agent/internal/envfile"
 	"rayxo/agent/internal/runner"
+	"rayxo/agent/internal/socketdir"
 	"rayxo/agent/internal/validate"
 )
 
@@ -41,10 +44,10 @@ const (
 	// unitPrefix starts every node app unit; the domain follows, e.g.
 	// rayxo-nodeapp-example.com.service.
 	unitPrefix = "rayxo-nodeapp-"
-	// socketRoot holds one 0710 <user>:rayxo-nginx subdirectory per account,
-	// each with that account's app sockets. Only the account (owner) and Nginx
-	// (group rayxo-nginx) can reach a socket; another tenant cannot traverse
-	// the subdirectory, so it can never connect to the app.
+	// socketRoot holds one subdirectory per account (socketdir.Prepare), each
+	// with that account's app sockets. Only the account and Nginx (group
+	// rayxo-nginx) can reach a socket; another tenant cannot traverse the
+	// subdirectory, so it can never connect to the app.
 	socketRoot = "/run/rayxo-nodeapp"
 	// nginxGroup owns the socket directory as group and, through the setgid
 	// bit, the socket itself, so Nginx (which runs as rayxo-nginx) can connect.
@@ -239,18 +242,9 @@ func (m *Manager) Restart(ctx context.Context, domain string) error {
 	return m.systemctl(ctx, "restart", m.unitName(domain))
 }
 
-// Running reports whether the domain's app service is active.
-func (m *Manager) Running(ctx context.Context, domain string) (bool, error) {
-	_, err := m.cfg.Run(ctx, systemctlProgram, "is-active", "--quiet", m.unitName(domain))
-	if err == nil {
-		return true, nil
-	}
-
-	if runner.ExitCode(err) > 0 {
-		return false, nil
-	}
-
-	return false, fmt.Errorf("check whether the Node.js app of %s is running: %w", domain, err)
+// State says how the domain's app is doing right now.
+func (m *Manager) State(ctx context.Context, domain string) (appstate.State, error) {
+	return appstate.Read(ctx, m.cfg.Run, m.unitName(domain), time.Now())
 }
 
 // StopAccount stops every Node.js app of user, for account.suspend, before
@@ -380,7 +374,7 @@ func (m *Manager) renderUnit(app App) ([]byte, error) {
 
 	var buf bytes.Buffer
 	data := struct {
-		User, Group, MailGroup, Domain, WorkDir, Entry, EnvFile, SuspendedFile, NodeBinary, SocketRoot, SocketDir, Socket string
+		User, Group, MailGroup, Domain, WorkDir, Entry, EnvFile, SuspendedFile, NodeBinary, MakeSocketDir, Socket string
 	}{
 		User:          app.User,
 		Group:         nginxGroup,
@@ -391,8 +385,7 @@ func (m *Manager) renderUnit(app App) ([]byte, error) {
 		EnvFile:       m.envPath(app.Domain),
 		SuspendedFile: filepath.Join(m.cfg.NginxDir, app.User, "suspended.inc"),
 		NodeBinary:    m.cfg.NodeBinary,
-		SocketRoot:    m.cfg.SocketRoot,
-		SocketDir:     m.socketDir(app.User),
+		MakeSocketDir: socketdir.Prepare(m.cfg.SocketRoot, m.socketDir(app.User), app.User, nginxGroup),
 		Socket:        m.socketPath(app.User, app.Domain),
 	}
 

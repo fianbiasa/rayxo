@@ -32,6 +32,7 @@ class ResellerPackageFactory extends Factory
             'databases' => 50,
             'ftp_accounts' => 50,
             'cron_jobs' => 50,
+            'workers' => 50,
             'ssl' => true,
             'oversell' => false,
         ];

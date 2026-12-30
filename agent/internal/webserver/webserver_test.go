@@ -505,7 +505,7 @@ func TestRenderedApacheVhost(t *testing.T) {
 		"</VirtualHost>\n",
 	)
 	// Without HTTPS, no vhost on Apache's TLS port.
-	assertNotContains(t, "apache vhost", apache, "CustomLog", "<no value>", "SSLEngine", "8444")
+	assertNotContains(t, "apache vhost", apache, "CustomLog", "<no value>", "SSLEngine", "127.0.0.1:8444")
 
 	// The pool runs the account's guard, and its owner matches the vhost.
 	guard := env.read(filepath.Join(env.cfg.GuardDir, "budi.php"))

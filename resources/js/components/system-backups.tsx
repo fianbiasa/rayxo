@@ -15,6 +15,7 @@ import { Panel, tableStyles } from '@/components/panel';
 import {
     FetchFromRemoteButton,
     RemoteCopyNote,
+    hasRemoteCopy,
 } from '@/components/remote-backups';
 import type { RemoteCopy } from '@/components/remote-backups';
 import { StatusBadge } from '@/components/status-badge';
@@ -288,12 +289,14 @@ export function SystemBackupPanel({ system }: { system: SystemBackups }) {
                     <DialogHeader>
                         <DialogTitle>{t('Delete system backup?')}</DialogTitle>
                         <DialogDescription>
-                            {t(
-                                ':name is deleted for good from the server disk.',
-                                {
-                                    name: deleting?.name,
-                                },
-                            )}
+                            {t(':name is deleted for good.', {
+                                name: deleting?.name,
+                            })}{' '}
+                            {deleting !== null &&
+                                hasRemoteCopy(deleting) &&
+                                t(
+                                    'Its copy on the remote destination is deleted too, as long as that destination is turned on.',
+                                )}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className="gap-2">
@@ -338,7 +341,7 @@ const backupOwnerCommands =
 
 /**
  * How the panel comes back on a new server, and restoring every account
- * from its newest backup once it did.
+ * from its newest backup that can be read once it did.
  */
 export function ServerRestorePanel({
     remoteEnabled,
@@ -444,7 +447,7 @@ export function ServerRestorePanel({
                 </li>
                 <li className="grid gap-2">
                     {t(
-                        'Sign in to the panel on the new server with the old admin login, open the Backups menu, then restore every account: each active account gets its files, email and database contents from its newest backup.',
+                        'Sign in to the panel on the new server with the old admin login, open the Backups menu, then restore every account: each active account gets its files, email and database contents from its newest backup that can be read.',
                     )}
                     <div>
                         <Button
@@ -463,7 +466,7 @@ export function ServerRestorePanel({
                         <DialogTitle>{t('Restore all accounts?')}</DialogTitle>
                         <DialogDescription>
                             {t(
-                                "Every active account with a backup on this server is restored from its newest backup: files and email in the backup replace the current versions, and database contents are replaced with the backup's. Use this after moving to a new server, not on a server that is in use.",
+                                "Every active account with a backup on this server is restored from its newest one that can be read: files and email in the backup replace the current versions, and database contents are replaced with the backup's. Use this after moving to a new server, not on a server that is in use.",
                             )}
                         </DialogDescription>
                     </DialogHeader>

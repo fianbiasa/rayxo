@@ -280,6 +280,55 @@ class AccountBackupRestoreTest extends TestCase
         $this->assertContains('lama_logs: The PostgreSQL database came back empty: it had no role to restore its data with.', AccountRestore::query()->sole()->skipped);
     }
 
+    public function test_the_other_backups_of_a_deleted_account_belong_to_it_again_once_it_is_made_again()
+    {
+        $mine = ['user_id' => null, 'owner_id' => $this->reseller->id, 'username' => 'lama'];
+        $older = ServerBackup::factory()->create($mine);
+        $backup = ServerBackup::factory()->create($mine);
+        $otherOwner = ServerBackup::factory()->create(['owner_id' => $this->admin->id] + $mine);
+        $otherAccount = ServerBackup::factory()->create(['username' => 'baru'] + $mine);
+        $this->answers['backup.server_inspect'] = $this->meta($this->settings(Hash::make('Old-Password-123')));
+
+        $this->actingAs($this->reseller)
+            ->post(route('reseller.backups.restore-account', $backup))
+            ->assertSessionHasNoErrors();
+
+        $account = User::query()->where('username', 'lama')->sole();
+        $this->assertSame([$account->id, $account->id, null, null], array_map(fn (ServerBackup $backup): ?int => $backup->fresh()->user_id, [$older, $backup, $otherOwner, $otherAccount]));
+
+        // Now the older one is restored into the account.
+        $account->forceFill(['status' => AccountStatus::Active])->save();
+        $this->answers['backup.server_inspect'] = $this->meta(['database_users' => [], 'mailboxes' => []] + $this->settings(null));
+
+        $this->actingAs($this->reseller)
+            ->post(route('reseller.backups.restore', $older), ['files' => true, 'email' => false])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame($older->name, Task::query()->where('action', 'backup.server_restore')->sole()->payload['name']);
+    }
+
+    public function test_a_deleted_account_gets_all_its_databases_back_also_over_the_limit_of_its_package()
+    {
+        $backup = ServerBackup::factory()->create(['user_id' => null, 'owner_id' => $this->admin->id, 'username' => 'lama']);
+        $settings = $this->settings(Hash::make('Old-Password-123'));
+        $settings['postgres_users'] = [['name' => 'lama_approle', 'password' => PostgresUser::newPassword(), 'databases' => ['lama_app', 'lama_logs']]];
+        $this->answers['backup.server_inspect'] = $this->meta($settings, postgresDatabases: ['lama_app', 'lama_logs']);
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.backups.restore-account', $backup), ['package_id' => Package::factory()->create(['databases' => 0, 'domains' => 10, 'email_accounts' => 10])->id])
+            ->assertSessionHasNoErrors();
+
+        $account = User::query()->where('username', 'lama')->sole();
+        $created = Task::query()->sole();
+        $created->markSucceeded(['uid' => 1500, 'gid' => 1500]);
+        event(new AgentTaskFinished($created));
+
+        $this->assertSame([AccountRestore::STATUS_RESTORING, null], [AccountRestore::query()->sole()->status, AccountRestore::query()->sole()->error]);
+        $restored = Task::query()->where('action', 'backup.server_restore')->sole()->payload;
+        $this->assertSame([['lama_shop'], ['lama_app', 'lama_logs']], [$restored['databases'], $restored['postgres_databases']]);
+        $this->assertSame([1, 2], [$account->databases()->count(), $account->postgresDatabases()->count()]);
+    }
+
     public function test_a_deleted_account_gets_its_node_apps_back_once_its_files_are_restored()
     {
         // Another account took this domain meanwhile, so its app cannot come back.

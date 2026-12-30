@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\PythonApp;
 
+use App\Agent\AgentClient;
 use App\Enums\AccountStatus;
 use App\Enums\DomainStatus;
 use App\Enums\NodeAppStatus;
@@ -318,6 +319,21 @@ class PythonAppManagementTest extends TestCase
         $this->assertSame(PythonAppStatus::Active, $app->fresh()->status);
         // It served its domain all along: the website is not set up again.
         $this->assertFalse(Task::query()->where('action', 'web.apply_domain')->exists());
+    }
+
+    public function test_the_page_says_how_the_app_is_doing_right_now()
+    {
+        $this->runningApp();
+        $this->mock(AgentClient::class)
+            ->shouldReceive('call')
+            ->once()
+            ->with('pyapp.status', ['username' => 'budi', 'domain' => 'example.com'], 10)
+            ->andReturn(['running' => false, 'state' => 'stopped', 'message' => '']);
+
+        $this->actingAs($this->account)
+            ->get(route('domains.web.show', $this->domain))
+            ->assertInertia(fn (Assert $page) => $page->loadDeferredProps('app', fn (Assert $reload) => $reload
+                ->where('app_state', ['state' => 'stopped', 'message' => ''])));
     }
 
     public function test_restarting_queues_a_restart_and_reports_how_it_went()

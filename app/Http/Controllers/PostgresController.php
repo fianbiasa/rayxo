@@ -7,6 +7,7 @@ use App\Models\PostgresDatabase;
 use App\Models\PostgresUser;
 use App\Services\FileManagerService;
 use App\Services\PostgresService;
+use App\Support\AccountLimits;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -71,6 +72,7 @@ class PostgresController extends Controller
             'postgres_users' => $users,
             'prefix' => $account->username.'_',
             'max_lengths' => ['database' => $prefixLength, 'user' => $prefixLength],
+            'limits' => AccountLimits::for($account)->toArray(),
             'connection' => ['host' => '127.0.0.1', 'port' => 5432],
             'upload_chunk_bytes' => FileManagerService::chunkBytes(),
         ]);

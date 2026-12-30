@@ -571,6 +571,15 @@ as_root bash "$remote_dir/panel-times.sh" || die "the panel's times are not kept
 step "protected folders ask for their login in front of an app"
 as_root bash "$remote_dir/app-folders.sh" || die "a protected folder is open through the app"
 
+step "websites behind Cloudflare see their visitors' own addresses"
+as_root bash "$remote_dir/cloudflare.sh" || die "the address of a visitor through Cloudflare is wrong, or can be made up"
+
+step "the panel says how an app is really doing"
+as_root bash "$remote_dir/app-state.sh" || die "the panel does not see that an app stopped, or runs again"
+
+step "a queue worker and Reverb of a Laravel app run in the background"
+as_root bash "$remote_dir/workers.sh" || die "a background process does not run, restart or stop as it should"
+
 step "the panel tells what became of an email, and ~/.forward starts no program"
 as_root bash "$remote_dir/mail-trace.sh" || die "email is not traced, or a ~/.forward starts programs"
 

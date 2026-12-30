@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 type clamavServer interface {
 	Apply(ctx context.Context, s clamav.Settings) error
 	Status(ctx context.Context) (clamav.Status, error)
+	StartScan(ctx context.Context) error
 	ScanAndQuarantine(ctx context.Context, path, source string) (clamav.ScanResult, error)
 	QuarantineList() ([]clamav.QuarantineEntry, error)
 	QuarantineRestore(id string) error
@@ -32,6 +34,8 @@ func RefreshClamAV(ctx context.Context) error {
 // clamavScanParams are the params of clamav.scan.
 type clamavScanParams struct {
 	Path string `json:"path"`
+	// Restored: the path was just restored, so nobody asked for the scan.
+	Restored bool `json:"restored"`
 }
 
 // clamavQuarantineParams identify one quarantined file.
@@ -96,7 +100,8 @@ func (c clamavActions) apply(ctx context.Context, raw json.RawMessage) (any, err
 	return status, nil
 }
 
-// scan implements clamav.scan: scan a path under /home and report infections.
+// scan implements clamav.scan: scan a path under /home and report infections,
+// or start the scan of all of /home, which takes too long to wait for.
 func (c clamavActions) scan(ctx context.Context, raw json.RawMessage) (any, error) {
 	var params clamavScanParams
 	if err := rpc.DecodeParams(raw, &params); err != nil {
@@ -107,7 +112,20 @@ func (c clamavActions) scan(ctx context.Context, raw json.RawMessage) (any, erro
 		return nil, rpc.Errorf(rpc.CodeInvalidParams, "invalid params: %v", err)
 	}
 
-	result, err := c.server.ScanAndQuarantine(ctx, params.Path, "on-demand")
+	if filepath.Clean(params.Path) == "/home" {
+		if err := c.server.StartScan(ctx); err != nil {
+			return nil, clamavError(err, "start the scan of /home")
+		}
+
+		return clamav.ScanResult{Started: true}, nil
+	}
+
+	source := clamav.SourceOnDemand
+	if params.Restored {
+		source = clamav.SourceRestore
+	}
+
+	result, err := c.server.ScanAndQuarantine(ctx, params.Path, source)
 	if err != nil {
 		return nil, clamavError(err, "scan "+params.Path)
 	}

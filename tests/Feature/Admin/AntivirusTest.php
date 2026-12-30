@@ -37,7 +37,7 @@ class AntivirusTest extends TestCase
         $this->mock(AgentClient::class, function (MockInterface $mock) {
             $mock->shouldReceive('call')->with('clamav.status', [], 30)->andReturn([
                 'enabled' => true, 'running' => true, 'database' => true, 'email' => false, 'on_access' => false, 'scheduled' => true,
-                'scan' => ['state' => 'failed', 'started_at' => 1764448468, 'finished_at' => 1764450752, 'infected' => 0, 'error' => 'Communication error'],
+                'scan' => ['state' => 'failed', 'started_at' => 1764448468, 'finished_at' => 1764450752, 'infected' => 0, 'accounts' => 40, 'done' => 39, 'failed' => ['budi'], 'error' => 'Communication error'],
             ]);
             $mock->shouldReceive('call')->with('clamav.quarantine.list', [], 60)->andReturn([]);
             $mock->shouldReceive('call')->with('malware.status', [], 30)->andReturn([]);
@@ -48,6 +48,9 @@ class AntivirusTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('status.scan.state', 'failed')
                 ->where('status.scan.finished_at', 1764450752)
+                ->where('status.scan.accounts', 40)
+                ->where('status.scan.done', 39)
+                ->where('status.scan.failed', ['budi'])
                 ->where('status.scan.error', 'Communication error'));
     }
 
@@ -68,6 +71,7 @@ class AntivirusTest extends TestCase
             ->get(route('admin.antivirus.index'))
             ->assertInertia(fn (Assert $page) => $page
                 ->where('status.scan.state', 'unknown')
+                ->where('status.scan.failed', [])
                 ->where('status.scan.infected', -1));
     }
 

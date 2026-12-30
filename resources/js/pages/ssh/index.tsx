@@ -251,7 +251,7 @@ function AccessPanel({
 
                     <p className="text-xs text-muted-foreground">
                         {t(
-                            'Inside SSH you see only your own home folder; other accounts and most server files are hidden. Available tools include PHP, Composer, Git and the MySQL client. Turning off SSH closes any running sessions.',
+                            'Inside SSH you see only your own home folder; other accounts and most server files are hidden. Available tools include PHP, Composer, WP-CLI, Node.js, Python, Git and the MySQL and PostgreSQL clients. Turning off SSH closes any running sessions.',
                         )}
                     </p>
                 </div>

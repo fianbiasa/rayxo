@@ -33,6 +33,7 @@ import {
     Package,
     PackageOpen,
     Palette,
+    Repeat,
     ScrollText,
     SearchCheck,
     Server,
@@ -50,6 +51,7 @@ import { dashboard } from '@/routes';
 import { index as appsIndex } from '@/routes/apps';
 import { index as backupsIndex } from '@/routes/backups';
 import { index as cronJobsIndex } from '@/routes/cron-jobs';
+import { index as workersIndex } from '@/routes/workers';
 import { index as gitIndex } from '@/routes/git';
 import { index as databasesIndex } from '@/routes/databases';
 import { index as postgresIndex } from '@/routes/postgres';
@@ -518,6 +520,11 @@ export function useNavigation(): {
             href: cronJobsIndex(),
             icon: Clock,
         };
+        const workers: NavItem = {
+            title: t('Background processes'),
+            href: workersIndex(),
+            icon: Repeat,
+        };
         const redirects: NavItem = {
             title: t('Redirects'),
             href: redirectsIndex(),
@@ -549,6 +556,7 @@ export function useNavigation(): {
                 // The account's SSH shell, so only while it has one.
                 ...(auth.terminal ? [terminal] : []),
                 cronJobs,
+                workers,
                 redirects,
                 backups,
                 ticketsItem,
@@ -585,7 +593,13 @@ export function useNavigation(): {
                 label: t('Advanced'),
                 tone: 'purple',
                 columns: 3,
-                items: [...(auth.terminal ? [terminal] : []), ssh, cronJobs],
+                iconsPerRow: 4,
+                items: [
+                    ...(auth.terminal ? [terminal] : []),
+                    ssh,
+                    cronJobs,
+                    workers,
+                ],
             },
         );
     } else if (role === 'reseller') {

@@ -48,7 +48,7 @@ class DomainController extends Controller
 
         $websites = $account->domains()
             ->with('certificateRequest')
-            ->withCount(['mailboxes', 'mailForwarders', 'ftpAccounts', 'wordpressSites'])
+            ->withCount(['mailboxes', 'mailForwarders', 'ftpAccounts', 'wordpressSites', 'workers'])
             ->withExists(['dnsZone', 'dnsZone as dnssec_exists' => fn (Builder $query) => $query->where('dnssec_enabled', true), 'nodeApp', 'pythonApp', 'appInstallation'])
             ->orderBy('name')
             ->get();
@@ -128,7 +128,7 @@ class DomainController extends Controller
      *
      * @param  Collection<int, Domain>  $children
      * @param  Collection<int, DomainRoute>  $routes  Those of every website of the account.
-     * @return array{dns_zone: bool, dnssec: list<string>, mailboxes: int, forwarders: int, ftp_accounts: int, apps: int, site_entries: int, routes: list<string>}
+     * @return array{dns_zone: bool, dnssec: list<string>, mailboxes: int, forwarders: int, ftp_accounts: int, apps: int, workers: int, site_entries: int, routes: list<string>}
      */
     private function deletedWith(Domain $domain, Collection $children, Collection $routes): array
     {
@@ -144,6 +144,7 @@ class DomainController extends Controller
             'forwarders' => $count('mail_forwarders_count'),
             'ftp_accounts' => $count('ftp_accounts_count'),
             'apps' => $websites->filter(fn (Domain $website): bool => (bool) $website->getAttribute('node_app_exists') || (bool) $website->getAttribute('python_app_exists'))->count(),
+            'workers' => $count('workers_count'),
             'site_entries' => $count('wordpress_sites_count') + $has('app_installation_exists'),
             'routes' => array_values($routes
                 ->filter(fn (DomainRoute $route): bool => in_array($route->target_id, $ids, true) && ! in_array($route->domain_id, $ids, true))

@@ -22,6 +22,11 @@ import {
     RemoteAccessPanel,
 } from '@/components/database-tools';
 import { GeneratedPasswordInput } from '@/components/generated-password-input';
+import {
+    DatabaseCount,
+    databaseLimitReached,
+    DatabaseLimitNote,
+} from '@/components/database-limit';
 import InputError from '@/components/input-error';
 import { PageHeader } from '@/components/page-header';
 import { Panel, tableStyles } from '@/components/panel';
@@ -141,9 +146,6 @@ export default function DatabasesIndex({
         }
     }, [hasBusyRecords, start, stop]);
 
-    const limit = limits.quotas.databases.limit;
-    const used = limits.quotas.databases.used ?? databases.length;
-    const isAtLimit = limit !== null && used >= limit;
     const usableDatabases = databases.filter(
         (database) => database.status !== 'deleting',
     );
@@ -178,36 +180,14 @@ export default function DatabasesIndex({
                 description={t(
                     'For WordPress and other apps: create a database together with its user.',
                 )}
-                action={
-                    limit !== null && (
-                        <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-semibold whitespace-nowrap text-muted-foreground">
-                            {tc(
-                                ':used of :count database|:used of :count databases',
-                                limit,
-                                { used },
-                            )}
-                        </span>
-                    )
-                }
+                action={<DatabaseCount limits={limits} />}
             >
                 <CreateDatabaseForm
                     prefix={prefix}
                     maxLengths={max_lengths}
-                    disabled={isAtLimit}
+                    disabled={databaseLimitReached(limits)}
                 />
-                {isAtLimit && (
-                    <p className="mt-4 text-sm text-muted-foreground">
-                        {limit === 0
-                            ? t('Your package does not include databases.')
-                            : tc(
-                                  'Your package has reached its limit of :count database.|Your package has reached its limit of :count databases.',
-                                  limit,
-                              )}{' '}
-                        {t(
-                            "Delete databases you don't use, or ask your hosting provider for a bigger package.",
-                        )}
-                    </p>
-                )}
+                <DatabaseLimitNote limits={limits} />
             </Panel>
 
             <Panel

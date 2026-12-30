@@ -133,7 +133,7 @@ export default function BruteForceIndex({
             <PageHeader
                 title={t('Brute-force monitor')}
                 description={t(
-                    'fail2ban blocks IP addresses after repeated failed sign-ins to SSH, email, FTP and the panel; CrowdSec blocks known attackers beforehand. Here you see which ones are blocked, unblock them, and set the addresses that must never be blocked.',
+                    'fail2ban blocks IP addresses after repeated failed sign-ins to SSH, email, FTP, WordPress and the panel; CrowdSec blocks known attackers beforehand. Here you see which ones are blocked, unblock them, and set the addresses that must never be blocked.',
                 )}
             />
 

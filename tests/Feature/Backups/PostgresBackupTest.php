@@ -116,6 +116,19 @@ class PostgresBackupTest extends TestCase
         $this->assertSame([], $payload['manifest']['postgres_databases']);
     }
 
+    public function test_an_account_cannot_go_over_its_package_by_restoring_a_database_it_deleted()
+    {
+        $this->account->package->forceFill(['databases' => 1])->save();
+        Database::factory()->for($this->account, 'account')->create(['name' => 'budi_shop']);
+        $this->backupHolds(['budi_app'], [['name' => 'budi_approle', 'password' => $this->backupPassword, 'databases' => ['budi_app']]]);
+
+        $this->actingAs($this->account)
+            ->post(route('backups.restore', 'b.tar.gz'), ['postgres_databases' => ['budi_app']])
+            ->assertSessionHasErrors(['name' => 'Your package allows 1 databases, MariaDB and PostgreSQL together. Remove a database or ask your provider for a bigger package.']);
+
+        $this->assertSame(0, Task::query()->count());
+    }
+
     public function test_restoring_makes_a_postgres_database_and_its_role_again_and_loads_it_as_that_role()
     {
         $this->backupHolds(['budi_app'], [['name' => 'budi_approle', 'password' => $this->backupPassword, 'databases' => ['budi_app', 'budi_other']]]);

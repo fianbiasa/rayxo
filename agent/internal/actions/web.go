@@ -91,6 +91,9 @@ type applyDomainParams struct {
 	Headers       []headerParams       `json:"headers"`
 	Routes        []routeParams        `json:"routes"`
 	StaticFolders []staticFolderParams `json:"static_folders"`
+	// WorkerRoutes are paths of the website a background process of the
+	// account answers (its Laravel Reverb server).
+	WorkerRoutes []workerRouteParams `json:"worker_routes"`
 	// AppMaxBodyMB is the largest upload the app takes, AppTimeout how many
 	// seconds it has to answer (0 is the default for both), and AppStreaming
 	// passes on what it sends at once.
@@ -164,6 +167,13 @@ type headerParams struct {
 	Path  string `json:"path"`
 	Name  string `json:"name"`
 	Value string `json:"value"`
+}
+
+// workerRouteParams are one path of web.apply_domain that a background
+// process of the account answers.
+type workerRouteParams struct {
+	Path   string `json:"path"`
+	Worker int    `json:"worker"`
 }
 
 // routeParams are one path of web.apply_domain that another website of the
@@ -250,6 +260,11 @@ func (p applyDomainParams) site(user sysuser.User) webserver.Site {
 		routes[i] = webserver.Route(route)
 	}
 
+	workerRoutes := make([]webserver.WorkerRoute, len(p.WorkerRoutes))
+	for i, route := range p.WorkerRoutes {
+		workerRoutes[i] = webserver.WorkerRoute(route)
+	}
+
 	staticFolders := make([]webserver.StaticFolder, len(p.StaticFolders))
 	for i, static := range p.StaticFolders {
 		staticFolders[i] = webserver.StaticFolder(static)
@@ -281,6 +296,7 @@ func (p applyDomainParams) site(user sysuser.User) webserver.Site {
 		ProcOpen:             p.ProcOpen,
 		Headers:              headers,
 		Routes:               routes,
+		WorkerRoutes:         workerRoutes,
 		StaticFolders:        staticFolders,
 		AppMaxBodyMB:         p.AppMaxBodyMB,
 		AppTimeout:           p.AppTimeout,

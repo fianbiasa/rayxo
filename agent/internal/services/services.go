@@ -74,12 +74,12 @@ func Catalog() []Service {
 		{Unit: "opendkim.service", Label: "OpenDKIM", CanControl: true, CanStop: true},
 		// Postfix asks it about every recipient: while it is down, mail
 		// waits (451) instead of going anywhere.
-		{Unit: "rayxo-srs.service", Label: "SRS (email diteruskan)", CanControl: true, CanStop: true},
+		{Unit: "rayxo-srs.service", Label: "SRS (forwarded email)", CanControl: true, CanStop: true},
 		{Unit: "pure-ftpd-mysql.service", Label: "Pure-FTPd", CanControl: true, CanStop: true},
 		{Unit: "cron.service", Label: "Cron", CanControl: true, CanStop: true},
-		{Unit: "rayxo-queue.service", Label: "Queue worker panel", CanControl: true, Panel: true},
-		{Unit: "rayxo-backup-queue.service", Label: "Worker backup", CanControl: true},
-		{Unit: "rayxod.service", Label: "Agent rayxod"},
+		{Unit: "rayxo-queue.service", Label: "Panel queue worker", CanControl: true, Panel: true},
+		{Unit: "rayxo-backup-queue.service", Label: "Backup worker", CanControl: true},
+		{Unit: "rayxod.service", Label: "RAYXO agent (rayxod)"},
 	}
 }
 

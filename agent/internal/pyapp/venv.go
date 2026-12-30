@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"rayxo/agent/internal/accountcmd"
+	"rayxo/agent/internal/appstate"
 )
 
 const (
@@ -125,7 +126,7 @@ func commandFailure(name string, result accountcmd.Result) *Error {
 		lines[i] = strings.TrimSpace(line)
 	}
 
-	message := clean(strings.Join(lines, " "))
+	message := appstate.Clean(strings.Join(lines, " "))
 
 	var err *Error
 	if message == "" {

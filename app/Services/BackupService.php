@@ -58,6 +58,7 @@ class BackupService
         private MailService $mail,
         private NodeAppService $nodeApps,
         private PythonAppService $pythonApps,
+        private WorkerService $workers,
         private PostgresService $postgres,
         private GitDeployService $git,
         private DnssecService $dnssec,
@@ -305,9 +306,10 @@ class BackupService
     }
 
     /**
-     * Bring back the Node.js and Python apps the account turned off since,
-     * and its Git repositories, with the files of a backup: they need them,
-     * so the apps are turned on once the restore is done.
+     * Bring back the Node.js and Python apps and the background processes
+     * the account does not have anymore, and its Git repositories, with the
+     * files of a backup: they need them, so they start once the restore is
+     * done.
      *
      * @param  array<string, mixed>  $settings
      */
@@ -315,6 +317,7 @@ class BackupService
     {
         $this->nodeApps->bringBack($account, $settings);
         $this->pythonApps->bringBack($account, $settings);
+        $this->workers->bringBack($account, $settings);
         $this->git->bringBack($account, $settings);
     }
 
@@ -484,6 +487,8 @@ class BackupService
             // Each Python app's type, app object and environment, so a
             // restore sets it up and runs it again.
             'python_apps' => $this->pythonApps->backupSettings($account),
+            // Each background process, so a restore starts it again.
+            'workers' => $this->workers->backupSettings($account),
             // Each Git repository with its deploy key's name and webhook, so a
             // restore deploys from it again.
             'git_repositories' => $this->git->backupSettings($account),

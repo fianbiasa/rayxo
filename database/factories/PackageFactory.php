@@ -31,6 +31,7 @@ class PackageFactory extends Factory
             'databases' => 5,
             'ftp_accounts' => 5,
             'cron_jobs' => 5,
+            'workers' => 5,
             'ssl' => true,
         ];
     }

@@ -42,6 +42,26 @@ class ServiceManagementTest extends TestCase
                 ->where('report.events.0.outcome', 'restarted'));
     }
 
+    public function test_the_services_are_named_in_the_readers_language()
+    {
+        $this->mock(AgentClient::class, fn (MockInterface $mock) => $mock->shouldReceive('call')->andReturn([
+            'services' => [['unit' => 'nginx.service', 'label' => 'Nginx'], ['unit' => 'rayxo-queue.service', 'label' => 'Panel queue worker']],
+            'pools' => ['total' => 0],
+            // From before the agent named the services in English.
+            'events' => [['unit' => 'rayxo-queue.service', 'label' => 'Queue worker panel', 'outcome' => 'restarted']],
+        ]));
+
+        foreach (['en' => 'Panel queue worker', 'id' => 'Pekerja antrean panel'] as $language => $name) {
+            $this->actingAs(User::factory()->admin()->create(['locale' => $language]))
+                ->get(route('admin.services.index'))
+                ->assertInertia(fn (Assert $page) => $page
+                    ->where('report.services.0.label', 'Nginx')
+                    ->where('report.services.1.label', $name)
+                    ->where('report.events.0.label', $name)
+                    ->where('report.pools.total', 0));
+        }
+    }
+
     public function test_an_agent_that_does_not_answer_is_explained()
     {
         $this->mock(AgentClient::class, fn (MockInterface $mock) => $mock
@@ -119,13 +139,13 @@ class ServiceManagementTest extends TestCase
         $this->actingAs($admin)
             ->post(route('admin.services.rebuild'))
             ->assertSessionHasNoErrors()
-            ->assertInertiaFlash('toast.message', 'Rewriting 1 websites, 0 Node.js apps, 0 Python apps, 1 quotas, 1 crontabs, 0 FTP folders, 1 DNS zones and 0 mail domains. Follow them under Tasks.');
+            ->assertInertiaFlash('toast.message', 'Rewriting 1 websites, 0 Node.js apps, 0 Python apps, 0 background processes, 1 quotas, 1 crontabs, 0 FTP folders, 1 DNS zones and 0 mail domains. Follow them under Tasks.');
 
         // The website, quota, crontab and DNS zone, and the send limits.
         $this->assertSame(5, Task::query()->where('actor_id', $admin->id)->count());
         $this->assertTrue(Task::query()->where('action', 'mail.send_limits_apply')->exists());
         $this->assertSame(
-            ['node_apps' => 0, 'python_apps' => 0, 'websites' => 1, 'quotas' => 1, 'crontabs' => 1, 'ftp_folders' => 0, 'dns_zones' => 1, 'mail_domains' => 0],
+            ['node_apps' => 0, 'python_apps' => 0, 'workers' => 0, 'websites' => 1, 'quotas' => 1, 'crontabs' => 1, 'ftp_folders' => 0, 'dns_zones' => 1, 'mail_domains' => 0],
             AuditLog::query()->where('action', 'server.rebuilt')->where('actor_id', $admin->id)->sole()->changes,
         );
     }

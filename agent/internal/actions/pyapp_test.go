@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"rayxo/agent/internal/appstate"
 	"rayxo/agent/internal/drift"
 	"rayxo/agent/internal/pyapp"
 	"rayxo/agent/internal/rpc"
@@ -43,8 +45,10 @@ func (f *fakePyAppServer) Check(app pyapp.App) (drift.Report, error) {
 	return drift.Report{}, f.err
 }
 
-func (f *fakePyAppServer) Deprovision(context.Context, string) error     { return f.err }
-func (f *fakePyAppServer) Running(context.Context, string) (bool, error) { return true, f.err }
+func (f *fakePyAppServer) Deprovision(context.Context, string) error { return f.err }
+func (f *fakePyAppServer) State(context.Context, string) (appstate.State, error) {
+	return appstate.State{Running: true, State: appstate.Running}, f.err
+}
 
 func (f *fakePyAppServer) Restart(_ context.Context, user, domain string) error {
 	f.restarted = append(f.restarted, user+" "+domain)
@@ -70,8 +74,15 @@ func callPyApp(t *testing.T, server pyappServer, method string, params any) erro
 		t.Fatalf("unknown method %s", method)
 	}
 
-	if _, err := registered.LockKey(raw); err != nil {
-		return err
+	// Only what changes nothing does not wait for the account.
+	if (registered.LockKey == nil) != strings.HasSuffix(method, ".status") {
+		t.Fatalf("%s: unexpected lock", method)
+	}
+
+	if registered.LockKey != nil {
+		if _, err := registered.LockKey(raw); err != nil {
+			return err
+		}
 	}
 
 	_, err = registered.Handler(context.Background(), raw)
@@ -254,9 +265,17 @@ func TestPyAppVenvMayRunLong(t *testing.T) {
 		t.Fatalf("pyapp.venv timeout = %v, want 30m", got)
 	}
 
-	// Every pyapp.* method changes or reads one account's app, so calls for
-	// the same account run one at a time.
+	// Calls that change or check one account's app run one at a time for the
+	// account. The status changes nothing, so it does not wait for them.
 	for name, method := range methods {
+		if name == "pyapp.status" {
+			if method.LockKey != nil {
+				t.Fatal("pyapp.status waits for the account")
+			}
+
+			continue
+		}
+
 		raw := `{"username":"budi","domain":"example.com"}`
 		if name == "pyapp.venv" {
 			raw = `{"username":"budi","domain":"example.com","type":"wsgi"}`

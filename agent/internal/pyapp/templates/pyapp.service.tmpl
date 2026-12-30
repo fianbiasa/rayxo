@@ -23,15 +23,13 @@ EnvironmentFile={{.EnvFile}}
 # Files the app writes stay the account's own, as with its Node.js apps.
 UMask=0007
 # The app listens on a unix socket, not a TCP port, so no other tenant can
-# reach it on shared loopback. As root (+), make the shared root traversable
-# and the per-account directory 0710 {{.User}}:{{.Group}} (with the setgid bit,
-# like the Node.js apps' directory): Nginx may enter it, no other account may
-# even traverse it. gunicorn makes the socket there itself, open to anyone who
-# can reach it (its own umask, 0, applies to the socket only), so the directory
-# is what keeps other tenants out. A stale socket from an unclean stop is
-# removed first so the bind does not fail.
-ExecStartPre=+/usr/bin/install -d -m 0755 -o root -g root {{.SocketRoot}}
-ExecStartPre=+/usr/bin/install -d -m 2710 -o {{.User}} -g {{.Group}} {{.SocketDir}}
+# reach it on shared loopback. The directory it listens in is one only the
+# account and Nginx may enter, where Nginx follows no link the account made
+# (the agent's socketdir package). gunicorn makes the socket there itself, open
+# to anyone who can reach it (its own umask, 0, applies to the socket only), so
+# the directory is what keeps other tenants out. A stale socket from an unclean
+# stop is removed first so the bind does not fail.
+{{.MakeSocketDir}}
 ExecStartPre=+/usr/bin/rm -f {{.Socket}}
 # gunicorn from the app's own virtualenv, run as a module so a virtualenv whose
 # scripts name an older path still works. Only Nginx and the account can reach

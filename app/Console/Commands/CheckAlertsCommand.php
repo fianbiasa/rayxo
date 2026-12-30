@@ -10,6 +10,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Services\NotificationService;
 use App\Support\NotificationEvents;
+use App\Support\ServiceLabels;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 
@@ -76,18 +77,21 @@ class CheckAlertsCommand extends Command
                 continue;
             }
 
-            $label = (string) ($event['label'] ?? $event['unit'] ?? '');
-
             $notifications->toAdmins(
                 NotificationEvents::SERVICE_FAILED,
-                fn (): array => [
-                    match ($event['outcome'] ?? '') {
-                        'restarted' => __(':service stopped and was started again', ['service' => $label]),
-                        'gave_up' => __(':service keeps stopping; the watchdog stopped restarting it', ['service' => $label]),
-                        default => __(':service stopped and could not be started again', ['service' => $label]),
-                    },
-                    trim(__('At :time.', ['time' => $time->toDateTimeString()]).' '.($event['message'] ?? '')),
-                ],
+                function () use ($event, $time): array {
+                    // Named here, in the language of who reads it.
+                    $label = ServiceLabels::of((string) ($event['unit'] ?? ''), $event['label'] ?? null);
+
+                    return [
+                        match ($event['outcome'] ?? '') {
+                            'restarted' => __(':service stopped and was started again', ['service' => $label]),
+                            'gave_up' => __(':service keeps stopping; the watchdog stopped restarting it', ['service' => $label]),
+                            default => __(':service stopped and could not be started again', ['service' => $label]),
+                        },
+                        trim(__('At :time.', ['time' => $time->toDateTimeString()]).' '.($event['message'] ?? '')),
+                    ];
+                },
                 'watchdog:'.$time->format('U.u').':'.($event['unit'] ?? ''),
             );
         }

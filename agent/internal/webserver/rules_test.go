@@ -526,7 +526,7 @@ func TestInvalidRulesAreRefused(t *testing.T) {
 			s.Kind, s.Parent, s.Routes = KindAlias, "main.com", []Route{{"/a", "main.com"}}
 		}),
 	} {
-		if err := site.Validate(); err == nil {
+		if err := validateRules(site); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
@@ -547,5 +547,68 @@ func TestVhostsShowsWhatIsOnTheServer(t *testing.T) {
 
 	if _, _, err := env.manager.Vhosts("budi", "../../passwd"); err == nil {
 		t.Error("a path was accepted for a domain")
+	}
+}
+
+func TestReverbAnswersItsPathsOfTheWebsite(t *testing.T) {
+	proxy := "proxy_pass http://unix:/run/rayxo-worker/budi/12.sock:;"
+
+	for name, change := range map[string]func(*Site){
+		"PHP website": func(*Site) {},
+		"Node.js app": func(s *Site) { s.NodeApp = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newEnv(t)
+			env.writeCertificate("example.com", "example.com")
+
+			site := budiSite
+			site.SSL = true
+			site.WorkerRoutes = []WorkerRoute{{Path: "/app", Worker: 12}, {Path: "/apps", Worker: 12}}
+			site.ProtectedDirectories = []ProtectedDirectory{{Path: "/apps/secret", Realm: "Login", Users: []ProtectedUser{{Name: "sari", Hash: "$6$abc$" + strings.Repeat("a", 86)}}}}
+			change(&site)
+			env.mustApply(site)
+
+			vhost := env.read(env.nginxVhost("budi", "example.com"))
+			assertBalanced(t, "vhost", vhost)
+
+			// Over HTTP and over HTTPS.
+			if count := strings.Count(vhost, "location ~ ^/app(?:/|$) {"); count != 2 {
+				t.Errorf("/app leads to Reverb %d times:\n%s", count, vhost)
+			}
+
+			assertContains(t, "/app", location(t, vhost, "location ~ ^/app(?:/|$) {"), proxy,
+				"proxy_set_header Upgrade $http_upgrade;", "proxy_set_header Connection $connection_upgrade;")
+
+			// A folder that asks for a password still does.
+			apps := location(t, vhost, "location ~ ^/apps(?:/|$) {")
+			assertContains(t, "/apps", location(t, apps, "location ~* "), `auth_basic "Login";`, proxy)
+			assertContains(t, "/apps", apps, `location ~ \\\\ {`)
+
+			// The website itself still answers the rest.
+			assertNotContains(t, "/", location(t, vhost, "location / {"), "rayxo-worker")
+		})
+	}
+}
+
+func TestWorkerRoutesAreChecked(t *testing.T) {
+	for name, change := range map[string]func(*Site){
+		"the whole website": func(s *Site) { s.WorkerRoutes = []WorkerRoute{{"/", 12}} },
+		"a path of Nginx":   func(s *Site) { s.WorkerRoutes = []WorkerRoute{{"/a {}", 12}} },
+		"a path used twice": func(s *Site) { s.WorkerRoutes = []WorkerRoute{{"/app", 12}, {"/app", 13}} },
+		"a path of a route": func(s *Site) { s.WorkerRoutes, s.Routes = []WorkerRoute{{"/app", 12}}, []Route{{"/app", "b.com"}} },
+		"no process":        func(s *Site) { s.WorkerRoutes = []WorkerRoute{{"/app", 0}} },
+		"too many": func(s *Site) {
+			for i := range MaxWorkerRoutes + 1 {
+				s.WorkerRoutes = append(s.WorkerRoutes, WorkerRoute{fmt.Sprintf("/a%d", i), 12})
+			}
+		},
+		"a forwarding domain": func(s *Site) { s.Kind, s.Parent, s.WorkerRoutes = KindForward, "main.com", []WorkerRoute{{"/app", 12}} },
+	} {
+		site := budiSite
+		change(&site)
+
+		if err := validateRules(site); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
 	}
 }

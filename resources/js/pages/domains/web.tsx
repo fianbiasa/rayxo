@@ -10,6 +10,12 @@ import {
 } from 'lucide-react';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useEffect, useState } from 'react';
+import type { AppState } from '@/components/app-state';
+import {
+    appStateBadge,
+    appStateChanges,
+    AppStateNote,
+} from '@/components/app-state';
 import { ConfirmButton, ConfirmForm } from '@/components/confirm-button';
 import { GeneratedPasswordInput } from '@/components/generated-password-input';
 import InputError from '@/components/input-error';
@@ -136,6 +142,8 @@ type Props = {
     };
     node_app: NodeApp;
     python_app: PythonApp;
+    /** Null without an app that is on; undefined until the server answered. */
+    app_state?: AppState | null;
     limits: {
         bandwidth_limit_mb: number | null;
         disk_limit_mb: number | null;
@@ -212,12 +220,15 @@ export default function DomainWebSettings({
     modsecurity,
     node_app,
     python_app,
+    app_state,
     limits,
     options,
 }: Props) {
     const isBusy = domain.status === 'pending';
-    // Setting up an app takes a while: the page follows it.
+    // Setting up an app takes a while: the page follows it, and an app that
+    // may stop or come back in a moment.
     const appBusy =
+        appStateChanges(app_state) ||
         node_app.status === 'pending' ||
         python_app.status === 'preparing' ||
         python_app.status === 'pending';
@@ -228,7 +239,7 @@ export default function DomainWebSettings({
           : null;
     const { start, stop } = usePoll(
         3000,
-        { only: ['domain', 'node_app', 'python_app'] },
+        { only: ['domain', 'node_app', 'python_app', 'app_state'] },
         { autoStart: false },
     );
 
@@ -384,6 +395,7 @@ export default function DomainWebSettings({
                 key={`${node_app.enabled}-${node_app.entry}-${node_app.env.length}`}
                 domain={domain}
                 nodeApp={node_app}
+                state={app_state}
                 otherApp={python_app.status !== null}
                 maxEnv={options.max_node_env}
             />
@@ -392,6 +404,7 @@ export default function DomainWebSettings({
                 key={`${python_app.enabled}-${python_app.type}-${python_app.module}-${python_app.env.length}`}
                 domain={domain}
                 pythonApp={python_app}
+                state={app_state}
                 otherApp={node_app.status !== null}
                 maxEnv={options.max_python_env}
             />
@@ -1725,11 +1738,13 @@ function ModSecurityPanel({
 function NodeAppPanel({
     domain,
     nodeApp,
+    state,
     otherApp,
     maxEnv,
 }: {
     domain: Props['domain'];
     nodeApp: NodeApp;
+    state: Props['app_state'];
     otherApp: boolean;
     maxEnv: number;
 }) {
@@ -1739,12 +1754,16 @@ function NodeAppPanel({
     // A restore brought the app back; it is turned on once its files are.
     const restoring = nodeApp.status === 'restoring';
 
+    // Its last start went well; the server knows how it is doing now.
+    const started = nodeApp.enabled && nodeApp.status === 'active';
+    const live = appStateBadge(state);
+
     const statusLabel = restoring
         ? t('Waiting for the restore')
         : !nodeApp.enabled
           ? t('Off')
-          : nodeApp.status === 'active'
-            ? t('On')
+          : started
+            ? live.label
             : nodeApp.status === 'failed'
               ? t('Failed to start')
               : t('Starting');
@@ -1753,8 +1772,8 @@ function NodeAppPanel({
         ? 'pending'
         : !nodeApp.enabled
           ? 'neutral'
-          : nodeApp.status === 'active'
-            ? 'active'
+          : started
+            ? live.status
             : nodeApp.status === 'failed'
               ? 'failed'
               : 'pending';
@@ -1815,6 +1834,10 @@ function NodeAppPanel({
                         </div>
                     )}
                 </div>
+
+                {(started || nodeApp.status === 'failed') && (
+                    <AppStateNote state={state} />
+                )}
 
                 <Form
                     {...(nodeApp.enabled
@@ -1883,11 +1906,13 @@ function NodeAppPanel({
 function PythonAppPanel({
     domain,
     pythonApp,
+    state,
     otherApp,
     maxEnv,
 }: {
     domain: Props['domain'];
     pythonApp: PythonApp;
+    state: Props['app_state'];
     otherApp: boolean;
     maxEnv: number;
 }) {
@@ -1903,6 +1928,10 @@ function PythonAppPanel({
         pythonApp.status === 'pending' ||
         pythonApp.status === 'restoring';
 
+    // Its last start went well; the server knows how it is doing now.
+    const started = pythonApp.enabled && pythonApp.status === 'active';
+    const live = appStateBadge(state);
+
     const statusLabel =
         pythonApp.status === 'restoring'
             ? t('Waiting for the restore')
@@ -1912,16 +1941,16 @@ function PythonAppPanel({
                 ? t('Starting')
                 : pythonApp.status === 'failed'
                   ? t('Failed')
-                  : pythonApp.enabled
-                    ? t('On')
+                  : started
+                    ? live.label
                     : t('Off');
 
     const statusTone = busy
         ? 'pending'
         : pythonApp.status === 'failed'
           ? 'failed'
-          : pythonApp.enabled
-            ? 'active'
+          : started
+            ? live.status
             : 'neutral';
 
     const types: { value: PythonApp['type']; label: string }[] = [
@@ -2014,6 +2043,10 @@ function PythonAppPanel({
                             'RAYXO is setting up the app; installing its packages may take a few minutes. This page follows along by itself.',
                         )}
                     </p>
+                )}
+
+                {(started || pythonApp.status === 'failed') && (
+                    <AppStateNote state={state} />
                 )}
 
                 <Form
