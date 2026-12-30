@@ -120,6 +120,42 @@ class DatabaseToolsService
     }
 
     /**
+     * The hosts the account's database users may connect from, for a backup.
+     *
+     * @return list<string>
+     */
+    public function backupSettings(User $account): array
+    {
+        return array_values($account->databaseRemoteHosts()->orderBy('id')->pluck('host')->all());
+    }
+
+    /**
+     * Allow the hosts of a backup again for an account made again from it,
+     * before its database users come back. Returns what was left out.
+     *
+     * @param  array<string, mixed>  $settings
+     * @return list<string>
+     */
+    public function bringBack(User $account, array $settings, User $actor): array
+    {
+        $skipped = [];
+
+        foreach ((array) ($settings['database_remote_hosts'] ?? []) as $host) {
+            if (! is_string($host)) {
+                continue;
+            }
+
+            try {
+                $this->addRemoteHost($account, $host, $actor);
+            } catch (ValidationException $exception) {
+                $skipped[] = __('Remote database access from :host', ['host' => $host]).': '.collect($exception->errors())->flatten()->first();
+            }
+        }
+
+        return $skipped;
+    }
+
+    /**
      * Stop letting the account's database users connect from a host.
      */
     public function removeRemoteHost(DatabaseRemoteHost $remoteHost, User $actor): void

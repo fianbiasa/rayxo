@@ -6,6 +6,7 @@ use App\Enums\AccountStatus;
 use App\Models\RedisInstance;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -95,6 +96,61 @@ class RedisService
 
             return $instance;
         });
+    }
+
+    /**
+     * The Redis cache of the account, for a backup; null when it is off. The
+     * password is in it, like those of the PostgreSQL roles: the
+     * configuration of the account's websites holds it too.
+     *
+     * @return array{password: string, max_memory_mb: int}|null
+     */
+    public function backupSettings(User $account): ?array
+    {
+        $instance = $account->redisInstance;
+
+        return $instance === null || ! $instance->enabled ? null : [
+            'password' => $instance->password,
+            'max_memory_mb' => $instance->max_memory_mb,
+        ];
+    }
+
+    /**
+     * Turn on the Redis cache an account made again from a backup had, with
+     * the same password, so its websites connect as before. Its content is
+     * gone. Returns what was left out.
+     *
+     * @param  array<string, mixed>  $settings
+     * @return list<string>
+     */
+    public function bringBack(User $account, array $settings, User $actor): array
+    {
+        $saved = $settings['redis'] ?? null;
+
+        if (! is_array($saved) || $account->redisInstance()->exists()) {
+            return [];
+        }
+
+        $validator = Validator::make($saved, [
+            'password' => ['required', 'string', 'regex:/^[A-Za-z0-9]{16,128}$/D'],
+            'max_memory_mb' => ['required', 'integer', 'min:16', 'max:8192'],
+        ]);
+
+        if ($validator->fails()) {
+            return ['Redis: '.$validator->errors()->first()];
+        }
+
+        DB::transaction(function () use ($account, $saved, $actor): void {
+            $instance = $account->redisInstance()->make(['max_memory_mb' => (int) $saved['max_memory_mb']]);
+            $instance->password = $saved['password'];
+            $instance->enabled = true;
+            $instance->save();
+
+            $this->dispatchProvision($instance, $account, $actor);
+            $this->audit->record('redis.enabled', $account, ['max_memory_mb' => $instance->max_memory_mb], $actor);
+        });
+
+        return [];
     }
 
     /**

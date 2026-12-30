@@ -47,7 +47,7 @@ class ValidRedirectPath implements ValidationRule
             return true;
         }
 
-        if (strlen($value) > 255 || preg_match('#^(/[A-Za-z0-9._~-]+)+$#', $value) !== 1) {
+        if (strlen($value) > 255 || preg_match('#^(/[A-Za-z0-9._~-]+)+$#D', $value) !== 1) {
             return false;
         }
 

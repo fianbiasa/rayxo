@@ -243,6 +243,8 @@ abstract class ForeignBackup
                 ], $domains),
                 // The zones are made new here, which a note above says.
                 'dns' => null,
+                // None are read from the other panel.
+                'web_settings' => null,
                 'databases' => array_column($databases, 'to'),
                 'database_users' => $users,
                 'mailboxes' => $mailboxes,

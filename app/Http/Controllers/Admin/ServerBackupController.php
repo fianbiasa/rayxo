@@ -496,6 +496,8 @@ class ServerBackupController extends Controller
                 // Backups made before they held the DNS records bring back
                 // the default ones.
                 'dns_records' => is_array($inspected['settings']['dns'] ?? null),
+                // Nor the FTP accounts, SSH keys, redirects and web settings.
+                'web_settings' => is_array($inspected['settings']['web_settings'] ?? null),
             ],
         ];
     }

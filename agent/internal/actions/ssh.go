@@ -180,6 +180,12 @@ func (s sshActions) setKeys(ctx context.Context, raw json.RawMessage) (any, erro
 		return nil, fileError(err)
 	}
 
+	// Nothing to write, and nothing to take out: an account without keys
+	// needs no file (asked for after every restore of files).
+	if err != nil && len(keys) == 0 {
+		return map[string]int{"keys": 0}, nil
+	}
+
 	var ignored json.RawMessage
 
 	err = s.helper.Run(ctx, account, files.OpMkdir, files.PathParams{Path: ".ssh"}, nil, &ignored)

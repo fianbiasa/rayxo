@@ -8,6 +8,7 @@ use App\Enums\AccountStatus;
 use App\Enums\DatabaseStatus;
 use App\Enums\DomainStatus;
 use App\Enums\DomainType;
+use App\Enums\MailboxStatus;
 use App\Enums\Role;
 use App\Enums\TaskStatus;
 use App\Models\CronJob;
@@ -65,6 +66,11 @@ class BackupService
         private DnsBackupService $dnsRecords,
         private NginxRulesService $nginxRules,
         private MailRulesService $mailRules,
+        private WebSettingsBackupService $webSettings,
+        private FtpService $ftp,
+        private SshService $ssh,
+        private RedisService $redis,
+        private DatabaseToolsService $databaseTools,
     ) {}
 
     /**
@@ -459,6 +465,8 @@ class BackupService
                 'password_hash' => $account->getAuthPassword(),
                 'package' => $account->package?->name,
                 'owner' => $account->owner?->username,
+                'cron_email' => $account->cron_email,
+                'locale' => $account->locale,
             ],
             'domains' => $account->domains()->with('parent')->orderBy('id')->get()->map(fn (Domain $domain): array => [
                 'name' => $domain->name,
@@ -481,6 +489,12 @@ class BackupService
             // administrator added to its configuration is left out on purpose
             // ({@see WebsiteConfigService}).
             'nginx_rules' => $this->nginxRules->backupSettings($account),
+            // What the account set for its websites: www, HTTPS, PHP, error
+            // pages, protected folders, redirects and so on.
+            'web_settings' => $this->webSettings->backupSettings($account),
+            'ftp_accounts' => $this->ftp->backupSettings($account),
+            'ssh' => $this->ssh->backupSettings($account),
+            'redis' => $this->redis->backupSettings($account),
             // Each Node.js app's entry and environment, so a restore runs it
             // again.
             'node_apps' => $this->nodeApps->backupSettings($account),
@@ -498,6 +512,7 @@ class BackupService
                 'password_hash' => $user->password_hash,
                 'databases' => $user->databases->pluck('name')->sort()->values()->all(),
             ])->all(),
+            'database_remote_hosts' => $this->databaseTools->backupSettings($account),
             'postgres_databases' => $this->activePostgresDatabases($account),
             // PostgreSQL keeps only its own verifier of a role's password,
             // so the password itself is kept, as the panel keeps it: a
@@ -513,14 +528,16 @@ class BackupService
                     'password' => $user->password,
                     'databases' => $user->databases->pluck('name')->sort()->values()->all(),
                 ])->all(),
-            // The domains whose mail is set up, and which leave it to another
-            // service.
+            // The domains whose mail is set up, which leave it to another
+            // service, and where mail for addresses they do not have goes.
             'mail_domains' => $this->mail->backupSettings($account),
             'mailboxes' => $mailboxes->map(fn (Mailbox $mailbox): array => [
                 'domain' => $mailbox->mailDomain->domain->name,
                 'local_part' => $mailbox->local_part,
                 'password_hash' => $mailbox->password_hash,
                 'quota_mb' => $mailbox->quota_mb,
+                'daily_send_limit' => $mailbox->daily_send_limit,
+                'suspended' => $mailbox->status === MailboxStatus::Suspended,
                 'rules' => $rules[$mailbox->id] ?? null,
             ])->all(),
             'forwarders' => $forwarders->map(fn (MailForwarder $forwarder): array => [
@@ -735,6 +752,7 @@ class BackupService
 
             $made = $this->mail->restoreMailbox($account, $domainId, $mailbox['local_part'], $mailbox['password_hash'], $mailbox['quota_mb'], $actor);
             $this->mailRules->bringBack($made, $mailbox['rules'], $actor);
+            $this->mail->restoreMailboxState($made, $mailbox, $actor);
         }
     }
 
@@ -742,7 +760,7 @@ class BackupService
      * The well-formed mailboxes of a backup's settings.
      *
      * @param  array<string, mixed>  $settings
-     * @return list<array{domain: string, local_part: string, password_hash: string, quota_mb: int|null, rules: array<mixed>}>
+     * @return list<array{domain: string, local_part: string, password_hash: string, quota_mb: int|null, daily_send_limit: int|null, suspended: bool, rules: array<mixed>}>
      */
     private function mailboxesOf(array $settings): array
     {
@@ -751,11 +769,14 @@ class BackupService
         foreach ((array) ($settings['mailboxes'] ?? []) as $mailbox) {
             if (is_array($mailbox) && is_string($mailbox['domain'] ?? null) && is_string($mailbox['local_part'] ?? null) && is_string($mailbox['password_hash'] ?? null)) {
                 $quota = $mailbox['quota_mb'] ?? null;
+                $sendLimit = $mailbox['daily_send_limit'] ?? null;
                 $mailboxes[] = [
                     'domain' => $mailbox['domain'],
                     'local_part' => $mailbox['local_part'],
                     'password_hash' => $mailbox['password_hash'],
                     'quota_mb' => is_int($quota) && $quota > 0 ? $quota : null,
+                    'daily_send_limit' => is_int($sendLimit) && $sendLimit > 0 ? $sendLimit : null,
+                    'suspended' => ($mailbox['suspended'] ?? false) === true,
                     'rules' => is_array($mailbox['rules'] ?? null) ? $mailbox['rules'] : [],
                 ];
             }

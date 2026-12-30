@@ -18,6 +18,7 @@ use App\Models\MailDomain;
 use App\Models\Task;
 use App\Models\User;
 use App\Support\AccountLimits;
+use App\Support\CryptPassword;
 use App\Support\NotificationEvents;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -54,6 +55,7 @@ class MailService
         private WebmailService $webmail,
         private MailSendLimitService $sendLimits,
         private NotificationService $notifications,
+        private ServerSettingsService $settings,
     ) {}
 
     /**
@@ -98,7 +100,7 @@ class MailService
      */
     public function restoreMailbox(User $account, int $domainId, string $localPart, string $passwordHash, ?int $quotaMb, User $actor): Mailbox
     {
-        if (preg_match('#^\$6\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}$#', $passwordHash) !== 1) {
+        if (! CryptPassword::isHash($passwordHash)) {
             throw ValidationException::withMessages(['backup' => __('The password of mailbox :address in the backup is damaged.', ['address' => $localPart])]);
         }
 
@@ -193,6 +195,25 @@ class MailService
         $this->audit->record('mailbox.send_limit_changed', $mailbox, ['address' => $this->address($mailbox), 'daily_send_limit' => $limit], $actor);
 
         $this->sendLimits->sync($actor);
+    }
+
+    /**
+     * Give a mailbox made again from a backup its own daily send limit, at
+     * most the account's here, and suspend one that was.
+     *
+     * @param  array{daily_send_limit: int|null, suspended: bool, ...}  $saved
+     */
+    public function restoreMailboxState(Mailbox $mailbox, array $saved, User $actor): void
+    {
+        if ($saved['daily_send_limit'] !== null) {
+            $most = $this->settings->mailSendLimits()['account'] ?? ServerSettingsService::MAX_MAIL_SEND_LIMIT;
+
+            $this->setMailboxSendLimit($mailbox, min($saved['daily_send_limit'], $most), $actor);
+        }
+
+        if ($saved['suspended']) {
+            $this->setMailboxSuspended($mailbox, true, $actor);
+        }
     }
 
     /**
@@ -441,6 +462,7 @@ class MailService
                 'domain' => $mailDomain->domain->name,
                 'mode' => $mailDomain->mode->value,
                 'provider' => $mailDomain->provider?->value,
+                'catchall_target' => $mailDomain->catchall_target,
             ])
             ->all());
     }

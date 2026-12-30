@@ -6,6 +6,10 @@ use App\Enums\ModSecurityMode;
 use App\Models\Domain;
 use App\Models\ProtectedDirectory;
 use App\Models\ProtectedDirectoryUser;
+use App\Rules\ValidDomain;
+use App\Rules\ValidRedirectDestination;
+use Closure;
+use Illuminate\Validation\Rule;
 
 /**
  * The web settings of a website beyond its PHP: its own error pages,
@@ -71,13 +75,103 @@ final class WebSettings
      * What the browser shows when it asks for the login: no quotes,
      * backslashes or $, and no space at either end.
      */
-    public const REALM_PATTERN = '/^[A-Za-z0-9._,:()!?@&+\/-](?:[A-Za-z0-9 ._,:()!?@&+\/-]{0,62}[A-Za-z0-9._,:()!?@&+\/-])?$/';
+    public const REALM_PATTERN = '/^[A-Za-z0-9._,:()!?@&+\/-](?:[A-Za-z0-9 ._,:()!?@&+\/-]{0,62}[A-Za-z0-9._,:()!?@&+\/-])?$/D';
 
-    public const LOGIN_PATTERN = '/^[A-Za-z0-9._-]{1,64}$/';
+    public const LOGIN_PATTERN = '/^[A-Za-z0-9._-]{1,64}$/D';
 
-    public const EXTENSION_PATTERN = '/^[a-z0-9]{1,16}$/';
+    public const EXTENSION_PATTERN = '/^[a-z0-9]{1,16}$/D';
 
-    public const MEDIA_TYPE_PATTERN = '/^[a-z0-9][a-z0-9._+-]{0,63}\/[a-z0-9][a-z0-9._+-]{0,63}$/';
+    public const MEDIA_TYPE_PATTERN = '/^[a-z0-9][a-z0-9._+-]{0,63}\/[a-z0-9][a-z0-9._+-]{0,63}$/D';
+
+    /**
+     * The rules of hotlink protection that is on, of the website domain. The
+     * page and a backup that brings it back check the same.
+     *
+     * @return array<string, array<mixed>>
+     */
+    public static function hotlinkRules(string $domain): array
+    {
+        return [
+            'extensions' => ['required', 'array', 'max:'.count(self::STATIC_EXTENSIONS)],
+            'extensions.*' => ['string', 'distinct', Rule::in(self::STATIC_EXTENSIONS)],
+            'domains' => ['array', 'max:'.self::MAX_HOTLINK_DOMAINS],
+            'domains.*' => ['string', function (string $attribute, mixed $value, Closure $fail): void {
+                if (! is_string($value) || ! ValidDomain::isWellFormed($value)) {
+                    $fail(__(':value is not a valid domain name.', ['value' => is_string($value) ? $value : '']));
+                }
+            }],
+            'allow_direct' => ['required', 'boolean'],
+            'redirect_to' => ['nullable', 'string', new ValidRedirectDestination, function (string $attribute, mixed $value, Closure $fail) use ($domain): void {
+                $host = is_string($value) ? strtolower((string) parse_url($value, PHP_URL_HOST)) : '';
+
+                if ($host === $domain || str_ends_with($host, '.'.$domain)) {
+                    $fail(__('Send refused requests to another website: this one would refuse them again.'));
+                }
+            }],
+        ];
+    }
+
+    /**
+     * The rules of the content types a website sets itself.
+     *
+     * @return array<string, array<mixed>>
+     */
+    public static function mimeTypeRules(): array
+    {
+        return [
+            'mime_types' => ['present', 'array', 'max:'.self::MAX_MIME_TYPES],
+            'mime_types.*' => ['array:extension,type'],
+            'mime_types.*.extension' => ['required', 'string', 'distinct', 'regex:'.self::EXTENSION_PATTERN],
+            'mime_types.*.type' => ['required', 'string', 'regex:'.self::MEDIA_TYPE_PATTERN],
+        ];
+    }
+
+    /**
+     * The rules of the extensions that also run as PHP. Files the web server
+     * sends from disk never can, since it would show their source.
+     *
+     * @return array<string, array<mixed>>
+     */
+    public static function phpExtensionRules(): array
+    {
+        return [
+            'php_extensions' => ['present', 'array', 'max:'.self::MAX_PHP_EXTENSIONS],
+            'php_extensions.*' => [
+                'string',
+                'distinct',
+                'regex:'.self::EXTENSION_PATTERN,
+                Rule::notIn([...self::STATIC_EXTENSIONS, ...self::ALWAYS_PHP]),
+            ],
+        ];
+    }
+
+    /**
+     * The rules of a folder that asks for a login: the folder, relative to
+     * the document root, and the text of the prompt.
+     *
+     * @return array<string, array<mixed>>
+     */
+    public static function protectedDirectoryRules(): array
+    {
+        return [
+            'path' => ['required', 'string', 'max:255', 'regex:'.self::PROTECTED_PATH_PATTERN],
+            'realm' => ['required', 'string', 'regex:'.self::REALM_PATTERN],
+        ];
+    }
+
+    /**
+     * The rules of the bandwidth per calendar month and the disk of a
+     * website, in megabytes; null is no limit.
+     *
+     * @return array<string, array<mixed>>
+     */
+    public static function limitRules(): array
+    {
+        return [
+            'bandwidth_limit_mb' => ['nullable', 'integer', 'between:1,1000000000'],
+            'disk_limit_mb' => ['nullable', 'integer', 'between:1,1000000000'],
+        ];
+    }
 
     /**
      * The path of the error page of status, relative to the home.

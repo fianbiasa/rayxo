@@ -6,10 +6,12 @@ use App\Models\Domain;
 use App\Models\MailDomain;
 use App\Models\MailForwarder;
 use App\Models\User;
+use App\Rules\ValidMailAddresses;
 use App\Support\AccountLimits;
 use App\Support\MailAddress;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -149,6 +151,49 @@ class MailForwarderService
             'domain' => $domain->name,
             'target' => $target,
         ], $actor);
+    }
+
+    /**
+     * Send the mail for addresses a domain does not have where the backup
+     * says, for an account made again from it, once its email accounts and
+     * forwarders are back. Returns what was left out.
+     *
+     * @param  array<string, mixed>  $settings
+     * @return list<string>
+     */
+    public function bringBackCatchAll(User $account, array $settings, User $actor): array
+    {
+        $skipped = [];
+
+        foreach ((array) ($settings['mail_domains'] ?? []) as $saved) {
+            if (! is_array($saved) || ! is_string($saved['domain'] ?? null) || ! is_string($saved['catchall_target'] ?? null)) {
+                continue;
+            }
+
+            // A domain that did not come back is reported already.
+            $mailDomain = $account->domains()->where('name', $saved['domain'])->first()?->mailDomain;
+
+            if ($mailDomain === null) {
+                continue;
+            }
+
+            $what = '*@'.$saved['domain'].': ';
+            $validator = Validator::make($saved, ['catchall_target' => ['required', 'string', 'max:254', new ValidMailAddresses]]);
+
+            if ($validator->fails()) {
+                $skipped[] = $what.$validator->errors()->first();
+
+                continue;
+            }
+
+            try {
+                $this->setCatchAll($mailDomain, $saved['catchall_target'], $actor);
+            } catch (ValidationException $exception) {
+                $skipped[] = $what.collect($exception->errors())->flatten()->first();
+            }
+        }
+
+        return $skipped;
     }
 
     /**

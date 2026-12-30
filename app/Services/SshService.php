@@ -175,6 +175,111 @@ class SshService
     }
 
     /**
+     * The SSH access and the keys of the account, for a backup, and whether
+     * it had an SFTP password: only the server has that one.
+     *
+     * @return array{enabled: bool, sftp_password: bool, keys: list<array{name: string, public_key: string}>}
+     */
+    public function backupSettings(User $account): array
+    {
+        return [
+            'enabled' => $account->ssh_enabled,
+            'sftp_password' => $account->sftp_password_set_at !== null,
+            'keys' => array_values($account->sshKeys()->orderBy('id')->get()->map(fn (SshKey $key): array => [
+                'name' => $key->name,
+                'public_key' => $key->public_key,
+            ])->all()),
+        ];
+    }
+
+    /**
+     * Give an account made again from a backup its keys, and the shell it
+     * had turned on, which it gets once its package includes SSH. Returns
+     * what was left out.
+     *
+     * @param  array<string, mixed>  $settings
+     * @return list<string>
+     */
+    public function bringBack(User $account, array $settings, User $actor): array
+    {
+        $saved = $settings['ssh'] ?? null;
+
+        if (! is_array($saved)) {
+            return [];
+        }
+
+        $skipped = [];
+        $keys = [];
+
+        foreach (is_array($saved['keys'] ?? null) ? $saved['keys'] : [] as $entry) {
+            if (! is_array($entry) || ! is_string($entry['name'] ?? null) || ! is_string($entry['public_key'] ?? null)) {
+                continue;
+            }
+
+            $name = mb_substr(mb_scrub($entry['name']), 0, 100);
+            $what = __('The SSH key “:name”', ['name' => $name]).': ';
+
+            try {
+                $key = SshPublicKey::parse($entry['public_key']);
+            } catch (InvalidArgumentException $exception) {
+                $skipped[] = $what.$exception->getMessage();
+
+                continue;
+            }
+
+            if (isset($keys[$key->fingerprint()])) {
+                continue;
+            }
+
+            if (count($keys) >= self::MAX_KEYS) {
+                $skipped[] = $what.__('An account may have at most :max keys.', ['max' => self::MAX_KEYS]);
+
+                continue;
+            }
+
+            $keys[$key->fingerprint()] = ['name' => $name, 'public_key' => $key->line(), 'fingerprint' => $key->fingerprint()];
+        }
+
+        DB::transaction(function () use ($account, $saved, $keys, $actor): void {
+            foreach ($keys as $key) {
+                $this->audit->record('ssh_key.added', $account->sshKeys()->create($key), [
+                    'username' => $account->username,
+                    'name' => $key['name'],
+                    'fingerprint' => $key['fingerprint'],
+                ], $actor);
+            }
+
+            if ($keys !== []) {
+                $this->syncKeys($account, $actor);
+            }
+
+            if (($saved['enabled'] ?? false) === true && ! $account->ssh_enabled) {
+                $account->forceFill(['ssh_enabled' => true])->save();
+
+                $this->sync($account, $actor);
+
+                $this->audit->record('account.ssh_enabled', $account, ['username' => $account->username], $actor);
+            }
+        });
+
+        if (($saved['sftp_password'] ?? false) === true) {
+            $skipped[] = __('The SFTP password is not in the backup. Set a new one on the FTP page.');
+        }
+
+        return $skipped;
+    }
+
+    /**
+     * Write the keys of the account again after a restore put back its files,
+     * and with them ~/.ssh/authorized_keys as it was: a key removed since must
+     * not sign in again, and one added since must keep working.
+     */
+    public function syncRestoredKeys(User $account, ?User $actor): void
+    {
+        $this->syncKeys($account, $actor);
+    }
+
+    /**
      * Where the account's latest SSH change stands: whether the agent is
      * still applying it, and the error when it failed.
      *
@@ -198,7 +303,7 @@ class SshService
     /**
      * Queue writing every key of the account to its authorized_keys.
      */
-    private function syncKeys(User $account, User $actor): void
+    private function syncKeys(User $account, ?User $actor): void
     {
         $this->tasks->dispatch('account.ssh_keys', [
             'username' => $account->username,

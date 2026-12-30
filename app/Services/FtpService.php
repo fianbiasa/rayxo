@@ -14,8 +14,11 @@ use App\Models\Domain;
 use App\Models\FtpAccount;
 use App\Models\User;
 use App\Support\AccountLimits;
+use App\Support\CryptPassword;
+use App\Support\FtpDirectory;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -41,6 +44,11 @@ class FtpService
     public const MAX_LOGIN = 128;
 
     /**
+     * What a login is called before "@<domain>".
+     */
+    public const NAME_PATTERN = '/^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$/D';
+
+    /**
      * The largest FTP quota, in megabytes (1 TB).
      */
     public const MAX_QUOTA_MB = 1_048_576;
@@ -63,6 +71,84 @@ class FtpService
      */
     public function create(User $account, string $name, int $domainId, string $directory, string $password, ?int $quotaMb, User $actor): FtpAccount
     {
+        return $this->add($account, $name, $domainId, $directory, FtpAccount::hashPassword($password), $quotaMb, $actor);
+    }
+
+    /**
+     * The FTP logins of the account, for a backup.
+     *
+     * @return list<array{name: string, domain: string, directory: string, password_hash: string, quota_mb: int|null}>
+     */
+    public function backupSettings(User $account): array
+    {
+        return array_values($account->ftpAccounts()->with('domain')->orderBy('id')->get()->map(fn (FtpAccount $ftpAccount): array => [
+            'name' => (string) strstr($ftpAccount->login, '@', true),
+            'domain' => $ftpAccount->domain->name,
+            'directory' => $ftpAccount->directory,
+            'password_hash' => $ftpAccount->password_hash,
+            'quota_mb' => $ftpAccount->quota_mb,
+        ])->all());
+    }
+
+    /**
+     * Add the FTP logins of a backup to the account made again from it, with
+     * the passwords they had, within its package. Returns what was left out.
+     *
+     * @param  array<string, mixed>  $settings
+     * @return list<string>
+     */
+    public function bringBack(User $account, array $settings, User $actor): array
+    {
+        $domains = collect($this->loginDomains($account))->pluck('id', 'name');
+        $skipped = [];
+
+        foreach ((array) ($settings['ftp_accounts'] ?? []) as $saved) {
+            if (! is_array($saved) || ! is_string($saved['name'] ?? null) || ! is_string($saved['domain'] ?? null)) {
+                continue;
+            }
+
+            $what = __('The FTP account :login', ['login' => $saved['name'].'@'.$saved['domain']]).': ';
+            $validator = Validator::make($saved, [
+                'name' => ['required', 'string', 'max:32', 'regex:'.self::NAME_PATTERN],
+                'directory' => ['present', ...FtpDirectory::rules()],
+                'quota_mb' => ['nullable', 'integer', 'min:1', 'max:'.self::MAX_QUOTA_MB],
+            ]);
+
+            if ($validator->fails()) {
+                $skipped[] = $what.$validator->errors()->first();
+
+                continue;
+            }
+
+            if (! isset($domains[$saved['domain']])) {
+                $skipped[] = $what.__('Its domain did not come back.');
+
+                continue;
+            }
+
+            if (! CryptPassword::isHash($saved['password_hash'] ?? null)) {
+                $skipped[] = $what.__('Its password in the backup is damaged.');
+
+                continue;
+            }
+
+            $quota = $saved['quota_mb'] ?? null;
+
+            try {
+                $this->add($account, $saved['name'], $domains[$saved['domain']], $saved['directory'], $saved['password_hash'], $quota === null ? null : (int) $quota, $actor);
+            } catch (ValidationException $exception) {
+                $skipped[] = $what.collect($exception->errors())->flatten()->first();
+            }
+        }
+
+        return $skipped;
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function add(User $account, string $name, int $domainId, string $directory, string $passwordHash, ?int $quotaMb, User $actor): FtpAccount
+    {
         $this->ensureAccountIsActive($account, 'name');
 
         $domain = $this->accountDomain($account, $domainId);
@@ -75,13 +161,13 @@ class FtpService
         }
 
         try {
-            return DB::transaction(function () use ($account, $domain, $login, $directory, $password, $quotaMb, $actor): FtpAccount {
+            return DB::transaction(function () use ($account, $domain, $login, $directory, $passwordHash, $quotaMb, $actor): FtpAccount {
                 $this->ensureLimitIsNotReached($account, $actor);
 
                 $ftpAccount = $account->ftpAccounts()->make(['login' => $login, 'directory' => $directory]);
                 $ftpAccount->forceFill([
                     'domain_id' => $domain->id,
-                    'password_hash' => FtpAccount::hashPassword($password),
+                    'password_hash' => $passwordHash,
                     'quota_mb' => $quotaMb,
                     'status' => FtpAccountStatus::Pending,
                 ])->save();

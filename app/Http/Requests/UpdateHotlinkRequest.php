@@ -5,7 +5,6 @@ namespace App\Http\Requests;
 use App\Rules\ValidDomain;
 use App\Rules\ValidRedirectDestination;
 use App\Support\WebSettings;
-use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\Rule;
 
@@ -21,27 +20,10 @@ class UpdateHotlinkRequest extends WebsiteSettingsRequest
      */
     public function rules(): array
     {
-        $enabled = $this->boolean('enabled');
-
         return [
+            ...WebSettings::hotlinkRules($this->website()->name),
             'enabled' => ['required', 'boolean'],
-            'extensions' => [Rule::requiredIf($enabled), 'array', 'max:'.count(WebSettings::STATIC_EXTENSIONS)],
-            'extensions.*' => ['string', 'distinct', Rule::in(WebSettings::STATIC_EXTENSIONS)],
-            'domains' => ['array', 'max:'.WebSettings::MAX_HOTLINK_DOMAINS],
-            'domains.*' => ['string', function (string $attribute, mixed $value, Closure $fail): void {
-                if (! is_string($value) || ! ValidDomain::isWellFormed($value)) {
-                    $fail(__(':value is not a valid domain name.', ['value' => is_string($value) ? $value : '']));
-                }
-            }],
-            'allow_direct' => ['required', 'boolean'],
-            'redirect_to' => ['nullable', 'string', new ValidRedirectDestination, function (string $attribute, mixed $value, Closure $fail): void {
-                $host = is_string($value) ? strtolower((string) parse_url($value, PHP_URL_HOST)) : '';
-                $domain = $this->website()->name;
-
-                if ($host === $domain || str_ends_with($host, '.'.$domain)) {
-                    $fail(__('Send refused requests to another website: this one would refuse them again.'));
-                }
-            }],
+            'extensions' => [Rule::requiredIf($this->boolean('enabled')), 'array', 'max:'.count(WebSettings::STATIC_EXTENSIONS)],
         ];
     }
 

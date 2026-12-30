@@ -15,12 +15,7 @@ class UpdateMimeTypesRequest extends WebsiteSettingsRequest
      */
     public function rules(): array
     {
-        return [
-            'mime_types' => ['present', 'array', 'max:'.WebSettings::MAX_MIME_TYPES],
-            'mime_types.*' => ['array:extension,type'],
-            'mime_types.*.extension' => ['required', 'string', 'distinct', 'regex:'.WebSettings::EXTENSION_PATTERN],
-            'mime_types.*.type' => ['required', 'string', 'regex:'.WebSettings::MEDIA_TYPE_PATTERN],
-        ];
+        return WebSettings::mimeTypeRules();
     }
 
     /**

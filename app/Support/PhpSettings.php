@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use Illuminate\Validation\Rule;
+
 /**
  * The php.ini settings a website may change from the panel, their
  * defaults and the values offered. The agent applies them to the website's
@@ -60,6 +62,29 @@ final class PhpSettings
     public static function sizesUpTo(string $limit): array
     {
         return array_values(array_filter(self::SIZES, fn (string $size): bool => self::megabytes($size) <= self::megabytes($limit)));
+    }
+
+    /**
+     * The rules of the form fields, on a server whose websites may upload at
+     * most uploadLimit. The time limits stay within the 300 seconds a request
+     * may take at all.
+     *
+     * @return array<string, array<mixed>>
+     */
+    public static function rules(string $uploadLimit): array
+    {
+        $sizes = self::sizesUpTo($uploadLimit);
+
+        return [
+            'memory_limit' => ['required', Rule::in(self::MEMORY_LIMITS)],
+            'upload_max_filesize' => ['required', Rule::in($sizes)],
+            'post_max_size' => ['required', Rule::in($sizes)],
+            'max_execution_time' => ['required', 'integer', 'between:10,300'],
+            'max_input_time' => ['required', 'integer', 'between:10,300'],
+            'max_input_vars' => ['required', 'integer', 'between:1000,100000'],
+            'display_errors' => ['required', 'boolean'],
+            'date_timezone' => ['nullable', 'string', 'timezone:all'],
+        ];
     }
 
     /**

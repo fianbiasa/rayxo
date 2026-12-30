@@ -565,6 +565,9 @@ step "the panel moves to a new server with its websites and certificates"
 as_root bash "$remote_dir/restore-system.sh" "$remote_dir/setup.sh" "${setup_options[@]}" ||
     die "websites did not come back after setup.sh --restore-system"
 
+step "a deleted account comes back from its backup with everything it set up"
+as_root bash "$remote_dir/account-backup.sh" || die "an account made again from its backup is not as it was"
+
 step "the panel's times stay when the server's time zone changes"
 as_root bash "$remote_dir/panel-times.sh" || die "the panel's times are not kept in UTC"
 
