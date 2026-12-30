@@ -58,17 +58,21 @@ class CheckVirusCommandTest extends TestCase
     }
 
     /**
-     * The scheduled scan's last run in the given state, stopped by a lost
-     * connection to clamd.
+     * The scheduled scan's last run in the given state, with the accounts it
+     * could not scan because of a lost connection to clamd.
      *
-     * @return array{state: string, started_at: int, finished_at: int, infected: int, error: string}
+     * @param  list<string>  $failed
+     * @return array{state: string, started_at: int, finished_at: int, infected: int, accounts: int, done: int, failed: list<string>, error: string}
      */
-    private static function scan(string $state): array
+    private static function scan(string $state, array $failed = ['budi', 'citra']): array
     {
-        return ['state' => $state, 'started_at' => 1764448468, 'finished_at' => 1764450752, 'infected' => 0, 'error' => 'Communication error'];
+        return [
+            'state' => $state, 'started_at' => 1764448468, 'finished_at' => 1764450752, 'infected' => 0,
+            'accounts' => 40, 'done' => 40 - count($failed), 'failed' => $failed, 'error' => $failed === [] ? '' : 'Communication error',
+        ];
     }
 
-    public function test_it_notifies_admins_once_when_the_scheduled_scan_fails_on_its_retry_too(): void
+    public function test_it_notifies_admins_once_of_the_accounts_the_scheduled_scan_could_not_scan(): void
     {
         Queue::fake();
 
@@ -84,12 +88,31 @@ class CheckVirusCommandTest extends TestCase
 
         $this->artisan('rayxo:check-virus')->assertSuccessful();
 
-        Queue::assertPushed(DeliverAlert::class, fn (DeliverAlert $alert): bool => str_contains($alert->body, 'Communication error'));
+        Queue::assertPushed(DeliverAlert::class, fn (DeliverAlert $alert): bool => str_contains($alert->body, 'budi, citra') && str_contains($alert->body, 'Communication error'));
 
         // The same failed run on the next check raises nothing new.
         $this->artisan('rayxo:check-virus')->assertSuccessful();
 
         Queue::assertPushed(DeliverAlert::class, 1);
+    }
+
+    public function test_a_scan_that_stopped_before_it_was_done_names_no_accounts(): void
+    {
+        Queue::fake();
+
+        $admin = User::factory()->admin()->create();
+        NotificationChannel::factory()->for($admin)->create(['target' => 'admin@example.test']);
+
+        $this->mock(ServerSettingsService::class, function (MockInterface $mock) {
+            $mock->shouldReceive('clamav')->andReturn(['enabled' => true, 'email' => false, 'on_access' => false, 'scheduled' => true]);
+            $mock->shouldReceive('quarantineList')->andReturn([]);
+            $mock->shouldReceive('clamavStatus')->andReturn(['scan' => self::scan('failed', [])]);
+            $mock->shouldReceive('defaultLocale')->andReturn('en');
+        });
+
+        $this->artisan('rayxo:check-virus')->assertSuccessful();
+
+        Queue::assertPushed(DeliverAlert::class, fn (DeliverAlert $alert): bool => str_contains($alert->body, 'stopped before it was done'));
     }
 
     public function test_a_failed_scan_waiting_for_its_retry_is_not_reported_yet(): void

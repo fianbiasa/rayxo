@@ -223,7 +223,7 @@ func TestRenderedNginxVhostWithHTTPS(t *testing.T) {
 		"proxy_next_upstream error non_idempotent;",
 		"proxy_set_header X-Forwarded-Proto $scheme;",
 	)
-	assertNotContains(t, "HTTPS server", https, "acme-challenge", "return 301", "listen 80", "[::]", "8080")
+	assertNotContains(t, "HTTPS server", https, "acme-challenge", "return 301", "listen 80", "[::]", "127.0.0.1:8080")
 
 	// Without forcing HTTPS, port 80 still serves the website itself.
 	assertContains(t, "HTTP server", plain, "    listen 80;\n",

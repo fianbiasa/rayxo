@@ -123,7 +123,8 @@ class AntivirusController extends Controller
     }
 
     /**
-     * Scan a path under /home now. Infected files are moved to quarantine.
+     * Scan a path under /home now, all of it in the background. Infected files
+     * are moved to quarantine.
      */
     public function scan(Request $request): RedirectResponse
     {
@@ -134,6 +135,12 @@ class AntivirusController extends Controller
 
         $result = $this->settings->scanClamav($validated['path'], $request->user());
         $count = count($result['infected']);
+
+        if ($result['started']) {
+            Inertia::flash('toast', ['type' => 'success', 'message' => __('The scan of all accounts has started; this page shows how it goes.')]);
+
+            return back();
+        }
 
         Inertia::flash('toast', [
             'type' => $result['clean'] ? 'success' : 'warning',

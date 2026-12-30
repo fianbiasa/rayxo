@@ -1,6 +1,6 @@
-import { Form, Head } from '@inertiajs/react';
+import { Form, Head, usePoll } from '@inertiajs/react';
 import { RotateCcw, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import InputError from '@/components/input-error';
 import type { Malware } from '@/components/malware-check';
@@ -32,8 +32,9 @@ import {
 } from '@/actions/App/Http/Controllers/Admin/AntivirusController';
 
 /**
- * The last run of the scheduled scan. Times are Unix seconds (0 when not
- * known); infected is -1 when not known.
+ * The last scan of all accounts. Times are Unix seconds (0 when not known);
+ * infected is -1 when not known. Failed holds the accounts that were not
+ * scanned to the end, and error is why the first was not.
  */
 type ScanRun = {
     state:
@@ -46,6 +47,9 @@ type ScanRun = {
     started_at: number;
     finished_at: number;
     infected: number;
+    accounts: number;
+    done: number;
+    failed: string[];
     error: string;
 };
 
@@ -74,6 +78,7 @@ const sourceLabels: Record<string, TranslationKey> = {
     'on-demand': tk('Manual'),
     scheduled: tk('Scheduled'),
     'on-access': tk('On-access'),
+    restore: tk('After a restore'),
     'malware-check': tk('Malware check'),
 };
 
@@ -113,6 +118,21 @@ function StatusPanel({ status }: { status: Status }) {
         on_access: status.on_access,
         scheduled: status.scheduled,
     };
+
+    const scanning = ['running', 'retrying'].includes(status.scan.state);
+    const { start, stop } = usePoll(
+        10_000,
+        { only: ['status', 'quarantine'] },
+        { autoStart: false },
+    );
+
+    useEffect(() => {
+        if (scanning) {
+            start();
+        } else {
+            stop();
+        }
+    }, [scanning, start, stop]);
 
     return (
         <Panel
@@ -180,12 +200,14 @@ function StatusPanel({ status }: { status: Status }) {
                     <SubToggle
                         label={t('Scheduled scan')}
                         description={t(
-                            'Scans /home every night between 03:30 and 04:00 (server time) and moves infected files to quarantine. A scan that stops with an error runs once more 15 minutes later.',
+                            'Scans every account in /home each night, starting between 03:30 and 04:00 (server time), and an account that was just imported or restored right away. Infected files are moved to quarantine. An account whose scan stops with an error is scanned once more 15 minutes after the others.',
                         )}
                         field="scheduled"
                         base={base}
                     />
-                    {status.scheduled && <LastScan scan={status.scan} />}
+                    {(status.scheduled || status.scan.state !== 'never') && (
+                        <LastScan scan={status.scan} />
+                    )}
                     <SubToggle
                         label={t('On-access scan')}
                         description={t(
@@ -205,9 +227,14 @@ function scanTime(seconds: number): string {
     return formatDateTime(new Date(seconds * 1000).toISOString());
 }
 
+/** The names of at most 20 accounts, as one text. */
+function accountNames(names: string[]): string {
+    return names.slice(0, 20).join(', ') + (names.length > 20 ? ', …' : '');
+}
+
 /**
- * How the scheduled scan's last run went: running, waiting for its retry,
- * finished (with the files it quarantined) or stopped with an error.
+ * How the last scan of all accounts went: running, waiting for the second try
+ * of some, finished (with the files it quarantined) or not done.
  */
 function LastScan({ scan }: { scan: ScanRun }) {
     if (scan.state === 'unknown') {
@@ -217,6 +244,14 @@ function LastScan({ scan }: { scan: ScanRun }) {
     const time = scanTime(
         scan.finished_at > 0 ? scan.finished_at : scan.started_at,
     );
+    const accounts = accountNames(scan.failed);
+    const found =
+        scan.infected > 0
+            ? tc(
+                  'It found :count infected file and moved it to quarantine.|It found :count infected files and moved them to quarantine.',
+                  scan.infected,
+              )
+            : null;
     let badge: ReactNode;
     let text: string;
 
@@ -227,52 +262,47 @@ function LastScan({ scan }: { scan: ScanRun }) {
             break;
         case 'running':
             badge = <StatusBadge status="running" />;
-            text = t('Scanning /home since :time.', { time });
+            text =
+                scan.accounts > 0
+                    ? t(
+                          'Scanning /home since :time; :done of :total accounts are done.',
+                          { time, done: scan.done, total: scan.accounts },
+                      )
+                    : t('Scanning /home since :time.', { time });
             break;
         case 'retrying':
             badge = <StatusBadge status="suspended" label={t('Retrying')} />;
-            text =
-                scan.error === ''
-                    ? t(
-                          'The scan at :time stopped with an error; it runs once more 15 minutes later.',
-                          { time },
-                      )
-                    : t(
-                          'The scan at :time stopped with an error (:error); it runs once more 15 minutes later.',
-                          { time, error: scan.error },
-                      );
+            text = t(
+                'These accounts were not scanned to the end and are scanned once more 15 minutes after the others: :accounts (first error: :error).',
+                { accounts, error: scan.error },
+            );
             break;
         case 'failed':
             badge = <StatusBadge status="failed" />;
             text =
-                scan.error === ''
+                scan.failed.length > 0
                     ? t(
-                          'The scan at :time stopped with an error, also on its second try. Files it did not reach are scanned on the next nightly run.',
-                          { time },
+                          'The scan at :time could not scan these accounts to the end, also on a second try: :accounts (first error: :error). The others were scanned.',
+                          { time, accounts, error: scan.error },
                       )
-                    : t(
-                          'The scan at :time stopped with an error, also on its second try: :error. Files it did not reach are scanned on the next nightly run.',
-                          { time, error: scan.error },
-                      );
+                    : t('The scan at :time stopped before it was done.', {
+                          time,
+                      });
             break;
         default:
             badge = <StatusBadge status="completed" />;
             text =
-                scan.infected > 0
-                    ? tc(
-                          'The scan at :time found :count infected file and moved it to quarantine.|The scan at :time found :count infected files and moved them to quarantine.',
-                          scan.infected,
-                          { time },
-                      )
-                    : scan.infected === 0
-                      ? t('The scan at :time found no viruses.', { time })
-                      : t('The scan at :time finished.', { time });
+                scan.infected === 0
+                    ? t('The scan at :time found no viruses.', { time })
+                    : t('The scan at :time finished.', { time });
     }
 
     return (
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs">
             {badge}
-            <span className="text-muted-foreground">{text}</span>
+            <span className="min-w-0 break-words text-muted-foreground">
+                {found === null ? text : `${text} ${found}`}
+            </span>
         </div>
     );
 }
@@ -324,7 +354,7 @@ function ScanPanel() {
         <Panel
             title={t('Scan now')}
             description={t(
-                'Scan a path in /home. Infected files are moved to quarantine right away.',
+                'Scan a path in /home. Infected files are moved to quarantine right away. All of /home is scanned in the background, one account after the other.',
             )}
         >
             <Form
