@@ -188,6 +188,18 @@ class SecurityToolsService
     }
 
     /**
+     * Check the files that are new or changed since the last check in the
+     * background, such as those of an account that was just restored. The
+     * agent does nothing while the nightly check is off.
+     *
+     * @throws AgentException
+     */
+    public function checkChangedFiles(): void
+    {
+        $this->agent->call('malware.scan', ['changed' => true], 60);
+    }
+
+    /**
      * Move a file the malware check found to the quarantine of ClamAV.
      *
      * @throws ValidationException

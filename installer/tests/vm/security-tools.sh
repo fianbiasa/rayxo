@@ -210,6 +210,25 @@ call clamav.quarantine.restore "{\"id\":\"$odd\"}" >/dev/null || fail "a file wi
 [[ -e "$home/public_html/shell.php" ]] || fail "the malware check moved a file by itself"
 ! call malware.status | grep -q "$home/public_html/index.php" || fail "a clean file was reported"
 
+# The shortest shells, which RAYXO's own signatures are for, in an account that
+# was just restored: the check looks at them without waiting for the night.
+short="$home/public_html/short"
+install -d -m 0755 "$short"
+echo '<?php $c = isset($_GET["c"]) ? $_GET["c"] : "id"; system($c);' >"$short/RunsVariableOfRequest.php"
+echo '<?php @eval($_POST["p"]);' >"$short/EvalOfRequest.php"
+echo '<?= `$_GET[0]` ?>' >"$short/BacktickOfRequest.php"
+echo '<?php $_GET["a"]($_GET["b"]);' >"$short/FunctionOfRequest.php"
+echo '<?php $file = escapeshellarg($_GET["f"]); system("file $file"); $sql = "SELECT `id` FROM `t` WHERE `a` = $_GET[a]";' >"$short/fine.php"
+call malware.scan '{"changed":true}' >/dev/null || fail "the changed files were not checked"
+found_short() { check_done && call malware.status | jq -e --arg dir "$short/" '[.findings[] | select(.path | startswith($dir))] | length > 0' >/dev/null; }
+wait_for 120 "the check of the changed files took too long" found_short
+for shell in RunsVariableOfRequest EvalOfRequest BacktickOfRequest FunctionOfRequest; do
+    call malware.status | jq -e --arg path "$short/$shell.php" '.findings | any(.path == $path)' >/dev/null || fail "the short shell $shell was not found"
+done
+call malware.status | jq -e '.findings | any(.signature | startswith("RAYXO.WebShell."))' >/dev/null || fail "RAYXO's own signatures are not used"
+! call malware.status | grep -q "$short/fine.php" || fail "a script that escapes what is sent was reported"
+rm -r "$short"
+
 call malware.quarantine "{\"id\":\"$id\"}" >/dev/null || fail "the shell could not be moved to the quarantine"
 [[ ! -e "$home/public_html/shell.php" ]] || fail "the shell is still there"
 item=$(call clamav.quarantine.list | jq -re --arg path "$home/public_html/shell.php" '.entries[] | select(.original_path == $path) | .id') ||

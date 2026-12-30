@@ -11,7 +11,7 @@ use Throwable;
 
 /**
  * Alert administrators when ClamAV quarantines a new infected file, or when the
- * scheduled scan stopped with an error on its retry too. Files that were
+ * scheduled scan could not scan every home folder. Files that were
  * already reported are not alerted again, and restoring or deleting a file does
  * not raise a new alert; a failed scan is reported once.
  */
@@ -72,9 +72,9 @@ class CheckVirusCommand extends Command
     }
 
     /**
-     * Tell administrators about a scheduled scan that stopped with an error on
-     * its retry too, once per run. A run that waits for its retry is not
-     * reported yet: the retry often finishes.
+     * Tell administrators about a scheduled scan that did not get to the end of
+     * every home folder, on its second try either, once per run. One that waits
+     * for its second try is not reported yet: that often finishes.
      */
     private function reportFailedScan(ServerSettingsService $settings, NotificationService $notifications): void
     {
@@ -86,12 +86,18 @@ class CheckVirusCommand extends Command
 
         $notifications->toAdmins(
             NotificationEvents::VIRUS_FOUND,
-            fn (): array => [
-                __('The scheduled virus scan failed'),
-                $scan['error'] === ''
-                    ? __('The scheduled scan of /home stopped with an error, also on its second try. Files it did not reach are scanned on the next nightly run; see the Antivirus page.')
-                    : __('The scheduled scan of /home stopped with an error, also on its second try: :error. Files it did not reach are scanned on the next nightly run; see the Antivirus page.', ['error' => $scan['error']]),
-            ],
+            fn (): array => $scan['failed'] === []
+                ? [
+                    __('The scheduled virus scan failed'),
+                    __('The scheduled scan of /home stopped before it was done; see the Antivirus page.'),
+                ]
+                : [
+                    __('The scheduled virus scan could not scan every account'),
+                    __('These home folders were not scanned to the end, also on a second try: :accounts. The first error was: :error. The others were scanned; see the Antivirus page.', [
+                        'accounts' => implode(', ', array_slice($scan['failed'], 0, 20)).(count($scan['failed']) > 20 ? ', …' : ''),
+                        'error' => $scan['error'],
+                    ]),
+                ],
             'virus-scan:'.$scan['finished_at'],
             48,
         );

@@ -51,6 +51,7 @@ type malwareCheck interface {
 	Enable(ctx context.Context) error
 	Disable(ctx context.Context) error
 	Start(ctx context.Context) error
+	StartChanged(ctx context.Context) error
 	Quarantine(id string) error
 	Ignore(id string) error
 }
@@ -205,6 +206,13 @@ func lynisMethods(audit securityAudit) map[string]rpc.Method {
 	}
 }
 
+// malwareScanParams are the params of malware.scan.
+type malwareScanParams struct {
+	// Changed: only look at the files that are new or changed since the last
+	// check, and only while the nightly check is on.
+	Changed bool `json:"changed"`
+}
+
 type malwareFindingParams struct {
 	ID string `json:"id"`
 }
@@ -246,9 +254,28 @@ func malwareMethods(check malwareCheck) map[string]rpc.Method {
 
 			return status, nil
 		}},
-		"malware.enable":     enable,
-		"malware.disable":    simple("malware", check.Disable),
-		"malware.scan":       simple("malware", check.Start),
+		"malware.enable":  enable,
+		"malware.disable": simple("malware", check.Disable),
+		"malware.scan": {
+			Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
+				var params malwareScanParams
+				if err := rpc.DecodeParams(raw, &params); err != nil {
+					return nil, err
+				}
+
+				start := check.Start
+				if params.Changed {
+					start = check.StartChanged
+				}
+
+				if err := start(ctx); err != nil {
+					return nil, systemError(err)
+				}
+
+				return struct{}{}, nil
+			},
+			LockKey: func(json.RawMessage) (string, error) { return "malware", nil },
+		},
 		"malware.quarantine": finding(check.Quarantine),
 		"malware.ignore":     finding(check.Ignore),
 	}
