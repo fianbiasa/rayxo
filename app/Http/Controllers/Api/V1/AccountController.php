@@ -46,7 +46,7 @@ class AccountController extends Controller
         $search = trim((string) ($validated['search'] ?? ''));
 
         $accounts = User::query()
-            ->with(['package:id,name', 'primaryDomain:id,user_id,name'])
+            ->with(['package:id,name', 'primaryDomain:id,user_id,name', 'ipv4Address:id,address'])
             ->where('role', Role::User)
             ->when(! $actor->isAdmin(), fn (Builder $query) => $query->where('owner_id', $actor->id))
             ->when(isset($validated['status']), fn (Builder $query) => $query->where('status', $validated['status']))
@@ -64,7 +64,7 @@ class AccountController extends Controller
     {
         $this->authorizeAccount($account);
 
-        return new AccountResource($account->load(['package', 'primaryDomain']));
+        return new AccountResource($account->load(['package', 'primaryDomain', 'ipv4Address']));
     }
 
     /**
@@ -77,7 +77,7 @@ class AccountController extends Controller
 
         $account = $this->accounts->create($data, $request->user());
 
-        return (new AccountResource($account->load(['package', 'primaryDomain'])))->response()->setStatusCode(201);
+        return (new AccountResource($account->load(['package', 'primaryDomain', 'ipv4Address'])))->response()->setStatusCode(201);
     }
 
     public function suspend(Request $request, User $account): AccountResource
@@ -88,7 +88,7 @@ class AccountController extends Controller
 
         $this->accounts->suspend($account, $validated['reason'] ?? null, $request->user());
 
-        return new AccountResource($account->refresh()->load(['package', 'primaryDomain']));
+        return new AccountResource($account->refresh()->load(['package', 'primaryDomain', 'ipv4Address']));
     }
 
     public function unsuspend(Request $request, User $account): AccountResource
@@ -97,7 +97,7 @@ class AccountController extends Controller
 
         $this->accounts->unsuspend($account, $request->user());
 
-        return new AccountResource($account->refresh()->load(['package', 'primaryDomain']));
+        return new AccountResource($account->refresh()->load(['package', 'primaryDomain', 'ipv4Address']));
     }
 
     /**
@@ -115,7 +115,7 @@ class AccountController extends Controller
 
         $this->accounts->changePackage($account, $package, $request->user());
 
-        return new AccountResource($account->refresh()->load(['package', 'primaryDomain']));
+        return new AccountResource($account->refresh()->load(['package', 'primaryDomain', 'ipv4Address']));
     }
 
     /**
@@ -128,7 +128,7 @@ class AccountController extends Controller
 
         $this->accounts->delete($account, $request->user());
 
-        return (new AccountResource($account->refresh()->load(['package', 'primaryDomain'])))->response()->setStatusCode(202);
+        return (new AccountResource($account->refresh()->load(['package', 'primaryDomain', 'ipv4Address'])))->response()->setStatusCode(202);
     }
 
     /**
@@ -142,7 +142,7 @@ class AccountController extends Controller
 
         $this->accounts->changePassword($account, $validated['password'], $request->user());
 
-        return new AccountResource($account->refresh()->load(['package', 'primaryDomain']));
+        return new AccountResource($account->refresh()->load(['package', 'primaryDomain', 'ipv4Address']));
     }
 
     /**

@@ -27,6 +27,8 @@ class AccountResource extends JsonResource
             'suspend_reason' => $this->suspend_reason,
             'package' => $this->package === null ? null : ['id' => $this->package->id, 'name' => $this->package->name],
             'primary_domain' => $this->primaryDomain?->name,
+            // Where its websites are served: its own address, or the server's.
+            'ip_address' => $this->ipv4Address->address ?? (config('hosting.public_ip') ?: null),
             'created_at' => $this->created_at?->toIso8601String(),
         ];
     }

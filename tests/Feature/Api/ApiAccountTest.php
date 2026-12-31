@@ -6,6 +6,7 @@ use App\Enums\AccountStatus;
 use App\Enums\Role;
 use App\Models\AuditLog;
 use App\Models\BandwidthUsage;
+use App\Models\IpAddress;
 use App\Models\LoginKey;
 use App\Models\Package;
 use App\Models\Setting;
@@ -75,6 +76,17 @@ class ApiAccountTest extends TestCase
         $this->withToken(self::RESELLER_KEY)->getJson('/api/v1/accounts')->assertJsonPath('data.*.username', ['budi']);
         $this->withToken(self::RESELLER_KEY)->getJson('/api/v1/accounts/sari')->assertNotFound();
         $this->withToken(self::ADMIN_KEY)->getJson('/api/v1/accounts/'.$this->reseller->username)->assertNotFound();
+    }
+
+    public function test_an_account_shows_where_its_websites_are_served()
+    {
+        config(['hosting.public_ip' => '203.0.113.7']);
+        $address = IpAddress::factory()->create(['address' => '198.51.100.9']);
+        User::factory()->create(['username' => 'budi', 'owner_id' => $this->reseller->id]);
+        User::factory()->create(['username' => 'sari', 'owner_id' => $this->reseller->id, 'ipv4_address_id' => $address->id]);
+
+        $this->withToken(self::RESELLER_KEY)->getJson('/api/v1/accounts')->assertJsonPath('data.*.ip_address', ['203.0.113.7', '198.51.100.9']);
+        $this->withToken(self::RESELLER_KEY)->getJson('/api/v1/accounts/sari')->assertJsonPath('data.ip_address', '198.51.100.9');
     }
 
     public function test_a_key_only_ever_makes_hosting_accounts()
