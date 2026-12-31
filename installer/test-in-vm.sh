@@ -130,8 +130,37 @@ fi
 work="$(mktemp -d)"
 passed=0
 vm_made=0
+server_ready=0
+
+# What the server knows of a failure. The agent tells the panel no more than
+# "internal agent error" and keeps the reason in its journal, and CI throws
+# the VM away; Ubuntu's own updates may restart a service in the middle of a
+# test as well.
+say_why() {
+    step "What the server says about it"
+    as_root bash -c '
+        echo "--- it is now $(date --iso-8601=seconds)"
+        echo "--- warnings and errors of the agent"
+        timeout 20 journalctl --unit=rayxod --output=cat --no-pager | grep -E "\"level\":\"(WARN|ERROR)\"" | tail -n 15 | cut -c1-700
+        echo "--- the last calls the agent refused or could not do"
+        timeout 20 journalctl --unit=rayxod --output=cat --no-pager | grep -F "\"msg\":\"method failed\"" | tail -n 10 | cut -c1-300
+        echo "--- when the web servers started, stopped and reloaded"
+        timeout 20 journalctl --unit=nginx --unit=apache2 --output=short-iso --no-pager --lines=20 | cut -c1-200
+        echo "--- errors in the journal"
+        timeout 20 journalctl --priority=err --output=short-iso --no-pager --lines=20 | cut -c1-300
+        echo "--- services that failed"
+        timeout 20 systemctl list-units --failed --plain --no-legend --no-pager
+        echo "--- the updates of Ubuntu itself, and the last packages that changed"
+        timeout 20 journalctl --unit=apt-daily --unit=apt-daily-upgrade --output=short-iso --no-pager --lines=8 | cut -c1-200
+        tail -n 12 /var/log/apt/history.log | cut -c1-400
+        echo "--- memory in MB"
+        free -m' || true
+}
 
 finish() {
+    if ((server_ready && !passed)); then
+        say_why
+    fi
     if ((vm_made)); then
         if ((passed && !keep)); then
             limactl delete --force "$NAME" >/dev/null 2>&1 || true
@@ -153,6 +182,7 @@ if [[ -n "$ssh_target" ]]; then
         die "$ssh_target already has RAYXO installed; reinstall its OS for a clean run"
     fi
     [[ -n "$server_hostname" ]] || server_hostname="$(as_root hostname -f)"
+    server_ready=1
 else
     server_arch="$(uname -m)"
     server_hostname="${server_hostname:-server.rayxo-vm.test}"
@@ -192,6 +222,7 @@ if [[ -z "$ssh_target" ]]; then
         die "the VM did not start"
     }
     as_root grep '^PRETTY_NAME=' /etc/os-release
+    server_ready=1
 fi
 
 # The check that runs on the server as root once RAYXO is installed: it signs
