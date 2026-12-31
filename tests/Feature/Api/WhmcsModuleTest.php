@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 use WhmcsStandIn;
@@ -27,13 +28,13 @@ class WhmcsModuleTest extends TestCase
 
     private const KEY = 'rxk_whmcs6789abcdefghijABCDEFGHIJ0123456789';
 
-    private const PASSWORD = 'Kata-Sandi-Baru-2026';
-
     private const PERMISSIONS = ['accounts:read', 'accounts:write', 'accounts:login', 'packages:read'];
 
     private User $reseller;
 
     private Package $package;
+
+    private string $password;
 
     protected function setUp(): void
     {
@@ -43,6 +44,7 @@ class WhmcsModuleTest extends TestCase
         require_once base_path('whmcs/modules/servers/rayxo/rayxo.php');
 
         Queue::fake();
+        $this->password = Str::password(20);
         // A notice of PHP in the module fails the test.
         $this->withoutDeprecationHandling();
 
@@ -115,7 +117,7 @@ class WhmcsModuleTest extends TestCase
         $this->assertSame($this->reseller->id, $account->owner_id);
         $this->assertSame($this->package->id, $account->package_id);
         $this->assertSame('budi.example', $account->primaryDomain->name);
-        $this->assertTrue(Hash::check(self::PASSWORD, $account->password));
+        $this->assertTrue(Hash::check($this->password, $account->password));
 
         $this->assertSame('RAYXO: The username has already been taken.', rayxo_CreateAccount($this->params()));
         $this->assertSame('RAYXO has no package named Gold.', rayxo_CreateAccount($this->params(['username' => 'sari', 'configoption1' => 'Gold'])));
@@ -137,7 +139,7 @@ class WhmcsModuleTest extends TestCase
         $this->assertSame($larger->id, $budi->refresh()->package_id);
 
         $this->assertSame('success', rayxo_ChangePassword($this->params()));
-        $this->assertTrue(Hash::check(self::PASSWORD, $budi->refresh()->password));
+        $this->assertTrue(Hash::check($this->password, $budi->refresh()->password));
 
         $this->assertSame('success', rayxo_TerminateAccount($this->params()));
         $this->assertSame(AccountStatus::Deleting, $budi->refresh()->status);
@@ -283,7 +285,7 @@ class WhmcsModuleTest extends TestCase
         $log = implode("\n", WhmcsStandIn::$log);
         $this->assertStringContainsString('POST /accounts', $log);
         $this->assertStringContainsString('/password', $log);
-        $this->assertStringNotContainsString(self::PASSWORD, $log);
+        $this->assertStringNotContainsString($this->password, $log);
         $this->assertStringNotContainsString(self::KEY, $log);
     }
 
@@ -303,7 +305,7 @@ class WhmcsModuleTest extends TestCase
             'serversecure' => 'on',
             'serveraccesshash' => self::KEY,
             'username' => 'budi',
-            'password' => self::PASSWORD,
+            'password' => $this->password,
             'domain' => 'budi.example',
             'configoption1' => 'Starter',
             'suspendreason' => '',
