@@ -16,11 +16,13 @@
  *
  * It creates, suspends, unsuspends and terminates hosting accounts, changes
  * their package and password, signs customers in to the panel (single
- * sign-on, from the admin area and the customer's service page), and reads
- * disk and bandwidth usage for WHMCS.
+ * sign-on, from the admin area and the customer's service page), reads
+ * disk and bandwidth usage for WHMCS, and lists the accounts the server
+ * already has for WHMCS's Server Sync.
  */
 
 use WHMCS\Database\Capsule;
+use WHMCS\Service\Status;
 
 if (! defined('WHMCS')) {
     exit('This file cannot be accessed directly');
@@ -38,6 +40,11 @@ function rayxo_MetaData()
         'DefaultNonSSLPort' => '2222',
         'DefaultSSLPort' => '2222',
         'ServiceSingleSignOnLabel' => 'Login to RAYXO',
+        // Server Sync: an account of the server is the WHMCS service with its
+        // domain, and its package is the product's first module setting.
+        'ListAccountsUniqueIdentifierDisplayName' => 'Domain',
+        'ListAccountsUniqueIdentifierField' => 'domain',
+        'ListAccountsProductField' => 'configoption1',
     ];
 }
 
@@ -240,6 +247,57 @@ function rayxo_UsageUpdate(array $params)
 }
 
 /**
+ * The hosting accounts of the server for WHMCS's Server Sync, which matches
+ * them with its services and can import the ones it does not know. Accounts
+ * that are still being made or deleted are left out: WHMCS only knows active
+ * and suspended ones.
+ *
+ * @param  array<string, mixed>  $params
+ * @return array<string, mixed>
+ */
+function rayxo_ListAccounts(array $params)
+{
+    $statuses = ['active' => Status::ACTIVE, 'suspended' => Status::SUSPENDED];
+
+    try {
+        $accounts = [];
+        $page = 0;
+
+        do {
+            $page++;
+            $answer = rayxo_request($params, 'GET', '/accounts?per_page=100&page='.$page);
+
+            foreach ($answer['data'] ?? [] as $account) {
+                if (! isset($statuses[$account['status']])) {
+                    continue;
+                }
+
+                $domain = (string) ($account['primary_domain'] ?? '');
+
+                // By username: an account made or deleted meanwhile moves the
+                // others to another page, and one could come twice.
+                $accounts[$account['username']] = [
+                    'email' => $account['email'],
+                    'username' => $account['username'],
+                    'domain' => $domain,
+                    'uniqueIdentifier' => $domain !== '' ? $domain : $account['username'],
+                    'product' => (string) ($account['package']['name'] ?? ''),
+                    // A panel older than this module does not tell the address.
+                    'primaryip' => (string) ($account['ip_address'] ?? ''),
+                    // In the time zone of WHMCS, as it keeps its own dates.
+                    'created' => date('Y-m-d H:i:s', (int) strtotime((string) $account['created_at'])),
+                    'status' => $statuses[$account['status']],
+                ];
+            }
+        } while ($page < (int) ($answer['meta']['last_page'] ?? 1));
+
+        return ['success' => true, 'accounts' => array_values($accounts)];
+    } catch (Exception $exception) {
+        return ['success' => false, 'error' => $exception->getMessage()];
+    }
+}
+
+/**
  * Run an action, answering WHMCS with "success" or the error.
  *
  * @return string
@@ -305,30 +363,17 @@ function rayxo_request(array $params, $method, $path, $body = null)
         throw new Exception('Turn on SSL Mode for this server: the RAYXO login key must not be sent over plain HTTP.');
     }
 
-    $curl = curl_init($url);
-    curl_setopt_array($curl, [
-        CURLOPT_CUSTOMREQUEST => $method,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 120,
-        CURLOPT_CONNECTTIMEOUT => 15,
-        CURLOPT_HTTPHEADER => array_merge(
-            ['Authorization: Bearer '.$key, 'Accept: application/json'],
-            $body !== null ? ['Content-Type: application/json'] : []
-        ),
-    ]);
+    $headers = ['Authorization: Bearer '.$key, 'Accept: application/json'];
 
     if ($body !== null) {
-        curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode($body));
+        $headers[] = 'Content-Type: application/json';
     }
 
-    $raw = curl_exec($curl);
-    $status = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
-    $failure = curl_error($curl);
-    curl_close($curl);
+    [$status, $raw, $failure] = rayxo_send($method, $url, $headers, $body !== null ? json_encode($body) : null);
 
     $answer = is_string($raw) ? json_decode($raw, true) : null;
     // Redact the login key and any password in the body from WHMCS's module log.
-    $redact = array_values(array_filter([$key, isset($body['password']) ? (string) $body['password'] : null], 'strlen'));
+    $redact = isset($body['password']) && $body['password'] !== '' ? [$key, (string) $body['password']] : [$key];
     logModuleCall('rayxo', $method.' '.$path, $body, $raw, $answer, $redact);
 
     if ($raw === false) {
@@ -337,6 +382,13 @@ function rayxo_request(array $params, $method, $path, $body = null)
 
     if ($status < 400 && ! is_array($answer)) {
         throw new Exception('RAYXO did not answer as its API (HTTP '.$status.'): check the hostname, port and SSL of the server.');
+    }
+
+    // The panel says the same for an account that is gone and for one the key
+    // may not manage, so this is never taken for "deleted already": the account
+    // may well be alive on another server or with another reseller.
+    if ($status === 404 && is_array($answer) && preg_match('#^/accounts/([^/?]+)#', $path, $match) === 1) {
+        throw new Exception('RAYXO has no hosting account "'.rawurldecode($match[1]).'" on '.$host.' that this login key manages. Check the username and the server of the service; if the account was deleted in RAYXO, set the status of the service in WHMCS by hand.');
     }
 
     if ($status >= 400) {
@@ -348,4 +400,34 @@ function rayxo_request(array $params, $method, $path, $body = null)
     }
 
     return is_array($answer) ? $answer : [];
+}
+
+if (! function_exists('rayxo_send')) {
+    /**
+     * Send one request. On its own, so the tests of RAYXO can put the panel
+     * itself in its place.
+     *
+     * @param  list<string>  $headers
+     * @param  string|null  $body
+     * @return array{0: int, 1: string|false, 2: string} The status, the answer (false when there was none) and why.
+     */
+    function rayxo_send($method, $url, array $headers, $body)
+    {
+        $curl = curl_init($url);
+        curl_setopt_array($curl, [
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 120,
+            CURLOPT_CONNECTTIMEOUT => 15,
+            CURLOPT_HTTPHEADER => $headers,
+        ]);
+
+        if ($body !== null) {
+            curl_setopt($curl, CURLOPT_POSTFIELDS, $body);
+        }
+
+        $raw = curl_exec($curl);
+
+        return [(int) curl_getinfo($curl, CURLINFO_HTTP_CODE), $raw, curl_error($curl)];
+    }
 }
